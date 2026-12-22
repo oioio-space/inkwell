@@ -1,0 +1,8736 @@
+{
+ "schema": 1,
+ "census": "8c6eb9df9fbccba31fce91a8832c195ed37a1a1496b376c47df794b3ecbde137",
+ "sites": [
+  {
+   "file": "cmd/inkwell-relay/main_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "10 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "cmd/inkwell/open_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "cmd/inkwell/open_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "cmd/inkwell/open_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "50 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "cmd/inkwell/open_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "cmd/inkwell/restart_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "d.Add(-10*time.Second)",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "cmd/inkwell/restart_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "10 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "cmd/inkwell/startup_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "band-elapsed",
+   "expr": "200*time.Millisecond",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "cmd/inkwell/startup_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "band-elapsed",
+   "expr": "300*time.Millisecond",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "cmd/inkwell/startup_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "lower-elapsed",
+   "expr": "100*time.Millisecond",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "cmd/inkwell/startup_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "cmd/inkwell/startup_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "io-deadline",
+   "expr": "2 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "cmd/inkwell/startup_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "20 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "cmd/inkwell/startup_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "5 * time.Second",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "cmd/inkwell/startup_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "10 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "cmd/inkwell/startup_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "200 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "cmd/inkwell/startup_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "300 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "cmd/inkwell/startup_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 3,
+   "block": "TB1c"
+  },
+  {
+   "file": "cmd/inkwell/startup_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 6,
+   "block": "TB1c"
+  },
+  {
+   "file": "cmd/inkwell/wc1_native_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 4,
+   "block": "TB1a"
+  },
+  {
+   "file": "cmd/inkwell/wc1_native_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "cmd/inkwell/wc1_native_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "step.bound",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "cmd/inkwell/wc1_native_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "walkWindow(t).remaining()",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "cmd/inkwell/wc1_native_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "5 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "cmd/inkwell/wc1_native_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "10 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "cmd/inkwell/wc1_native_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 3,
+   "block": "TB1c"
+  },
+  {
+   "file": "cmd/inkwell/wc1_native_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Until(",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "cmd/inkwell/wc1_walkwait_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "lower-elapsed",
+   "expr": "",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "cmd/inkwell/wc1_walkwait_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "cmd/inkwell/wc1_walkwait_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "testDuration(t, \"     \")",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "cmd/inkwell/wc1_walkwait_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.ParseDuration(",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "cmd/inkwell/wc1h_evidence_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "2 * time.Second",
+   "count": 2,
+   "block": "TB1e"
+  },
+  {
+   "file": "cmd/inkwell/wc1h_evidence_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "3 * time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "cmd/inkwell/wc1h_evidence_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "closeDeadline",
+   "count": 2,
+   "block": "TB1e"
+  },
+  {
+   "file": "cmd/inkwell/wc1h_evidence_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "cmd/inkwell/wc1h_walkexit_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "lower-elapsed",
+   "expr": "",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "cmd/inkwell/wc1h_walkexit_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "frontend/e2e/ask.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "20_000",
+   "count": 11,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ask.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "3_000",
+   "count": 3,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ask.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 4,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ask.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 11,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/bridgeTap.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "0",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/collab.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/disk.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "50",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ed1.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "10_000",
+   "count": 4,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ed1.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "20_000",
+   "count": 21,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ed1.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 8,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ed1.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ed1.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ed1.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ed1.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "180_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ed1.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "60_000",
+   "count": 5,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ed1.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "90_000",
+   "count": 5,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "20_000",
+   "count": 7,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "300_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 6,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "180_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "240_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0.spec.ts",
+   "lang": "playwright",
+   "class": "unattributed",
+   "kind": "performance.now",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0b1.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "20_000",
+   "count": 3,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0b1.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0b1.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0b1.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "100",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ex0b1.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "50",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ex0b2.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 4,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0b2.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0c1.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 3,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0c1.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0c2.spec.ts",
+   "lang": "playwright",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/e2e/ex0c2.spec.ts",
+   "lang": "playwright",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "100",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/e2e/ex0c2.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "10_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0c2.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "15_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0c2.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "20_000",
+   "count": 3,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0c2.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0c2.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "150_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0c2.spec.ts",
+   "lang": "playwright",
+   "class": "unattributed",
+   "kind": "performance.now",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0c3.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "15_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0c3.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 7,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ex0c3.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/files.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1a.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "120_000",
+   "count": 5,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1a.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 7,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1a.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "600_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1a.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 13,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1b.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1b.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1b.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 19,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1b4j2-place.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 3,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1b4j2-place.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1b4j2-place.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1b4j2-place.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "180_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1b5.spec.ts",
+   "lang": "playwright",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 2,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/e2e/fm1b5.spec.ts",
+   "lang": "playwright",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "1_000",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/e2e/fm1b5.spec.ts",
+   "lang": "playwright",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "200",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/e2e/fm1b5.spec.ts",
+   "lang": "playwright",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "300",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/e2e/fm1b5.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1b5.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 4,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1b5.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 14,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1b6a.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "4_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1b6a.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1b6a.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "holdMs",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/fm1b6a.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "leftMs",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/fm1b6b.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "10_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1b6b.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1b6b.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1b6b.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "5_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1b6b.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 5,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1bRig.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "600_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/fm1bRig.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 3,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/foreign-project.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "20_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/foreign-project.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/foreign-project.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/foreign-project.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/foreign-project.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/foreign-project.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "180_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/foreign-project.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "300",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/format.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/helpers.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "1_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/helpers.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 5,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/helpers.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/history.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "15_000",
+   "count": 4,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/history.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "20_000",
+   "count": 11,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/history.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/history.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/history.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 13,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/history.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "90_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/history.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "1200",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/history.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "200",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/history.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "3000",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/history.spec.ts",
+   "lang": "playwright",
+   "class": "unattributed",
+   "kind": "Date.now",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/i18n1a.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/i18n1a.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/i18n1b.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/instance.ts",
+   "lang": "playwright",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/e2e/instance.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "30_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/instance.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "race-timeout",
+   "expr": "limitMs",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/join.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "20_000",
+   "count": 4,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/join.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/join.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/join.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "90_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/link.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "20_000",
+   "count": 3,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/link.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "150_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 10,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "cost",
+   "kind": "lower-elapsed",
+   "expr": "175_000",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "20_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 6,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 3,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "90_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "number",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "420_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "480_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "600_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "900_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "1000",
+   "count": 4,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "200",
+   "count": 2,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "30_000",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "3_000",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "500",
+   "count": 4,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "5000",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "75_000",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "Math.max(0, 25_000 - (Date.now() - t0))",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "Math.max(0, tZero + sec * 1000 - Date.now())",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "everyMs",
+   "count": 2,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "periodMs * (0.8 + 0.4 * random())",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "45_000",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "5_000",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "unattributed",
+   "kind": "Date.now",
+   "expr": "",
+   "count": 19,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/netsim.spec.ts",
+   "lang": "playwright",
+   "class": "unattributed",
+   "kind": "performance.now",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/offline.spec.ts",
+   "lang": "playwright",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "30_000",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/e2e/offline.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "10_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/offline.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "15_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/offline.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 9,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/offline.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 4,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/offline.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "race-timeout",
+   "expr": "15_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/offline.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/offline.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "180_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/offline.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "3_000",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/openWith.spec.ts",
+   "lang": "playwright",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "5_000",
+   "count": 2,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/e2e/openWith.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/openWith.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "15_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/openWith.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/openWith.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "1_000",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/people.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "20_000",
+   "count": 6,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/people.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/people.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/people.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "150_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/people.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "300",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/persistence.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "10_000",
+   "count": 6,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/persistence.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/persistence.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "9_000",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/present.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "10_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/present.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/present.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "45_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/present.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "5_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/present.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "6_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/present.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "pass-option",
+   "expr": "SLOW",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/present.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/present.spec.ts",
+   "lang": "playwright",
+   "class": "unattributed",
+   "kind": "Date.now",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/preview.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "45_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/preview.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "pass-option",
+   "expr": "SLOW",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/preview.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/project-change.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "20_000",
+   "count": 7,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/project-change.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 17,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/project-change.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 12,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/project-change.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 7,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/project-change.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 4,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/project-change.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "180_000",
+   "count": 5,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/project-change.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "timed-window",
+   "expr": "3000",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/project-change.spec.ts",
+   "lang": "playwright",
+   "class": "unattributed",
+   "kind": "Date.now",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/remote-caret.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/remote-caret.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "180_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/remote-caret.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "300_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/save.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "10_000",
+   "count": 7,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/save.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "15_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/save.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "3_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/save.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "5_000",
+   "count": 4,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/save.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 13,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/save.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "interval-timer",
+   "expr": "25",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/save.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "timed-window",
+   "expr": "1_500",
+   "count": 2,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/save.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "timed-window",
+   "expr": "2_000",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/save.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "timed-window",
+   "expr": "2_500",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/save.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "timed-window",
+   "expr": "3_500",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/sheet.spec.ts",
+   "lang": "playwright",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 3,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/e2e/sheet.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "10_000",
+   "count": 10,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/sheet.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/sheet.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "15_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/sheet.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "20_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/sheet.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/sheet.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 3,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/sheet.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 5,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/sheet.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/sheet.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "240_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/sheet.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "4_000",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/sheetHelpers.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "20_000",
+   "count": 4,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/sheetHelpers.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/sheetHelpers.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/shell.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "15_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/shell.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/si2.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "300_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/si2.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/si2.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/stress/n29-load.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/stress/n29-load.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "5_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/stress/n29-load.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "RUNS * 12_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/UX-ASK-6.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "3_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/UX-ASK-6.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/UX-VER-1.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "3_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/UX-VER-1.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/UX-VER-3.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "3_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/UX-VER-3.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/UX-X04b.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "15_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/UX-X04b.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 5,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/UX-X04b.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/UX-X04b.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "race-timeout",
+   "expr": "15_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/UX-X04b.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/UX-X04b.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "3_000",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ux/e2e4f.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/e2e4f.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 3,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/e2e4f2.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 5,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/e2e4g.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "150_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/e2e4g.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "20_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/e2e4g.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 5,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/elements.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/elements.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "600_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/elements.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/ex0.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "3_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/ex0.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 3,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/fixture.ts",
+   "lang": "playwright",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/e2e/ux/fixture.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "5000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/fixture.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "race-timeout",
+   "expr": "5000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/l2.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "1_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/l2.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "15_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/l2.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "20_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/l2.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/l2.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/l3.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "10_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/l3.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 10,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/l3.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/l3.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "8_000",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ux/lup.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/oi.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "300",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ux/oi.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "500",
+   "count": 2,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ux/oi.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "800",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ux/oiDefects.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "12_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/oiDefects.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "1_500",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ux/pc1b2.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/pc1b2.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/pc1b2.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "180_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/s11.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "45_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/s11.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "300",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ux/s11.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "600",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ux/s7.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "10_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/s7.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "20_000",
+   "count": 6,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/s7.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "5_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/s7.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "120_000",
+   "count": 4,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/s9.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "10_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/s9.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/si1b.spec.ts",
+   "lang": "playwright",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 2,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/e2e/ux/si1b.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "90_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/si1b.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "100",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "cost",
+   "kind": "lower-elapsed",
+   "expr": "400",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "20000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "20_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 11,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 4,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "200_000",
+   "count": 6,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "240_000",
+   "count": 3,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "set-timeout",
+   "expr": "360_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "150",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "1500",
+   "count": 3,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "2000",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "25",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "300",
+   "count": 5,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "400",
+   "count": 6,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "500",
+   "count": 13,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "600",
+   "count": 1,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "misuse",
+   "kind": "wait-for-timeout",
+   "expr": "800",
+   "count": 5,
+   "block": "TB1g"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "unattributed",
+   "kind": "Date.now",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/e2e/ux/w58a.spec.ts",
+   "lang": "playwright",
+   "class": "unattributed",
+   "kind": "performance.now",
+   "expr": "",
+   "count": 3,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/packages/protocol/conformance.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "30_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/packages/protocol/url.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "30_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/playwright.config.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "default-expect-timeout",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/playwright.config.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "default-test-timeout",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/playwright.config.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "30_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/playwright.netsim.config.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "default-expect-timeout",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/playwright.netsim.config.ts",
+   "lang": "playwright",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "300_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/build/distPlaceholder.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/editor/amPatches.e2e4d.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 5,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/editor/amSync.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "60_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/editor/csv/collab.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "30_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/editor/csv/papaIndex.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "3000",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/editor/csv/papaIndex.test.ts",
+   "lang": "vitest",
+   "class": "unattributed",
+   "kind": "performance.now",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/editor/csv/perf.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 8,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/editor/csv/perf.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "1500",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/editor/csv/perf.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "16",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/editor/csv/perf.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "3000",
+   "count": 2,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/editor/csv/perf.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "500",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/editor/csv/perf.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "8",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/editor/csv/perf.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "300_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/editor/highlight.perf.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "900_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/editor/highlight.perf.test.ts",
+   "lang": "vitest",
+   "class": "unattributed",
+   "kind": "performance.now",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/editor/ownTyping.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "50",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/editor/search/project.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/editor/search/project.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "300",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/editor/stats/stats.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "150",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/editor/stats/stats.test.ts",
+   "lang": "vitest",
+   "class": "unattributed",
+   "kind": "performance.now",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/history/log.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/history/log.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "100",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/history/log.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "200",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/history/log.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "2_000",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/history/log.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/history/normalize.rules.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/history/normalize.rules.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "500",
+   "count": 3,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/history/normalize.rules.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/history/track.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/history/track.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/history/track.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "interval-timer",
+   "expr": "1",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/history/versions.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "60_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/i18n/i18n1a.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/net/WailsNetworkAdapter.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/WailsNetworkAdapter.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/WailsNetworkAdapter.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "65_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/WailsNetworkAdapter.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "300",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/net/WailsNetworkAdapter.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "500",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/net/admission-hold.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "30_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/admission-storage.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "1000",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/net/admission-storage.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "1200",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/net/admission.fm1b4f4.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "30_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/admission.fm1b4j.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/enforcement.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "10_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/enforcement.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/enforcement.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/enforcement.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "option-testTimeout",
+   "expr": "90_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/one-epoch.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "30000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/receiver-restart.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/net/receiver-restart.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/receiver-restart.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "300",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/net/restart-resends.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "3000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/restart-resends.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "delayed-action",
+   "expr": "1",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/net/restart-resends.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "100",
+   "count": 2,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/net/restart-resends.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "1500",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/net/restart-resends.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "200",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/net/scope.fm1b4e.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "20_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/scope.fm1b4e.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/scope.fm1b4e.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "20",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/net/simnet.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "10",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/net/syncIndicator.cost.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/net/syncIndicator.cost.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/syncIndicator.model.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "900_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/syncIndicator.model.test.ts",
+   "lang": "vitest",
+   "class": "unattributed",
+   "kind": "Date.now",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/syncIndicator.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/syncIndicator.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "20",
+   "count": 2,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/net/syncIndicator.test.ts",
+   "lang": "vitest",
+   "class": "unattributed",
+   "kind": "Date.now",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/net/testkit.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/obs/obs.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/perf/native.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "drift",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/perf/native.test.ts",
+   "lang": "vitest",
+   "class": "unattributed",
+   "kind": "performance.now",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/preview/docTime.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/store/GoStorageAdapter.fm1a.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "count-poll",
+   "expr": "500 * (2)",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/store/GoStorageAdapter.fm1b2a.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "count-poll",
+   "expr": "500 * (2)",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/store/GoStorageAdapter.fm1b2b.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "count-poll",
+   "expr": "500 * (2)",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/store/GoStorageAdapter.fm1b6b.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "count-poll",
+   "expr": "500 * (2)",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/store/GoStorageAdapter.fm1b6b.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "10",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/store/GoStorageAdapter.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/store/GoStorageAdapter.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "race-timeout",
+   "expr": "1000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/store/GoStorageAdapter.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "5",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/store/GoStorageAdapter.wc1h.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/store/chunked.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "30_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/store/merge.es1.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "option-testTimeout",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/store/merge.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "30_000",
+   "count": 4,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/store/writeAt.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "option-testTimeout",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/ui/AboutDialog.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/ui/askJoin.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 5,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/ui/command/dialogs.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/ui/command/palette.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/ui/foreign.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/ui/history/claim.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/ui/history/claim.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "delayed-action",
+   "expr": "net.latency",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/ui/history/claim.test.ts",
+   "lang": "vitest",
+   "class": "unattributed",
+   "kind": "Date.now",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/ui/history/own-actor.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/ui/joinRequests.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 15,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/ui/people/PeopleDialog.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/ui/prefs/language.i18n1b.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/ui/projectChange.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/ui/projectChange.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 22,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/ui/projectChange.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "20",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/ui/projectChange.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "ms",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/ui/shareDialogFeedback.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "600_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/ui/shareDialogFeedback.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/ui/sheet/sheet.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "race-timeout",
+   "expr": "{ dialect: DIALECT }",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/ui/sheet/sheet.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "30_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/ui/shell/StatusBar.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "120",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/ux/guard-bases.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "hook-timeout-arg",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/ux/guard-bases.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "60_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/closePage.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 3,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/fakeDisk.ts",
+   "lang": "vitest",
+   "class": "unattributed",
+   "kind": "Date.now",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/files.bench.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/workspace/files.bench.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "LIMIT_MS",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/workspace/files.bench.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "LIMIT_MS",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/files.bench.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "200",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/workspace/files.blob.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "90_000",
+   "count": 5,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/files.discover.bench.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/workspace/files.discover.bench.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "40_000",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/workspace/files.discover.bench.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "50",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/workspace/files.discover.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/files.discover.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "option-timeout",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/files.discover.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/files.fm1b4f3.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/files.held.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "20_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/files.held.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "PROJECTION_RETRY_MS + 500",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/workspace/files.map.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/workspace/files.map.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "120_000",
+   "count": 3,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/files.map.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "interval-timer",
+   "expr": "0",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/workspace/files.op1.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "250",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/workspace/files.property.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "120_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/files.publish.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "60_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/files.review.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "20_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/files.round3.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "20_000",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/files.round4.property.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "test-timeout-arg",
+   "expr": "240_000",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/files.round4.test.ts",
+   "lang": "vitest",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "1000",
+   "count": 1,
+   "block": "TB1b"
+  },
+  {
+   "file": "frontend/src/workspace/files.round4.test.ts",
+   "lang": "vitest",
+   "class": "unattributed",
+   "kind": "performance.now",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/follow.kreview.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/holdWaits.wc1h.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/lifecycle.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 2,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/loader.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "10",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/workspace/openRequests.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "20",
+   "count": 4,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/workspace/openRequests.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "40",
+   "count": 2,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/workspace/openRequests.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "60",
+   "count": 4,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/workspace/openRequests.test.ts",
+   "lang": "vitest",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "90",
+   "count": 1,
+   "block": "TB1f"
+  },
+  {
+   "file": "frontend/src/workspace/rootKept.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/switch.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/workspace.fm1b4j2.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/src/workspace/workspace.test.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "poll-default",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/vite.config.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "default-hook-timeout",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "frontend/vite.config.ts",
+   "lang": "vitest",
+   "class": "liveness",
+   "kind": "default-test-timeout",
+   "expr": "",
+   "count": 1,
+   "block": "TB1d"
+  },
+  {
+   "file": "internal/app/addrbook_file_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "15*time.Second",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/app/addrbook_file_unix_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/change_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "100*time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/files_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "count-poll",
+   "expr": "500 * (10 * time.Millisecond)",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/files_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "200 * time.Microsecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/fm1b1_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "-2 * time.Hour",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/fm1b2b_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Minute",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/fm1b4c_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/invites_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "15*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/invites_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "15 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/invites_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "20 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/invites_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "2 * time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/app/invites_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "200 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/app/join_retry_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/app/join_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "invite.TicketTTL + time.Minute",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/join_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "50 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/app/linklog_server_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "2*time.Second",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/app/linklog_server_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5 * time.Second",
+   "count": 3,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/lobby2_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "10*time.Second",
+   "count": 4,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/lobby2_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "8*time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/app/lobby2_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Minute",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/people_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "-2 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/people_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/persist_swap_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "50 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/app/persist_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "20 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/app/pq1d2c4c_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "30 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/pq1d2c4d_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "30 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/pq1d2c6_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "15*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/present_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/present_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "timer",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/present_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "200 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/app/preview_blocked_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "timer",
+   "expr": "60 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/preview_blocked_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/preview_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "5 * time.Second",
+   "count": 3,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/preview_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "timer",
+   "expr": "300*time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/preview_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "timer",
+   "expr": "400*time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/preview_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "timer",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/preview_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "timer",
+   "expr": "60 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/preview_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "2 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/app/preview_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "200 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/app/preview_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Hour",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/preview_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 5,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/relayjoin_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "15 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/takeover_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "2 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/app/takeover_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/blob/pick_author_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/bridge/drain_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "50*time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/bridge/drain_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/bridge/drain_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "50 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/bridge/drain_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "20 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/bridge/links_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Minute",
+   "expr": "",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/bridge/linksnotice_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/bridge/linksnotice_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Minute",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/bridge/linksnotice_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/bridge/outbox_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep-after",
+   "expr": "time.Duration(len(p)) * time.Second / time.Duration(rate)",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/bridge/rootkept_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/bridge/router_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "50 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/bridge/storestream_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "recvWait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/instance/instance_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "band-elapsed",
+   "expr": "",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/instance/instance_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "band-elapsed",
+   "expr": "200*time.Millisecond",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/instance/instance_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "band-elapsed",
+   "expr": "400*time.Millisecond",
+   "count": 2,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/instance/instance_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "lower-elapsed",
+   "expr": "",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/instance/instance_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "lower-elapsed",
+   "expr": "600*time.Millisecond",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/instance/instance_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "",
+   "count": 2,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/instance/instance_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/instance/instance_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "2 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/instance/instance_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "io-deadline",
+   "expr": "3 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/instance/instance_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "io-deadline",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/instance/instance_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "20 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/instance/instance_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "100 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/instance/instance_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "150 * time.Millisecond",
+   "count": 2,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/instance/instance_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "600 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/instance/instance_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "r.wait",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/instance/instance_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 12,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/instance/instance_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.ParseDuration(",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/instance/instance_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 18,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/admission_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "5*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/admission_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "10 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/admission_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/admission_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Minute",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/dep5_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "2*time.Second",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/invite/dep5_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "10*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/dep5_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "2 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/dep5_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/dep5_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "10*time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/invite/dep5_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "5*time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/invite/flow_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "count-poll",
+   "expr": "2000 * (time.Millisecond)",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/flow_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/invite/flow_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 3,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/helpers_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "30*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/lobby2_helpers_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/invite/lobby2_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "5 * time.Second",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/lobby2_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "100 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/invite/lobby2_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "100 * time.Millisecond",
+   "count": 2,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/invite/lobby2_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "50 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/invite/lobby2_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Duration(",
+   "expr": "",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/lobby2_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Hour",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/lobby2_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/lobby2_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 9,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/pq1d2c4a_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "5*time.Second",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/pq1d2c4a_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "10 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/pq1d2c4a_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "10 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/pq1d2c4b_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/pq1d2c4b_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "5 * time.Second",
+   "count": 5,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/pq1d2c4b_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "timer",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/pq1d2c4b_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "300 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/invite/pq1d2c4b_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/pq1d2c4c_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "lower-elapsed",
+   "expr": "",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/invite/pq1d2c4c_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "invite.AskTimeout",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/invite/pq1d2c4c_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "invite.VisibleFor",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/invite/pq1d2c4c_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "time.Minute",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/invite/pq1d2c4c_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/pq1d2c4c_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Minute",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/pq1d2c4c_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/pq1d2c6_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/invite/pq1d2c6_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "30*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/pq1d2c6_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "exact-elapsed",
+   "expr": "",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/invite/rdv1_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "10*time.Second",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/rdv1_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "5*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/wormhole_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "10 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/wormhole_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "10 * time.Second",
+   "count": 3,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/invite/wormhole_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "5*time.Second",
+   "count": 4,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/invite/wormhole_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "500*time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/language/integration_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "2 * time.Second",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/language/integration_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "timer",
+   "expr": "30 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/language/offline_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "timer",
+   "expr": "15 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/obs/meter_internal_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "10 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/obs/meter_internal_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/obs/meter_internal_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/obs/privacy_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/obs/privacy_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Minute",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/obs/privacy_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/project/blobsum_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "-time.Hour",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/project/changetime_unix_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Hour",
+   "expr": "",
+   "count": 4,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/project/changetime_unix_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/project/changetime_unix_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Nanosecond",
+   "expr": "",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/project/claimblob_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "time.Hour",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/project/claimblob_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Hour",
+   "expr": "",
+   "count": 3,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/project/claimblob_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Nanosecond",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/project/fm1b2a_review_unix_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/project/fm1b4d_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "5 * time.Second",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/project/fm1b4d_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/project/join_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "time.Hour",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/project/owned_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/project/project_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "-30 * time.Minute",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/project/project_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "-time.Hour",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/project/retiredstat_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Hour",
+   "expr": "",
+   "count": 3,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/project/retiredstat_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/project/snapshot_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/project/watch_listed_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "timer",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/project/watch_measure_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/project/watch_measure_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Duration(",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/project/watch_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "timer",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/bound_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "time.Minute",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/bound_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/bound_linux_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "100 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/sidecar/clone_contract_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "30*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/clone_contract_linux_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "ticker",
+   "expr": "time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/sidecar/death_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/death_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "watchdog",
+   "expr": "supervisorDeadline",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/embedded_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/embedded_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "30 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/endchildren_linux_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "lower-elapsed",
+   "expr": "",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/sidecar/endchildren_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "100*time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/endchildren_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5*time.Second",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/endchildren_linux_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/escape_contract_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "3*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/escape_lifecycle_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "3*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/escape_lifecycle_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "5*time.Second",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/escape_lifecycle_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "time.Second",
+   "count": 3,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/escape_lifecycle_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "10 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/escape_lifecycle_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "2 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/filesize_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/filiation_contract_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/filiation_contract_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/filiation_contract_linux_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "3*time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/sidecar/filiation_contract_linux_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/font_contract_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "15*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/helper_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "time.Duration(ms) * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/sidecar/helper_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/launch_contract_linux_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "2*time.Second",
+   "count": 3,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/sidecar/launch_contract_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "10*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/launch_contract_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "2*probeTimeout",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/launch_contract_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/launch_contract_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "2 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/launch_contract_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/launch_contract_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/launch_contract_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "watchdog",
+   "expr": "100*time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/launch_contract_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "watchdog",
+   "expr": "300*time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/launch_contract_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "watchdog",
+   "expr": "50*time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/launch_contract_linux_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/sidecar/lsp_contract_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "30*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/memory_linux_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 3,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/memory_linux_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/memory_rules_linux_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "lower-elapsed",
+   "expr": "",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/sidecar/memory_rules_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "10 * boundGrace",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/memory_rules_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/memory_rules_linux_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Duration(",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/memory_rules_linux_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/perimeter_contract_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "20*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/probe_cache_linux_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/sidecar/probe_cache_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "deadline",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/probe_cache_linux_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Nanosecond",
+   "expr": "",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/probe_report_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "30*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/probe_report_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "60*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/probe_target_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "2*probeTimeout",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/probe_typst_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "2*probeTimeout",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/run_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "3*time.Second",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/sidecar/run_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "5*time.Second",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/sidecar/run_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "500*time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/run_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "3*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/run_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "watchdog",
+   "expr": "100*time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/scope_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "5*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/scope_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/scope_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "timer",
+   "expr": "20 * time.Second",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/scope_linux_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "time.Millisecond",
+   "count": 3,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/sidecar/scope_linux_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "timed-window",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/sidecar/scope_rules_linux_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "band-elapsed",
+   "expr": "60*time.Millisecond",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/sidecar/scope_rules_linux_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "2*time.Second",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/sidecar/scope_rules_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "20*time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/scope_rules_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/scope_rules_linux_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "50 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/sidecar/scope_rules_linux_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/scope_rules_linux_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 3,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/supervisor_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/sidecar/supervisor_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "5*time.Second",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/sidecar/supervisor_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "10 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/supervisor_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "2 * time.Minute",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/supervisor_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "3*time.Second",
+   "count": 4,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/supervisor_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/supervisor_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "10 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/supervisor_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "watchdog",
+   "expr": "100*time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/supervisor_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "watchdog",
+   "expr": "supervisorDeadline",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/supervisor_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "100 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/sidecar/supervisor_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 17,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/sidecar/tier_contract_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "30*time.Second",
+   "count": 3,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/store/atomic_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "time.Duration(i*7) * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/frame/budget_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "50 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/frame/budget_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "20 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/frame/progress_cancel_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "time.Minute",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/frame/progress_extra_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "time.Second",
+   "count": 5,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/frame/progress_extra_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "4 * time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/frame/progress_limits_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/frame/progress_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/frame/rulesp1_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/frame/windowconn_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "c.delay",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/frame/windowconn_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Duration(",
+   "expr": "",
+   "count": 4,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/frame/windowconn_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/memnet/memnet.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "delayed-fault",
+   "expr": "delay",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/mux/fragment_pressure_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep-after",
+   "expr": "19 * time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/mux/fragment_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep-after",
+   "expr": "time.Duration(len(p)) * time.Second / time.Duration(s.rate)",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/mux/rulesp1_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep-after",
+   "expr": "d.delay(d.n)",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/mux/rulesp1_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/mux/traffic_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "30*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/mux/traffic_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "10 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/addrbook_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Duration(",
+   "expr": "",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/addrbook_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Hour",
+   "expr": "",
+   "count": 5,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/addrbook_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 5,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/addrguard_internal_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "10 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/addrguard_internal_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "10 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/addrguard_internal_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "exact-elapsed",
+   "expr": "",
+   "count": 2,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/bulk_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "wait",
+   "count": 4,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/bulk_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "quiet",
+   "count": 2,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/close_scope_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "time.Second",
+   "count": 3,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/hp1_lifecycle_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/inbound_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "5*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/inbound_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/inbound_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "io-deadline",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/inbound_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "10 * time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/inbound_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "2 * time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/lan_service_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "15 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/lan_service_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "100 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/linkproof_helpers_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "protocol.LinkProofTimeout",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/linkproof_helpers_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "io-deadline",
+   "expr": "d",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/linkproof_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "lower-elapsed",
+   "expr": "",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/transport/p2p/linkproof_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "2*time.Second",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/transport/p2p/linkproof_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/linkproof_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/linkproof_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "closeWait",
+   "count": 7,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/linkproof_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "wait",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/linkproof_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "io-deadline",
+   "expr": "wait",
+   "count": 5,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/linkproof_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "closeWait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/linkproof_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "wait",
+   "count": 5,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/linkproof_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "wait / 2",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/linkproof_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "500 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/linkproof_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "50 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/linkproof_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/linkproof_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/links_race_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "10*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/links_race_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "10 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/links_race_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "10 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/lobby2_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "",
+   "count": 2,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/transport/p2p/lobby2_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/lobby2_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/lobby2_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "io-deadline",
+   "expr": "300 * time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/lobby2_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "io-deadline",
+   "expr": "300*time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/lobby2_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "io-deadline",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/lobby2_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "io-deadline",
+   "expr": "wait",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/lobby2_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "closeWait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/lobby_iv1_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "5*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/lobby_iv1_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/lobby_iv1_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Hour",
+   "expr": "",
+   "count": 3,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/lobby_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "5*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/lobby_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "15 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/lobby_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/lobby_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "io-deadline",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/lobby_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "10*time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/lobby_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "100 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/lobby_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Hour",
+   "expr": "",
+   "count": 4,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/lobby_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/member_refusal_internal_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "300*time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/member_refusal_internal_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "100 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/node_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "wait",
+   "count": 3,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/p2pt3_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "wait",
+   "count": 3,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/peerup_ack_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/peerup_ack_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "time.Minute",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/peerup_ack_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/pqlink_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "10*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/pqlink_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/pqlink_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/pqlink_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/pqlink_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "timer",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/pqlink_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "200 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/pqlink_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "10 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/pqlink_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "timed-window",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/pqstream_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/pqstream_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "wait",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/pqstream_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "io-deadline",
+   "expr": "wait",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/pqstream_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/pqstream_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "timer",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/pqstream_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/probe_race_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "10*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/probe_race_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "5*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/probe_race_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/probe_race_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "10 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/probe_race_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "700*time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/probe_race_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "300 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/probe_race_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "50 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/probe_race_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "timed-window",
+   "expr": "2 * time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/probe_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "60 * time.Second",
+   "count": 2,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/probe_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "time.Second",
+   "count": 2,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/probe_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep-after",
+   "expr": "10*time.Millisecond",
+   "count": 4,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/probe_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep-after",
+   "expr": "8*time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/probe_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Duration(",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/probe_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 9,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/probe_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/reconnect_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "lower-elapsed",
+   "expr": "",
+   "count": 5,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/transport/p2p/reconnect_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/transport/p2p/reconnect_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "20*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/reconnect_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "5*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/reconnect_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "c.within",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/reconnect_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "reconnectBound",
+   "count": 3,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/reconnect_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "sleepingBound",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/reconnect_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "sleepingBound+10*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/reconnect_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "time.Minute",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/reconnect_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/reconnect_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/reconnect_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "wait",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/reconnect_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "awayFor",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/reconnect_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "quiet",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/reconnect_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "exact-elapsed",
+   "expr": "",
+   "count": 2,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/reconnect_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "awayFor",
+   "count": 7,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/reconnect_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "c.after",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/reconnect_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "time.Hour",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/reconnect_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/relay_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "wait",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/relay_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "wait",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/relay_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/rulesp1_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "d",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/rulesp1_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "io-deadline",
+   "expr": "t",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/rulesp1_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "d",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/rulesp1_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "time.Until(dl)",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/rulesp1_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_rig_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "wait",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_rig_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "io-deadline",
+   "expr": "2 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_rig_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "io-deadline",
+   "expr": "wait",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_rig_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "closeWait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_rig_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_rig_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "5 * time.Millisecond",
+   "count": 2,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/scope_rig_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "timed-window",
+   "expr": "time.Second",
+   "count": 2,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/scope_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "closeWait",
+   "count": 8,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "settle",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "io-deadline",
+   "expr": "2 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "io-deadline",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "closeWait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "wait",
+   "count": 3,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "timer",
+   "expr": "settle",
+   "count": 5,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "timer",
+   "expr": "wait",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "300 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/scope_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "settle",
+   "count": 2,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/scope_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/scope_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "100 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/scope_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Minute",
+   "expr": "",
+   "count": 5,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_vectors_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_vectors_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "closeWait",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_vectors_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "quiet",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_vectors_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "io-deadline",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_vectors_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "timer",
+   "expr": "0",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_vectors_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "timer",
+   "expr": "quiet",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_vectors_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "timer",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/scope_vectors_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "5 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/scope_vectors_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "timed-window",
+   "expr": "closeWait",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sessionmove_internal_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "delayed-fault",
+   "expr": "time.Hour",
+   "count": 2,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sessionmove_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/transport/p2p/sessionmove_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/transport/p2p/sessionmove_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/sessionmove_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "2 * time.Minute",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/sessionmove_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "2 * time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sessionmove_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "5 * time.Minute",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sessionmove_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sessionmove_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sessionmove_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "time.Until(direct.Add(60 * time.Second))",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sessionmove_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Duration(",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/sessionmove_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/sessionmove_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Minute",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/sessionmove_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 3,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "lower-elapsed",
+   "expr": "",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "30*time.Second",
+   "count": 2,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "30*time.Second",
+   "count": 6,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "time.Minute",
+   "count": 4,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "wait",
+   "count": 3,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "2 * time.Minute",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "time.Minute",
+   "count": 5,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "10*time.Second",
+   "count": 2,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "20*time.Second",
+   "count": 2,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "quiet",
+   "count": 2,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "delayed-fault",
+   "expr": "5*time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "delayed-fault",
+   "expr": "delay",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "delayed-fault",
+   "expr": "directBlockedFor",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "delayed-fault",
+   "expr": "dupDelay",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "100 * time.Millisecond",
+   "count": 2,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "2 * time.Minute",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "20 * time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "3 * time.Minute",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "30 * time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "time-loop",
+   "expr": "",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/sim_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/supersede_sim_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "elapsed-unknown",
+   "expr": "",
+   "count": 2,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/transport/p2p/supersede_sim_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "200*time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/supersede_sim_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "3 * time.Minute",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/supersede_sim_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "wait",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/supersede_sim_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "time.Until(t0.Add(500 * time.Millisecond))",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/supersede_sim_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 4,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_helpers_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "10*time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_helpers_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "rtt / 2",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_late_scene_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "time.Minute",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_late_scene_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_late_scene_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_late_sim_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_late_sim_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 7,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_sim_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "3*time.Second",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_sim_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "5*time.Second",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_sim_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "time.Minute",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_sim_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "time.Until(deadline)",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_sim_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_sim_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "20 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_sim_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "5*time.Second+time.Until(at)",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_sim_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "time.Minute",
+   "count": 6,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_sim_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "time.Minute",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_sim_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "1500 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_sim_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "2 * time.Second",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_sim_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Millisecond",
+   "expr": "",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/p2p/upgrade_sim_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 4,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/transporttest/suite.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "20*time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/transporttest/suite.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/transporttest/suite.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "wait",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/transport/transporttest/suite.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "absence-by-silence",
+   "expr": "quiet",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/transporttest/suite.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "100 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/transport/transporttest/suite.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "50 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/typst/diagnostics_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "time.Second",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/typst/engine_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "20*time.Second",
+   "count": 2,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/typst/engine_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "4*time.Second",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/typst/engine_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "6*time.Second",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/typst/engine_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "3 * time.Second",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/typst/engine_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "io-deadline",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/typst/engine_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "5 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/typst/engine_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "watchdog",
+   "expr": "400*time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/typst/engine_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "1200 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "internal/typst/engine_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Second",
+   "expr": "",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/typst/limits_test.go",
+   "lang": "go",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "15*time.Second",
+   "count": 1,
+   "block": "TB1a"
+  },
+  {
+   "file": "internal/typst/limits_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "200*time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/typst/limits_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "select-timeout",
+   "expr": "5 * time.Millisecond",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/typst/sandbox_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "time.Minute",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/typst/sandbox_linux_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "20 * time.Second",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "internal/typst/sandbox_linux_test.go",
+   "lang": "go",
+   "class": "unattributed",
+   "kind": "time.Minute",
+   "expr": "",
+   "count": 2,
+   "block": "TB1c"
+  },
+  {
+   "file": "protocol/cmd/vectors/loader_test.go",
+   "lang": "go",
+   "class": "liveness",
+   "kind": "context-timeout",
+   "expr": "time.Minute",
+   "count": 1,
+   "block": "TB1c"
+  },
+  {
+   "file": "protocol/trust/verify_parallel_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "2 * time.Millisecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "protocol/trust/verify_parallel_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "time.Duration(30-o.Lamport) * 200 * time.Microsecond",
+   "count": 1,
+   "block": "TB1e"
+  },
+  {
+   "file": "protocol/trust/verify_parallel_test.go",
+   "lang": "go",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "time.Duration(n-o.Lamport) * 5 * time.Microsecond",
+   "count": 1,
+   "block": "TB1e"
+  }
+ ]
+}

@@ -41,3 +41,39 @@ tokens (`census(..., as_real=...)`, refused case `git-t3-new-token` beside `git-
 by the test timeout; 32 unit tests, census, G-1..G-4 and the criteria replayed.
 
 Verdict: ACCEPT
+
+
+## Code
+
+Reviewer: Codex gpt-6-luna (medium) and Claude Opus 5.5 (medium), blind, as Orca workers
+
+Round 1, both REVISE. Codex: base detection failed open (an unchecked git call read as "no base"), and the evidence
+schema was only partly validated. Opus: nesting was skipped when the census gives no enclosing timeout (wrapped
+TypeScript test headers); `git cat-file -e` exit 128 and an unchecked `ls-files` made the base check fail open;
+subjects were plain strings where the plan has `{file, test}` pairs; an evidence path outside the tree was accepted;
+a missing pin file skipped the image rule; T2 was granted on a half-TB1 base; name lists were not NUL-delimited;
+`--write-ledger` dropped reasons and slice blocks; nits.
+
+Fixes (each with a test first seen red; scripts/clock_lint_test.py, 22 cases): every git call checked, NUL-delimited,
+`--no-renames`; bootstrap only when both ledger and table are absent, a half-present base refused; the full evidence
+schema; `{file, test}` subjects matched pair by pair; evidence paths normalised inside the tree; a missing pin or
+CI_IMAGE refuses the row; a marked site whose enclosing timeout the census does not know is refused ("nesting
+unproven"), the census gap itself being a residual for a census revision (the census is frozen); `--write-ledger`
+keeps reasons and slice blocks and no longer lists declared sites.
+
+Re-check 1: Codex REVISE (fractional `cpus` accepted; base ledger schema and digest unchecked), Opus REVISE (N1, a
+fail-open: the header search read raw lines, so `test("x")` inside a string or `.test(` let a 60 s wait under a 30 s
+default pass, replayed; N2 base ledger without a census digest granted T2; N3 a row's evidence runner never compared
+with the site's language; N4 runner-config sites get no nesting check). Fixed: the header search runs on the census's
+blanked text and refuses a preceding dot, word character or `$`; schema 1 and a 64-hex census digest required for the
+tree ledger and every base ledger; a site whose language differs from its row's runner refused (58 unit tests). Set
+aside: fractional `cpus` (the frozen plan bounds `cpus` as a `podman --cpus` quota, 0 < cpus <= 4, which accepts
+fractions). Filed: N4 under slice TB1d.
+
+Re-check 2: Codex ACCEPT; Opus ACCEPT (all criteria, 58 tests, gate-guard and a byte-identical `--write-ledger`
+replayed; N1 refused in 7 evasion variants). One nit left: a real nested `test("inner")` call in a test body evades
+the header search, but both runners throw on it at run time.
+
+Verdict: ACCEPT
+
+TB1r: the lint, its tests and the table are TB1's, reviewed above, byte-identical; the ledger differs only in its census digest (the census carries `glob_regex`, reviewed with the specification). Replayed in the CI image (Python 3.12.3): 61 tests OK, `clock_lint.py --check` 0 problems.

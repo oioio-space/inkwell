@@ -4574,6 +4574,31 @@
       "id": "81210443bb7fbdf6000433d6b8c80ed8be6541ca537e25194d0aa8c3635bd260",
       "reason": "scripts/gate_rehearse_test.py: timeout expression removed or rewritten: self.freeze(criteri…: FR1b — FR1-6 and FR1-7 run on a file-backed virtual clock and a fake heavy.sh, so their timeout values are virtual seconds, not real sleeps; every assertion kept (FR1's 33 mutants and 3 seam mutants killed), no cap or margin widened",
       "decision": "docs/plans/2026-12-22-fr1b-rehearsal-test-clock.md"
+    },
+    {
+      "id": "5d652f9fa5e5a11d2aec483f8affd78aed822a9ccf5e674676bb1f1b56b67f8e",
+      "reason": "mise.toml: gate dependency changed: mise task ci:checks:image: TB1 — ci:checks:image gains one dependency, lint:clock (the clock-bounds lint, plan « The lint »); nothing removed, no timeout touched: a check added to CI, not a weakening",
+      "decision": "docs/plans/2026-12-22-tb1-clock-bounds.md"
+    },
+    {
+      "id": "533858abd0f33063075b7501629be5149ded44272e1bf6be76774fc79958a78b",
+      "reason": "mise.toml: gate dependency changed: mise task pregate: TB1 — pregate gains one dependency, lint:clock (the clock-bounds lint, plan « The lint »); nothing removed, no timeout touched: a check added before every push, not a weakening",
+      "decision": "docs/plans/2026-12-22-tb1-clock-bounds.md"
+    },
+    {
+      "id": "247a3482725ada8ff0b75b0233bb8fc8f178d1db7a80ea26b8c54f0763a1d726",
+      "reason": "mise.toml: gate dependency changed: mise task test:py: TB1 — test:py adds scripts/clock_bounds_test.py and scripts/clock_lint_test.py (the census's and the lint's unit tests) to its unittest list; nothing removed; the task's timeouts (300 s gate-selftest, 120 s gate-guard self-test) are unchanged",
+      "decision": "docs/plans/2026-12-22-tb1-clock-bounds.md"
+    },
+    {
+      "id": "e93d3b83d579847b67b47182ebce77f6ee564bdfe95264a9bc30e371621e1799",
+      "reason": "mise.toml: timeout expression removed or rewritten: TB1 — test:py adds scripts/clock_bounds_test.py and scripts/clock_lint_test.py to its unittest list; the timeouts of that task (300 s gate-selftest, 120 s gate-guard self-test) are unchanged, the finding is the rewritten run line",
+      "decision": "docs/plans/2026-12-22-tb1-clock-bounds.md"
+    },
+    {
+      "id": "776152db76e2364f07522bac3d666bd63e1b00a1fc8989e4658895d4ad2949bf",
+      "reason": "scripts/clock_lint.py: gate dependency changed: TB1 — the lint is the block's implementation, a new file the frozen gate names (repo-check, lint-spec, structure); it imports the frozen census (scripts/clock_bounds.py, unchanged) and is judged by lint-spec's 59 cases and its own unit tests (scripts/clock_lint_test.py), so no criterion is weakened",
+      "decision": "docs/plans/2026-12-22-tb1-clock-bounds.md"
     }
   ]
 }

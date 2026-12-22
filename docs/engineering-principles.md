@@ -95,6 +95,8 @@ une relecture doit confirmer, pas découvrir. Avant toute relecture, l'auteur d'
 | Chaque partie du protocole est publique, complète et réutilisable par d'autres (les dix points de `docs/protocol/README.md`) | vecteurs en fichiers de données, décodeur fuzzé, modèle formel avec mutants, liste vide de « ce qu'il faudrait deviner » ; audit des parties existantes (bloc PA) |
 | Chaîne d'approvisionnement : versions exactes, `govulncheck`, SBOM + `grype`, `gitleaks`, Dependabot sans auto-merge | gates `mise run ci` (ADR 0008) |
 
+Bornes d'horloge des tests : table `testdata/clock-bounds.json`, plan `docs/plans/2026-12-22-tb1-clock-bounds.md` (témoin).
+
 ## 5. Interface (W39, W40, 2026-11-09)
 
 | Règle | Preuve |
