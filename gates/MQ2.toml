@@ -1,0 +1,326 @@
+# Acceptance for block MQ2 (standard, tooling): the pre-push hook runs only what a push still needs
+# (plan docs/plans/2026-12-22-mq2-skip-proven-prepush.md, revision 3; W115; born from CG6's MQ1 decision).
+# Need (measured, gates/MQ2/MEASURE.md): per block the local CI runs twice on trees GitHub verifies anyway: A, the
+# candidate push (20.9 min mean over 32 full runs since CYC1; it stopped 1 candidate, fe:check in 2.2 min, while 7 red
+# candidate runs passed it), and D, the push to main (16.8 min median over 22; it stopped no defect of a tip; its
+# critical path is the netsim, about 13.5 min, beside fe:check, about 8.5 min).
+#
+# Rule (plan « Decision table », « Hook and plan »), one decision in scripts/prepush_plan.py,
+# `plan(root: Path, lines: list[str], env: Mapping[str, str]) -> (task, reason)`, raising `Refused` for rule G-4:
+#   - G-4 refuses, or deciding G-4 raises anything: refused (exit 1; the hook also refuses a push to main on any other
+#     outcome of the plan: a crash, an unknown task);
+#   - exactly one code-sending ref, refs/heads/main, proven by green candidate run(s) (push_verdict names each run with
+#     its head, not « no run needed »), working tree equal to the tip (candidate_run.tree_paths empty), the netsim
+#     selector (scripts/netsim/affected.py, CI1) saying skip for every run's head..tip, INKWELL_PREPUSH_FULL unset:
+#     `mise run ci:core` (only the netsim is skipped; the run ran it), reason « proven by run <id>… »;
+#   - every code-sending ref under refs/heads/candidate/, INKWELL_PREPUSH_FULL unset: `mise run ci:publish`
+#     (lint:actions, and gitleaks over exactly the pushed commits, INKWELL_PUSHED_SHAS);
+#   - anything else, or an error after G-4: the full CI as before (`ci`, or `ci:core` when the selector skips the
+#     netsim for the pushed range).
+#
+# Named tests (scripts/prepush_plan_test.py; each docstring starts with its id): MQ2-1 proven main push, MQ2-2 fail-
+# closed cases, MQ2-3 candidate pushes, MQ2-4 G-4 fails closed (hook as a process, fake gh, go list and mise); MQ2-5
+# ci.yml's netsim job proves the netsim; MQ2-6 every exempt path is inert for the selector; MQ2-7 gitleaks over the
+# pushed commits (real gitleaks).
+#
+# Mutants (criterion `mutants`): each wraps one function of a copy of a script, inserted before its main guard, in a
+# copy of the checkout's tooling; the named test must fail (a failure, not an error):
+#   A « no run needed counts as a proof » (candidate_run.push_verdict): MQ2-2 case 'no run needed';
+#   B « only the first pushed ref is read » (prepush_plan.plan): MQ2-2 case 'two refs pushed';
+#   C « the full-CI switch is ignored » (prepush_plan.plan): MQ2-2 case 'INKWELL_PREPUSH_FULL=1';
+#   E « the tree is not compared with the tip » (candidate_run.tree_paths): MQ2-2 case 'untracked code';
+#   F « the selector is not asked on head..tip » (affected.decide as the plan sees it): MQ2-2 case 'an exempt path
+#     becomes a netsim input';
+#   G « an error while deciding G-4 falls through to the full CI » (prepush_plan.plan): MQ2-4 case 'push_verdict
+#     raises'.
+# (Revision 2's mutant D, on the job -> task map, went with the map.)
+#
+# Deadline (G-1 sums every cap written): named-tests 180 + regression 120 + differential 120 + mutants 600 (+ its
+# inner per-mutant heavy.sh cap 180) + structure 20 + inventory 60 + github 180 + simplify-report 20 = 1 480 s
+# <= 1 500 s. Measured on the base (red) and the green runs: gates/MQ2/FREEZE.md. The caps of named-tests and mutants
+# are set before any green run: the rehearsal on the witness (rule G-5) measures them, and each stays >= 1.5 x the
+# rehearsed time, or the gate is revised before its freeze.
+raw_results = ["docs/plans/2026-12-22-mq2-skip-proven-prepush.md", "gates/MQ2/*"]
+max_minutes = 25
+
+[[criteria]]
+# The named tests. Red today: the hook runs `ci` for a proven main push (the pushed range holds code) and for a
+# candidate push, and refuses no crash case (there is no plan yet); the task scan:secrets:pushed does not exist.
+id = "named-tests"
+expect = "red"
+red_because = "^FAIL: test_mq2_1_|^FAIL: test_mq2_3_"
+command = '''scripts/heavy.sh --timeout 180 python3 -m unittest scripts/prepush_plan_test.py'''
+
+[[criteria]]
+# Regression guard: the hook's other tests, rule G-4 at the push and in gate mode (PP-*, CR-*, CG4-*, CG5-*, CG6-*),
+# the netsim selector, the CI readers of gate files (lint:mutants' tests, codex_guard_test.py) and qpush's metrics.
+id = "regression"
+expect = "pass"
+command = '''scripts/heavy.sh --timeout 120 python3 -m unittest scripts/pre_push_hook_test.py scripts/candidate_push_test.py scripts/candidate_run_test.py scripts/evidence_classifier_test.py scripts/gate_candidate_rule_test.py scripts/netsim/affected_test.py scripts/netsim/mutants_test.py scripts/codex_guard_test.py scripts/metrics_hooks_test.py'''
+
+[[criteria]]
+# The negative control of the key the skip trusts (plan « The differential »): on copies of this tree, each committed
+# afresh (so a read through git's object store sees the copy), the netsim selector's Go input set (affected.go_packages,
+# which runs go list) is unchanged and its decision is « skip » when the exempt files are rewritten, deleted or renamed.
+# The perturbation is deliberately broader than CG6's grammar: it touches every gates/*.toml, gates/*.json and
+# gates/*/*.md of every lot, gates/guard-overrides.json included (code under gate.classify, not exempt), so a key
+# unmoved by it is unmoved by any exempt change. A positive control (a Go file of the netsim's binaries edited) must make
+# the selector run the netsim. Green today: it checks the existing selector, not MQ2's code.
+id = "differential"
+expect = "pass"
+command = '''timeout -k 10 120 python3 -I - <<'PY'
+import json, os, pathlib, shutil, subprocess, sys, tempfile
+ROOT = pathlib.Path.cwd()
+TOP = ("PROGRESS.md", "docs/exigences.md", "docs/autonomous-decisions.md", "gates/deferred.jsonl")
+ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "INKWELL_AFFECTED_GOLIST"}
+ENV.update(GIT_AUTHOR_NAME="mq2", GIT_AUTHOR_EMAIL="mq2@invalid", GIT_COMMITTER_NAME="mq2",
+           GIT_COMMITTER_EMAIL="mq2@invalid", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
+PROBE = """
+import json, pathlib, sys
+root = pathlib.Path.cwd()
+sys.path[:0] = [str(root / "scripts/netsim")]
+import affected
+dirs, files = affected.go_packages(str(root))
+changed = json.loads(sys.argv[1])
+print(json.dumps({"netsim inputs": [sorted(dirs), sorted(files)],
+                  "netsim decision": affected.decide(changed, str(root))[0] if changed else None}))
+"""
+def renamed(rel):
+    p = pathlib.PurePosixPath(rel)
+    return str(p.with_name(p.stem + "-mq2r" + p.suffix))
+def probe(tree, changed):
+    for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "--no-verify", "-m", "copy"]):
+        subprocess.run(["git", *args], cwd=tree, env=ENV, capture_output=True, check=True)
+    out = subprocess.run([sys.executable, "-I", "-c", PROBE, json.dumps(changed)], cwd=tree, env=ENV,
+                         capture_output=True, text=True, timeout=100)
+    if out.returncode:
+        sys.exit(f"MQ2 differential: probe failed in {tree.name}: {out.stderr.strip()[-400:]}")
+    return json.loads(out.stdout)
+with tempfile.TemporaryDirectory(prefix="mq2-diff-", dir="/var/tmp") as tmp:
+    tmp = pathlib.Path(tmp)
+    base = tmp / "base"
+    listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=ROOT,
+                            env=ENV, capture_output=True, check=True).stdout.split(b"\0")
+    for rel in (os.fsdecode(n) for n in listed if n):
+        if (ROOT / rel).is_file():
+            (base / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / rel, base / rel, follow_symlinks=False)
+    exempt = sorted({r for r in TOP if (base / r).is_file()} | {p.relative_to(base).as_posix()
+                     for pat in ("*.toml", "*.json", "*/*.md") for p in (base / "gates").glob(pat) if p.is_file()})
+    if len(exempt) < 10 or "PROGRESS.md" not in exempt:
+        sys.exit(f"MQ2 differential: too few exempt files found: {exempt}")
+    names = ("rewritten", "deleted", "renamed", "control")
+    for name in names:
+        shutil.copytree(base, tmp / name, symlinks=True)
+    ref = probe(base, [])
+    bad = []
+    for name in names[:3]:
+        for rel in exempt:
+            p = tmp / name / rel
+            if name == "rewritten":
+                p.write_bytes(b"MQ2 differential: rewritten\n" + p.read_bytes()[::-1])
+            elif name == "deleted":
+                p.unlink()
+            else:
+                p.rename(tmp / name / renamed(rel))
+        got = probe(tmp / name, exempt + ([renamed(r) for r in exempt] if name == "renamed" else []))
+        if got["netsim inputs"] != ref["netsim inputs"]:
+            bad.append(f"{name}: the selector's Go input set changed")
+        if got["netsim decision"] != 10:
+            bad.append(f"{name}: the selector runs the netsim for exempt paths only")
+    rel = "cmd/inkwell/main.go"
+    (tmp / "control" / rel).write_text((tmp / "control" / rel).read_text() + "\n")
+    if probe(tmp / "control", [rel])["netsim decision"] != 0:
+        bad.append(f"control: editing {rel} did not make the selector run the netsim (the control is vacuous)")
+    print(f"MQ2 differential: {len(exempt)} files rewritten, deleted and renamed; "
+          f"{len(ref['netsim inputs'][0])} netsim packages unchanged; control seen")
+    sys.exit(f"MQ2 differential: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Each mutant fails the named test that pins the rule element it drops (see the header).
+id = "mutants"
+expect = "red"
+red_because = "missing scripts/prepush_plan\\.py"
+command = '''set -eu
+test -f scripts/prepush_plan.py || { echo "missing scripts/prepush_plan.py"; exit 1; }
+timeout -k 10 600 bash -eu <<'SH'
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+# The copy's mise.toml is trusted for the mise shim, as in GE1.toml (it is this tree's own file).
+export MISE_TRUSTED_CONFIG_PATHS="$work"
+src=$work/src
+mkdir "$src"
+git ls-files -z --cached --others --exclude-standard -- scripts .githooks mise.toml .github/workflows/ci.yml .gitignore .env.reference |
+  xargs -0 cp --parents -t "$src"
+# The tests list the tooling with git ls-files: an index of the copy, in the copy only.
+env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$src" init -q
+env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$src" add -A
+for m in A B C E F G; do
+  case $m in
+    A) file=candidate_run; k=test_mq2_2; want="^FAIL: test_mq2_2_.*case='no run needed'"
+       body='_real_push_verdict = push_verdict
+def push_verdict(root, local, remote):
+    problems, runs = _real_push_verdict(root, local, remote)
+    return problems, (runs or {"0": local}) if not problems else runs' ;;
+    B) file=prepush_plan; k=test_mq2_2; want="^FAIL: test_mq2_2_.*case='two refs pushed'"
+       body='_real_plan = plan
+def plan(root, lines, env):
+    sending = [l for l in lines if len(l.split()) == 4 and l.split()[1].strip("0")]
+    return _real_plan(root, sending[:1], env)' ;;
+    C) file=prepush_plan; k=test_mq2_2; want="^FAIL: test_mq2_2_.*case='INKWELL_PREPUSH_FULL=1'"
+       body='_real_plan = plan
+def plan(root, lines, env):
+    return _real_plan(root, lines, {k: v for k, v in env.items() if k != "INKWELL_PREPUSH_FULL"})' ;;
+    E) file=candidate_run; k=test_mq2_2; want="^FAIL: test_mq2_2_.*case='untracked code'"
+       body='def tree_paths(root, sha):
+    return []' ;;
+    F) file=prepush_plan; k=test_mq2_2; want="^FAIL: test_mq2_2_.*case='an exempt path becomes a netsim input'"
+       body='affected.decide = lambda paths, root: (10, "netsim: skip (mutant F)")' ;;
+    G) file=prepush_plan; k=test_mq2_4; want="^FAIL: test_mq2_4_.*case='push_verdict raises'"
+       body='_real_plan = plan
+def plan(root, lines, env):
+    try:
+        return _real_plan(root, lines, env)
+    except Exception:
+        return "ci", "mutant G"' ;;
+  esac
+  rm -rf "$work/tree"
+  cp -a "$src" "$work/tree"
+  MUTANT="$body" python3 -I -c '
+import os, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+guard = "\nif __name__ == \"__main__\":"
+t = p.read_text()
+assert t.count(guard) == 1, f"{p}: not exactly one main guard"
+p.write_text(t.replace(guard, "\n\n" + os.environ["MUTANT"] + "\n\n" + guard))' "$work/tree/scripts/$file.py"
+  rc=0
+  (cd "$work/tree" && scripts/heavy.sh --timeout 180 python3 -m unittest -k "$k" scripts/prepush_plan_test.py) > "$work/out.$m" 2>&1 || rc=$?
+  if [ "$rc" -ne 1 ] || ! grep -qE "^FAILED \(failures=[0-9]+" "$work/out.$m" || grep -qE "^FAILED .*errors=" "$work/out.$m" || ! grep -qE "$want" "$work/out.$m"; then
+    echo "mutant $m not killed by a test failure matching $want (exit $rc):"; tail -20 "$work/out.$m"; exit 1
+  fi
+  echo "mutant $m killed ($want)"
+done
+SH'''
+
+[[criteria]]
+# Wiring a test cannot prove, read from the syntax tree and the files: the one decision function, its refusal type and
+# the functions the mutants wrap, with their signatures, called as attributes of their modules (the selector imported at
+# module level, so mutant F reaches the plan's view of it); pre_push shares push_verdict; the hook asks the plan,
+# validates its closed set of tasks and refuses a main push on any other outcome; ci:publish and scan:secrets:pushed
+# exist; test:py runs the named tests; the two variables are declared; qpush records the plan; the rule texts that MQ2
+# makes false are rewritten (method v2 rule 13, docs/pitfalls.md, and CLAUDE.md step 8 by its concept, not a task name:
+# the netsim is proven by GitHub's run, « la copie propre est l'exécution GitHub », and the old promise that the push
+# reruns `mise run ci` on a clean copy is gone).
+id = "structure"
+expect = "red"
+red_because = "MQ2 structure: \\["
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import ast, pathlib, re, sys, tomllib
+bad = []
+def parse(path):
+    p = pathlib.Path(path)
+    if not p.is_file():
+        bad.append(f"missing {path}")
+        return None, {}
+    tree = ast.parse(p.read_text())
+    return tree, {n.name: n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
+def calls_on(node, module, name):
+    return [c for c in ast.walk(node) if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
+            and c.func.attr == name and isinstance(c.func.value, ast.Name) and c.func.value.id == module]
+def calls(node, name):
+    return [c for c in ast.walk(node) if isinstance(c, ast.Call) and
+            ((isinstance(c.func, ast.Name) and c.func.id == name) or (isinstance(c.func, ast.Attribute) and c.func.attr == name))]
+pt, pp = parse("scripts/prepush_plan.py")
+ct, cr = parse("scripts/candidate_run.py")
+mods = {"prepush_plan.py": pp, "candidate_run.py": cr}
+want = {("prepush_plan.py", "plan"): ["root", "lines", "env"],
+        ("candidate_run.py", "push_verdict"): ["root", "local", "remote"], ("candidate_run.py", "tree_paths"): ["root", "sha"]}
+for (mod, fn), args in want.items():
+    f = mods[mod].get(fn)
+    if not isinstance(f, ast.FunctionDef) or [a.arg for a in f.args.args] != args:
+        bad.append(f"{mod}: no def {fn}({', '.join(args)})")
+if pt is not None:
+    if not isinstance(pp.get("Refused"), ast.ClassDef):
+        bad.append("prepush_plan.py: no class Refused (rule G-4's refusal)")
+    if not any(isinstance(n, ast.Import) and any(a.name == "affected" and a.asname is None for a in n.names)
+               for n in pt.body):
+        bad.append("prepush_plan.py does not import the netsim selector as `affected` at module level")
+if isinstance(pp.get("plan"), ast.FunctionDef):
+    for module, callee in (("candidate_run", "push_verdict"), ("candidate_run", "tree_paths"),
+                           ("affected", "changed_paths"), ("affected", "decide")):
+        if not calls_on(pp["plan"], module, callee):
+            bad.append(f"prepush_plan.plan does not call {module}.{callee}")
+    if "MQ2" not in (ast.get_docstring(pp["plan"]) or ""):
+        bad.append("prepush_plan.plan's docstring does not name MQ2")
+if isinstance(cr.get("pre_push"), ast.FunctionDef) and not calls(cr["pre_push"], "push_verdict"):
+    bad.append("candidate_run.pre_push does not call push_verdict (one G-4 path at the push)")
+hook = pathlib.Path(".githooks/pre-push").read_text()
+for needle, why in (("scripts/prepush_plan.py", "asks the plan"), ('mise run "$task"', "runs the chosen task"),
+                    ("ci:publish", "names its closed set of tasks"), ("ci:core", "names its closed set of tasks"),
+                    ("refs/heads/main", "refuses a main push when the plan fails"),
+                    ("INKWELL_PUSHED_SHAS", "passes the pushed commits")):
+    if needle not in hook:
+        bad.append(f".githooks/pre-push does not show that it {why} ({needle})")
+if 'candidate_run.py" --pre-push' in hook:
+    bad.append(".githooks/pre-push still calls candidate_run.py --pre-push itself (the plan holds rule G-4)")
+tasks = tomllib.loads(pathlib.Path("mise.toml").read_text())["tasks"]
+if set(tasks.get("ci:publish", {}).get("depends", [])) != {"lint:actions", "scan:secrets:pushed"}:
+    bad.append("mise.toml: ci:publish is not lint:actions plus scan:secrets:pushed")
+pushed = str(tasks.get("scan:secrets:pushed", {}).get("run", ""))
+if "--log-opts" not in pushed or "INKWELL_PUSHED_SHAS" not in pushed:
+    bad.append("mise.toml: scan:secrets:pushed does not scan the INKWELL_PUSHED_SHAS commits with --log-opts")
+if "scripts/prepush_plan_test.py" not in str(tasks.get("test:py", {}).get("run", "")):
+    bad.append("mise.toml test:py does not run scripts/prepush_plan_test.py")
+env_ref = pathlib.Path(".env.reference").read_text()
+for var in ("INKWELL_PREPUSH_FULL", "INKWELL_PUSHED_SHAS"):
+    if var not in env_ref:
+        bad.append(f".env.reference does not declare {var}")
+if "plan=" not in pathlib.Path("scripts/qpush.sh").read_text():
+    bad.append("scripts/qpush.sh does not record the hook's plan in its end event")
+for p in ("docs/plans/2026-11-12-method-v2.md", "docs/pitfalls.md"):
+    if "MQ2" not in pathlib.Path(p).read_text():
+        bad.append(f"{p} does not say what MQ2 changed")
+step8 = re.search(r"^8\. .*?(?=^\n|^\*\*)", pathlib.Path("CLAUDE.md").read_text(), re.M | re.S)
+text = " ".join(step8.group(0).split()) if step8 else ""
+if not re.search(r"copie propre est l['’]exécution GitHub", text) or "netsim" not in text:
+    bad.append("CLAUDE.md step 8 does not say that the clean copy is GitHub's run, which proves the netsim")
+if re.search(r"relance `mise run ci` sur une copie propre", text):
+    bad.append("CLAUDE.md step 8 still promises that the push reruns `mise run ci` on a clean copy")
+sys.exit(f"MQ2 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# Rule G-4: MQ2 changes scripts, so its own candidate run passes the checker it changes.
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py MQ2'''
+
+[[criteria]]
+# The /simplify report and the reviews (standard tier: the specification and this gate before the freeze, the code
+# after the smoke), each section with its verdict and reviewer.
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/MQ2/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/MQ2/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"MQ2 simplify-report: {miss}" if miss else 0)
+PY'''

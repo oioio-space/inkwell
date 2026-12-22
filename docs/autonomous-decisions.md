@@ -1298,3 +1298,34 @@ answered in choice 2 and in the gate.
   gate. (b) needs two candidates verifying at once, against rule 1 of method v2.
 - Alternatives set aside: doing (c) inside CG6 (a light block would carry a standard-tier change); dropping the local CI
   of `candidate/*` pushes now (unmeasured; MQ2 measures it first).
+
+## 2026-12-22 — MQ2 specified (revision 3): a proven push to main runs ci:core without the netsim; candidate pushes run ci:publish
+
+- Choice (proposed with the specification, decided at the freeze review): the pre-push hook runs `ci:core` for a push
+  to `main` when four conditions hold: green candidate run(s) proved the tip; the tree equals the tip; the netsim
+  selector (CI1) says « inert » for each run's head..tip; the full-CI switch is unset. Only the netsim, which the run
+  ran on its head, is skipped. A push of `candidate/*` refs runs `ci:publish` (`lint:actions`, gitleaks over exactly
+  the pushed commits); anything else runs the full CI. Rule G-4 fails closed: any error while deciding it, or any
+  unexpected outcome of the plan, refuses a push to `main` (plan `docs/plans/2026-12-22-mq2-skip-proven-prepush.md`,
+  revision 3, after blind reviews and re-checks by Codex and Opus).
+- Why: measured since CYC1 (`gates/MQ2/MEASURE.md`), A stopped 1 of 32 candidates (2.2 min) and let 7 red runs through,
+  D stopped no defect of a tip; both repeat GitHub's run on the same tree. The change gives back ≈ 28 min per block:
+  ≈ 20 for A, ≈ 8 for D, where the netsim was the critical path and `fe:check` now is. The skip asks the selector the
+  question the hook already trusts it with at every push. The gate's differential shows that the selector does not
+  move when every exempt-looking file is rewritten, deleted or renamed. `lint:actions` and gitleaks stay before
+  publication (≈ 1 s): a broken or unsafe workflow and a secret in a published commit are what B cannot undo.
+- Decision of the owner, 2026-12-22 (unchanged by revision 3, which only names the task): she accepted the change of
+  CLAUDE.md step 8. The push reruns locally the checks whose verdict can change, and the clean copy is GitHub's run.
+  Wording: « le push relance localement les contrôles dont le verdict peut changer (`ci:core`, le netsim étant prouvé
+  par l'exécution GitHub) ; la copie propre est l'exécution GitHub ». The integrator writes it in step 8. The gate's
+  `structure` criterion checks the concept, not the task name.
+- Alternatives set aside:
+  - skipping on « no run needed »: the tree was never run;
+  - a lexical reader list (Codex: a text search misses helpers, computed paths and runtime reads);
+  - an inotify watcher in CI (`go build`'s VCS stamping opens the exempt files on every run);
+  - a general skip map that also declares the formal models (revision 2): ≈ 0 s more, since their verdict cache
+    already makes them ≈ 1 s each, for lasting upkeep;
+  - keeping A in full (≈ 20.7 min for ≈ 0.7 min of expected early stops);
+  - gitleaks over the full history for A (it misses a commit no ref names);
+  - making `fe:check` skippable with frozen copies of the two bookkeeping documents its corpus parses: ≈ 8 min more
+    per block, for its own block if the weekly look shows the wait matters.
