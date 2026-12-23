@@ -50,6 +50,13 @@ func MailboxEnded(m *Mailbox, timeout time.Duration) error {
 	}
 }
 
+// MailboxEndedWhy waits on the read loop's own end signal and returns why it ended; the runner's timeout bounds
+// the wait (TB1: no timer, so an endless loop fails the test instead of passing it).
+func MailboxEndedWhy(m *Mailbox) error {
+	<-m.done
+	return m.failure()
+}
+
 // CloseMailbox drops the connection.
 func CloseMailbox(m *Mailbox) { m.close() }
 

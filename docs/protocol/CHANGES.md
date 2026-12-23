@@ -1135,3 +1135,22 @@ Node, référence TS ; fast-check ; fuzzing Go ; mutants), [ADR 0052](../adr/005
 (point 9), qui étend l'ADR 0051. `AdmissionHold.tla` ne distingue pas les types : moins de types gardés est un
 sous-ensemble de ses comportements. Compatibilité : un appareil d'une révision antérieure refuse les `snapshot` qui
 portent `file` (brouillon avant R1, constaté, non atténué).
+
+# Bloc RDV2 : le texte d'une erreur du rendez-vous ne porte aucun octet du serveur ; l'hôte vérifie le *nameplate* (2026-12-22, proposé)
+
+Reste de RDV1. Plan : [2026-12-22-rdv2-handshake-error-text.md](../plans/2026-12-22-rdv2-handshake-error-text.md) ;
+porte : `gates/RDV2.toml` (à geler, après MB1) ; vecteurs (brouillon jusqu'au code) : `docs/plans/drafts/rdv2/vectors.md`.
+
+| Constat | Changement | Où |
+|---|---|---|
+| L'hôte faisait un code de n'importe quel *nameplate* alloué : un serveur hostile choisissait le « code » (ses octets, vide, 31 chiffres qu'aucun appareil qui rejoint n'accepte) | l'hôte **DOIT** refuser, avant `claim`, un *nameplate* qui n'est pas de 1 à 30 chiffres ASCII ; la borne se déduit de la liste de mots ; décodeur `invite_v2_nameplate` (13 vecteurs) | §8.4.1, §8.4.4, §8.4.8 |
+| Le texte d'une ErrRendezvous citait les octets du serveur (en-têtes de la poignée de main, `Location`, raison d'une fermeture, trame `error`, noms d'un certificat) jusque dans les journaux | texte du client seul : étape et classe d'une liste close, tirée du type de l'erreur ; aucun octet du serveur, ni dans le texte ni dans la chaîne | §8.4.4 |
+| Une ErrMalformed citait le nom d'un membre JSON répété, choisi par le pair | refus sans le nom | §8.4.4 |
+| Une ErrMalformed citait une phase numérique hors §8.4.2, nombre choisi par le pair (jusqu'à la taille d'une trame) | refus sans le nombre | §8.4.4 |
+
+Pas de modèle TLA+ ni Alloy (point 9) : un prédicat sans état sur une chaîne, avant tout état de §8.4.3 ; le modèle
+`InvitationCode` donne déjà tout pouvoir au serveur sur les messages et n'a pas de transition ici. Modèle exécutable :
+deux lectures indépendantes du texte (référence de conformité, coureur indépendant qui déduit la borne de la liste),
+le fuzzing contre l'expression de la spec et l'aller-retour `NewCode`/`ParseCode`, et les mutants, comme les ADR 0051
+et 0052 pour les décodeurs sans état. Compatibilité : un serveur qui alloue les *nameplates* de magic-wormhole (des
+chiffres, courts) n'est pas touché ; aucun appareil qui rejoint ne voit de code refusé, l'hôte n'en fait pas.

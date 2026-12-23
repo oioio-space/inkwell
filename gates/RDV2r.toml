@@ -1,0 +1,417 @@
+# Acceptance for block RDV2, gate RDV2r (supersedes gates/RDV2.toml, never on main: its frozen tests held
+# undeclared clock sites TB1 refuses, and two asserted a refusal a hang would satisfy; the tests now wait on
+# signals and the test context only). Block RDV2 (security, small; found by RDV1 on 2026-12-21, plan
+# docs/plans/2026-12-22-rdv2-handshake-error-text.md): the text of a rendezvous error carries no byte the server chose
+# but keeps a class from the error's type, and the host makes a code only of a nameplate every joiner reads back,
+# checked by the protocol's CheckNameplate (spec §8.4.1, §8.4.4, §8.4.8). Frozen and run after block MB1 lands (it
+# owns the intermittent TestHostV2MemberBudget that `tests` runs).
+# Need: internal/invite/mailbox.go wraps the library's error with %v at the handshake, the read loop and the write
+# (net/http quotes an unparsable Location; coder/websocket quotes Sec-WebSocket-Accept, Connection, Upgrade,
+# Sec-WebSocket-Protocol and a close frame's reason; Go's TLS client the certificate's names) and the server's error
+# frame with %s (free text, line breaks included); allocate takes any nameplate, which Offer turns into the code;
+# protocol/invite quotes a repeated JSON member's name. The text reached the logs (inkwell's slog, and Wails'
+# transport, which logs a binding's error text as a record's message, unquoted in dev builds) and
+# Invitation.CodeError, free Go text sent to the webview (rule L-9 of docs/plans/2026-11-29-i18n1b-language.md).
+# Measured on main and on a witness: gates/RDV2r/FREEZE.md.
+#
+# Tier: complete (closed list: bytes from an untrusted party, protocol §8.4 changes). No formal model (plan, « The
+# protocol part », point 9): stateless; the executable model is the vectors read by two independent implementations,
+# the fuzzer, the Go mutants and gremlins on protocol/invite. Cross-family review of the specification before the
+# freeze, of the code after (REVIEW.md). No interface change (no walkthrough): nothing in frontend/src or frontend/e2e
+# reads codeError.
+#
+# Freeze keeps main green: the named tests sit behind build tags (rdv2rspec: internal/invite/rdv2_test.go,
+# internal/app/rdv2_test.go, protocol/invite/rdv2_test.go; rdv2runit: internal/invite/rdv2_fault_test.go, which calls
+# the unexported rendezvousFault), so go vet, lint and the default go test build and pass on main; the vectors and the
+# mutant catalogue stay drafts (docs/plans/drafts/rdv2/), since protocol/vectors and a tracked *.mutants.toml are
+# checked on main. The implementation removes the tags and generates the vectors (criterion structure, vectors-*).
+# Red on main for the right reason: named (the server's marker in the error chain, the log and the invitation's JSON;
+# texts that are not the class; the codes of foreign nameplates), unit (CheckNameplate and rendezvousFault undefined),
+# vectors-match-draft and vectors-go (no invite_v2_nameplate case), go-mutants (no catalogue), structure (the %v
+# wraps, f.Error, CodeError, the tags).
+#
+# Caps (G-1) and their measurements: gates/RDV2r/FREEZE.md (each cap >= 1.5 x the longest measured run).
+raw_results = ["docs/plans/2026-12-22-rdv2-handshake-error-text.md", "docs/plans/drafts/rdv2/*", "gates/RDV2r/*"]
+max_minutes = 65
+
+[[criteria]]
+# The rule is written where an implementer reads it: spec §8.4.1 (the host refuses a nameplate that is not 1 to 30
+# digits, before claim; the bound from the list), §8.4.4 (its row; the text of an ErrRendezvous, from the error's type,
+# cites no byte of the server; nor does an ErrMalformed of the exchange), §8.4.8 (decoder invite_v2_nameplate; RDV2-1
+# to RDV2-6 with the app-level RDV2-4 and RDV2-5); CHANGES.md's entry; the plan has its sections.
+id = "spec"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+norm = lambda s: re.sub(r"\s+", " ", s)
+s = pathlib.Path("docs/protocol/spec.md").read_text()
+sec = s.split("#### 8.4.1 ", 1)[-1].split("#### 8.4.9 ", 1)[0]
+n = norm(sec)
+need = {
+    "§8.4.1: the host refuses a nameplate that is not 1 to 30 digits":
+        "L'hôte **NE DOIT PAS** faire de code d'un *nameplate* alloué",
+    "§8.4.1: 1 to 30 ASCII digits, before claim": "avant de le réclamer (`claim`), un *nameplate* qui n'est pas de 1 à 30 chiffres ASCII",
+    "§8.4.1: the bound from the list": "La borne se déduit de la liste : 64, moins les trois tirets, moins le plus long mot de chaque colonne",
+    "§8.4.4: the class from the error's type": "une classe d'une liste close, tirée du **type** de l'erreur et jamais de son texte",
+    "§8.4.4: no byte of the server": "il **NE DOIT** citer **aucun** octet choisi par le serveur",
+    "§8.4.4: nor an ErrMalformed": "le texte d'une ErrMalformed de l'échange ne cite aucun octet choisi par le serveur ou par le pair",
+    "§8.4.8: the decoder": "`invite_v2_nameplate` (`input_hex` : le *nameplate* alloué par le serveur",
+    "§8.4.8: the RDV2 tests, app level included":
+        "RDV2-1 à RDV2-3, RDV2-6 et RDV2-7 de `internal/invite` et RDV2-4 et RDV2-5 de `internal/app`",
+}
+bad += [k for k, v in need.items() if v not in n]
+if not re.search(r"^\| \*nameplate\* alloué qui n'est pas de 1 à 30 chiffres ASCII \(§8\.4\.1\) \| ni `claim` ni code ; ErrRendezvous \(ErrMalformed dans la chaîne\) \| — \|$", sec, re.M):
+    bad.append("§8.4.4: the row of a foreign nameplate")
+if "# Bloc RDV2 :" not in pathlib.Path("docs/protocol/CHANGES.md").read_text():
+    bad.append("CHANGES.md: no « Bloc RDV2 » entry")
+p = pathlib.Path("docs/plans/2026-12-22-rdv2-handshake-error-text.md")
+t = p.read_text() if p.is_file() else ""
+for h in ("## Need", "## Threat model", "## Root cause", "## Design", "## The protocol part", "## What the person sees",
+          "## Alternatives set aside", "## Residuals", "## Revision", "## Sources"):
+    if h not in t:
+        bad.append(f"{p}: {h}")
+sys.exit(f"RDV2 spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The named end-to-end tests under -race, each (sub)test required to pass (a -run that matches nothing fails here):
+# RDV2-1 the handshake (four 101 headers, an unparsable Location, a 503, a silent server's deadline and cancellation,
+# a closed port, a certificate naming the marker), RDV2-2 the read loop (a close reason, an error frame with a line
+# break, a frame past the read limit), RDV2-3 the host refuses four foreign nameplates before claiming them, RDV2-4
+# the invitation's JSON and the logs, RDV2-5 a join's error and the logs, RDV2-7 a peer's numeric phase beyond §8.4.2
+# refused without its number: the 20 behavioural named tests. Apart: the
+# RDV2-3 guard (a nameplate of 30 digits is accepted, its longest code is 64 characters), green on main, counted apart.
+# The go test -json stream is kept as evidence. The tag rdv2rspec is the freeze guard; once the implementation removes
+# it the flag selects nothing more. heavy.sh's own cap starts once its slot is held (CA1a).
+id = "named"
+expect = "red"
+red_because = "RDV2 named: exit 1, behavioural not passed 20/20"
+command = '''set -eu
+mkdir -p gates/RDV2
+rc=0
+./scripts/heavy.sh --timeout -k 10 300 go test -tags rdv2rspec -count=1 -race -timeout=240s -json -run '^TestRDV2_[1-7]' ./internal/invite/ ./internal/app/ > gates/RDV2r/named.json 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+behaviour = [f"TestRDV2_1HandshakeTextCarriesNoServerByte/{s}"
+             for s in ("accept", "connection", "upgrade", "subprotocol", "location", "status", "deadline", "canceled",
+                       "connection-refused", "certificate")]
+behaviour += [f"TestRDV2_2ReadLoopTextCarriesNoServerByte/{s}" for s in ("close-reason", "error-frame", "too-big")]
+behaviour += [f"TestRDV2_3HostRefusesForeignNameplate/{s}" for s in ("marker", "31-digits", "empty", "signed")]
+behaviour += ["TestRDV2_4InvitationCarriesNoServerText", "TestRDV2_5JoinErrorCarriesNoServerText",
+              "TestRDV2_7UnknownPhaseIsNotQuoted"]
+guards = ["TestRDV2_3HostRefusesForeignNameplate/30-digits"]
+passed, failed = set(), set()
+for line in pathlib.Path("gates/RDV2r/named.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(e, dict) and e.get("Test"):
+        {"pass": passed, "fail": failed}.get(e.get("Action"), set()).add(e["Test"])
+bad = [n for n in behaviour if n not in passed]
+bad_guards = [n for n in guards if n not in passed]
+if bad or bad_guards or failed or sys.argv[1] != "0":
+    sys.exit(f"RDV2 named: exit {sys.argv[1]}, behavioural not passed {len(bad)}/{len(behaviour)} {bad}, "
+             f"guards not passed {len(bad_guards)}/{len(guards)} {bad_guards}, failed {sorted(failed)}")
+print(f"RDV2 named: {len(behaviour)} behavioural named tests passed, and the {len(guards)} RDV2-3 guard")
+PY'''
+
+[[criteria]]
+# The unit tests of the two pure pieces, each (sub)test required to pass: RDV2-6 (rendezvousFault's classes, on causes
+# of the types Go and coder/websocket return, each carrying a marker; own tag rdv2runit, since the function is
+# unexported and does not exist on main), and protocol/invite's TestCheckNameplate (the 13 cases of the draft vectors
+# and the exact bound), FuzzCheckNameplate's seeds and TestRepeatedMemberIsNotQuoted. Red on main: neither builds
+# (the undefined names are the reason). The go test -json streams are kept as evidence.
+id = "unit"
+expect = "red"
+red_because = "RDV2 unit: exit 1/1, not passed 27/27; build: undefined: rendezvousFault; undefined: invite\\.CheckNameplate"
+command = '''set -eu
+mkdir -p gates/RDV2
+rc=0
+./scripts/heavy.sh --timeout -k 10 180 go test -tags rdv2runit -count=1 -race -timeout=150s -json -run '^TestRDV2_6' ./internal/invite/ > gates/RDV2r/unit.json 2>&1 || rc=$?
+prc=0
+(cd protocol && ../scripts/heavy.sh --timeout -k 10 90 go test -tags rdv2rspec -count=1 -timeout=60s -json -run '^(TestCheckNameplate|FuzzCheckNameplate|TestRepeatedMemberIsNotQuoted)$' ./invite/) > gates/RDV2r/unit-protocol.json 2>&1 || prc=$?
+python3 -I - "$rc" "$prc" <<'PY'
+import json, pathlib, re, sys
+want = [f"TestRDV2_6FaultClassCarriesNoServerByte/{s}" for s in (
+    "name", "connection-refused", "certificate", "timeout", "status", "refused", "close", "too-big", "other",
+    "deadline", "canceled")]
+want += [f"TestCheckNameplate/{s}" for s in (
+    "one", "zeros", "longest", "too-long", "empty", "plus", "minus", "letter", "space", "newline", "hyphen",
+    "arabic-indic", "fullwidth")]
+want += ["TestCheckNameplate", "FuzzCheckNameplate", "TestRepeatedMemberIsNotQuoted"]
+passed, failed, undefined = set(), set(), []
+for f in ("gates/RDV2r/unit.json", "gates/RDV2r/unit-protocol.json"):
+    for line in pathlib.Path(f).read_text().splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            e = {"Output": line}
+        if not isinstance(e, dict):
+            continue
+        if e.get("Test"):
+            {"pass": passed, "fail": failed}.get(e.get("Action"), set()).add(e["Test"])
+        for u in re.findall(r"undefined: [\w.]+", e.get("Output", "")):
+            if u not in undefined:
+                undefined.append(u)
+bad = [n for n in want if n not in passed]
+if bad or failed or sys.argv[1:] != ["0", "0"]:
+    sys.exit(f"RDV2 unit: exit {sys.argv[1]}/{sys.argv[2]}, not passed {len(bad)}/{len(want)}; build: "
+             f"{'; '.join(undefined) or 'ok'}; failed {sorted(failed)}")
+print(f"RDV2 unit: {len(want)} named tests passed")
+PY'''
+
+[[criteria]]
+# The vectors the code step generates (never by hand) match the frozen draft docs/plans/drafts/rdv2/vectors.md: 13
+# invite_v2_nameplate cases, ids, inputs (bytes), verdicts, expectations and metadata exactly; invite.json 122 + 13.
+id = "vectors-match-draft"
+expect = "red"
+red_because = "RDV2 vectors-match-draft: \\['invite\\.json has 122 cases, want 135'"
+command = '''timeout -k 5 30 python3 -I - <<'PY'
+import json, pathlib, sys
+vs = json.loads(pathlib.Path("protocol/vectors/invite.json").read_text())["vectors"]
+bad = [] if len(vs) == 135 else [f"invite.json has {len(vs)} cases, want 135"]
+OK, NO = "accept", "reject"
+DRAFT = [("one", "7", OK), ("zeros", "007", OK), ("longest", "9" * 30, OK), ("too-long", "9" * 31, NO),
+         ("empty", "", NO), ("plus", "+42", NO), ("minus", "-1", NO), ("letter", "4a", NO), ("space", " 7", NO),
+         ("newline", "7\n", NO), ("hyphen", "7-8", NO), ("arabic-indic", "\u0663", NO), ("fullwidth", "\uff17", NO)]
+got = {v["id"]: v for v in vs if v.get("decoder") == "invite_v2_nameplate"}
+want_ids = [f"invite-v2-nameplate-{i}" for i, _, _ in DRAFT]
+if sorted(got) != sorted(want_ids):
+    bad.append(f"invite_v2_nameplate ids {sorted(got)}, want {want_ids}")
+for i, text, verdict in DRAFT:
+    v = got.get(f"invite-v2-nameplate-{i}")
+    if v is None:
+        continue
+    expect = {"nameplate": text} if verdict == OK else {"error": "malformed"}
+    meta = (v.get("status"), v.get("enforce"), v.get("scope"))
+    if v.get("input_hex", "") != text.encode().hex() or v.get("verdict") != verdict or v.get("expect") != expect \
+            or meta != ("proposed", "step-3", "transport"):
+        bad.append(f"{i}: input {v.get('input_hex')!r} verdict {v.get('verdict')} expect {v.get('expect')} {meta}")
+sys.exit(f"RDV2 vectors-match-draft: {bad}" if bad else print("RDV2 vectors-match-draft: 13 cases as drafted"))
+PY'''
+
+[[criteria]]
+# The generated cases pass in the Go reference (protocol/conformance, through invite.CheckNameplate) and in the
+# independent runner (protocol/cmd/vectors/invitev2_test.go, which derives the bound from the word list itself and
+# never calls CheckNameplate), the committed corpus is the generator's output, the runners refuse a flipped verdict or
+# expectation of the decoder (runnerDecoders), and protocol/invite's own vector test passes. Each case by id, no
+# « future: » skip.
+id = "vectors-go"
+expect = "red"
+red_because = "RDV2 vectors-go: ; the independent runner has no invite_v2_nameplate case;"
+command = '''set -eu
+bad=""
+grep -q 'case "invite_v2_nameplate":' protocol/cmd/vectors/invitev2_test.go || bad="$bad; the independent runner has no invite_v2_nameplate case"
+! grep -Eq 'CheckNameplate|maxNameplateLen' protocol/cmd/vectors/invitev2_test.go || bad="$bad; the independent runner calls the reference's check"
+grep -q 'decoderTable\["invite_v2_nameplate"\]' protocol/conformance/invite.go || bad="$bad; the reference has no invite_v2_nameplate decoder"
+grep -q 'invite.CheckNameplate(' protocol/conformance/invite.go || bad="$bad; the reference does not read the case through invite.CheckNameplate"
+grep -q '"invite_v2_nameplate"' protocol/conformance/runner_mutation_test.go || bad="$bad; runnerDecoders does not list invite_v2_nameplate"
+[ -z "$bad" ] || { echo "RDV2 vectors-go: $bad"; exit 1; }
+cd protocol
+timeout -k 10 150 python3 -I - <<'PY'
+import json, subprocess, sys
+IDS = ["one", "zeros", "longest", "too-long", "empty", "plus", "minus", "letter", "space", "newline", "hyphen",
+       "arabic-indic", "fullwidth"]
+out = subprocess.run("../scripts/heavy.sh --timeout -k 10 120 go test -json -count=1 -timeout=100s -run "
+                     "'^(TestCorpus|TestInviteV2Vectors|TestInviteV2CryptoVectors|TestGenerateMatchesCommittedCorpus|"
+                     "TestRunnersRefuseTheOppositeVerdict|TestRunnersRefuseWrongExpectations)$' "
+                     "./conformance ./cmd/vectors ./invite", shell=True, capture_output=True, text=True)
+if out.returncode != 0:
+    sys.exit(f"RDV2 vectors-go: go test exited {out.returncode}:\n" + out.stdout[-3000:] + out.stderr[-2000:])
+ev = [json.loads(l) for l in out.stdout.splitlines() if l.startswith("{")]
+passed = {(e["Package"].rsplit("/", 1)[-1], e["Test"]) for e in ev if e.get("Action") == "pass" and e.get("Test")}
+need = [("conformance", f"TestCorpus/invite.json/invite-v2-nameplate-{i}") for i in IDS]
+need += [("conformance", t) for t in ("TestRunnersRefuseTheOppositeVerdict", "TestRunnersRefuseWrongExpectations")]
+need += [("vectors", "TestInviteV2CryptoVectors"), ("vectors", "TestGenerateMatchesCommittedCorpus"),
+         ("invite", "TestInviteV2Vectors")]
+miss = [f"{p}:{t}" for p, t in need if (p, t) not in passed]
+future = [e["Output"].strip() for e in ev if "future:" in e.get("Output", "") and "nameplate" in e.get("Test", "")]
+if miss or future:
+    sys.exit(f"RDV2 vectors-go: not passed {miss} ({len(miss)}); not required at this step {future[:3]}")
+print(f"RDV2 vectors-go: {len(IDS)} invite_v2_nameplate cases pass in the reference and the independent runner")
+PY'''
+
+[[criteria]]
+# Go mutants through scripts/go_mutants.py (overlay, tree never written): the catalogue internal/invite/rdv2.mutants.toml
+# is the frozen draft docs/plans/drafts/rdv2/go-mutants.toml byte for byte, ids exactly these, each anchor found once,
+# each killed by its named tests failing in their own events. Run without tags: it only passes once the
+# implementation has removed them. E1-E8 and X1 break the bounded text (E8 the peer's numeric phase), C1-C4 the classes, N1-N3 the host's check,
+# P1-P6 the protocol's check and the repeated member, A1-A2 the log line that says why an invitation has no code.
+id = "go-mutants"
+expect = "red"
+red_because = "RDV2 go-mutants: \\['internal/invite/rdv2\\.mutants\\.toml absent'"
+command = '''timeout -k 10 300 python3 -I - <<'PY'
+import pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+I, A, P = "./internal/invite", "./internal/app", "./protocol/invite"
+T1, T2, T3, T6 = ("TestRDV2_1HandshakeTextCarriesNoServerByte", "TestRDV2_2ReadLoopTextCarriesNoServerByte",
+                  "TestRDV2_3HostRefusesForeignNameplate", "TestRDV2_6FaultClassCarriesNoServerByte")
+CN, RM, T4 = "TestCheckNameplate", "TestRepeatedMemberIsNotQuoted", "TestRDV2_4InvitationCarriesNoServerText"
+T7 = "TestRDV2_7UnknownPhaseIsNotQuoted"
+tests = {"E1": (I, [T1, T2, T6]), "E2": (I, [T1, T6]), "E3": (I, [T2, T6]), "E4": (I, [T1, T6]), "E5": (I, [T1]),
+         "E6": (I, [T2]), "E7": (I, [T2]), "E8": (I, [T7]), "X1": (I, [T1, T6]), "C1": (I, [T6]), "C2": (I, [T1, T6]),
+         "C3": (I, [T1, T6]), "C4": (I, [T1, T6]), "N1": (I, [T3]), "N2": (I, [T3]), "N3": (I, [T3]),
+         "P1": (P, [CN]), "P2": (P, [CN]), "P3": (P, [CN]), "P4": (P, [CN]), "P5": (P, [CN]), "P6": (P, [RM]),
+         "A1": (A, [T4]), "A2": (A, [T4])}
+want = {k: [{"pkg": pkg, "tests": ts, "cap": 240 if pkg == A else 90}] for k, (pkg, ts) in tests.items()}
+catp, draft = pathlib.Path("internal/invite/rdv2.mutants.toml"), pathlib.Path("docs/plans/drafts/rdv2/go-mutants.toml")
+bad = [] if catp.is_file() else [f"{catp} absent"]
+if not bad and catp.read_bytes() != draft.read_bytes():
+    bad.append(f"{catp} differs from the frozen draft {draft}")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if not bad else []
+if not bad and sorted(str(m.get("id")) for m in cat) != sorted(tests):
+    bad.append(f"catalogue ids {sorted(str(m.get('id')) for m in cat)}, expected {sorted(tests)}")
+if not bad:
+    bad += go_mutants.run(catp, want)
+sys.exit(f"RDV2 go-mutants: {bad}" if bad else print(f"RDV2 go-mutants: {len(tests)} killed"))
+PY'''
+
+[[criteria]]
+# Wiring: one bounding function, rendezvousFault (with faultClass), is the only way a library error of the rendezvous
+# becomes text, at its three steps; no %v of an error and no f.Error in internal/invite's rendezvous code; frame no
+# longer decodes the server's error text; allocate checks the nameplate with the protocol's CheckNameplate before
+# claiming it; protocol/invite derives the bound from the word list and quotes no member name; Invitation has no
+# CodeError and the invitation without a code is logged at Info in inkwell's words; nothing in the frontend reads
+# codeError; the freeze guards are gone.
+id = "structure"
+expect = "red"
+red_because = "RDV2 structure: \\['mailbox\\.go: no rendezvousFault\\(step, resp, cause\\)'"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+read = lambda p: pathlib.Path(p).read_text() if pathlib.Path(p).is_file() else ""
+mb = read("internal/invite/mailbox.go")
+if len(re.findall(r"^func rendezvousFault\(step string, resp \*http\.Response, cause error\) error \{$", mb, re.M)) != 1:
+    bad.append("mailbox.go: no rendezvousFault(step, resp, cause)")
+if len(re.findall(r"^func faultClass\(resp \*http\.Response, cause error\) string \{$", mb, re.M)) != 1:
+    bad.append("mailbox.go: no faultClass(resp, cause)")
+for step, args in (("handshake", "resp, err"), ("read", "nil, err"), ("write", "nil, err")):
+    if mb.count(f'rendezvousFault("{step}", {args})') != 1:
+        bad.append(f"mailbox.go: the {step} step does not go through rendezvousFault once")
+for p in ("internal/invite/mailbox.go", "internal/invite/wormhole.go"):
+    for n, l in enumerate(read(p).splitlines(), 1):
+        # Two exceptions: checkURL quotes the URL the person configured (their input, not the server's), and allocate
+        # wraps the protocol's CheckNameplate refusal, whose text is the protocol's constant.
+        if (re.search(r'ErrRendezvous, (err|cause)\)', l) and '"%w: URL: %v", ErrRendezvous, err)' not in l
+                and '"%w: allocate: %w", ErrRendezvous, err)' not in l) \
+                or re.search(r"\bf\.Error\b", l) or re.search(r"cause\.Error\(\)", l):
+            bad.append(f"{p}:{n}: a library error or the server's text wrapped into an ErrRendezvous: {l.strip()}")
+if 'json:"error"' in mb:
+    bad.append("mailbox.go: frame still decodes the server's error text")
+alloc = re.search(r"^func \(m \*mailbox\) allocate\(.*?^}", mb, re.M | re.S)
+a = alloc.group(0) if alloc else ""
+if "p.CheckNameplate(f.Nameplate)" not in a or a.find("p.CheckNameplate(f.Nameplate)") > a.find("m.claim("):
+    bad.append("mailbox.go: allocate does not check the nameplate with p.CheckNameplate before claiming it")
+if re.search(r"nameplateOK|maxNameplate\b|MaxCodeLen - \d", mb):
+    bad.append("mailbox.go: a nameplate rule of its own (the protocol's CheckNameplate is the one)")
+w = read("protocol/invite/wormhole.go")
+if "func CheckNameplate(nameplate string) error {" not in w or "var maxNameplateLen = func() int {" not in w:
+    bad.append("protocol/invite/wormhole.go: no CheckNameplate, or its bound is not derived from the word list")
+if re.search(r"maxNameplateLen\s*=\s*\d|MaxCodeLen\s*-\s*3[0-9]", w):
+    bad.append("protocol/invite/wormhole.go: the nameplate bound is written by hand")
+if re.search(r'"%w: phase %s", ErrMalformed, f\.Phase\)', read("internal/invite/wormhole.go")):
+    bad.append("internal/invite/wormhole.go: a numeric phase beyond §8.4.2, the peer's number, is quoted")
+if re.search(r'JSON member %q', w):
+    bad.append("protocol/invite/wormhole.go: a repeated member's name, the peer's, is quoted")
+inv = read("internal/app/invites.go")
+if "CodeError" in inv:
+    bad.append("internal/app/invites.go: Invitation still carries CodeError (free text to the webview)")
+if 'inv.log.Info("invitation without a code", "err", err)' not in inv:
+    bad.append("internal/app/invites.go: the invitation without a code is not logged at Info")
+fe = [str(p) for d in ("frontend/src", "frontend/e2e") for p in sorted(pathlib.Path(d).rglob("*"))
+      if p.is_file() and p.suffix in (".ts", ".svelte", ".js") and "codeError" in p.read_text(errors="replace")]
+if fe:
+    bad.append(f"the frontend reads codeError: {fe}")
+for p in ("internal/invite/rdv2_test.go", "internal/app/rdv2_test.go", "protocol/invite/rdv2_test.go",
+          "internal/invite/rdv2_fault_test.go"):
+    if re.search(r"rdv2(spec|unit)", read(p)) or not read(p):
+        bad.append(f"{p}: absent, or its freeze guard (build tag) is still there")
+sys.exit(f"RDV2 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Definition of done step 5: gremlins on protocol/invite, the touched protocol package, as scripts/block_done.py runs
+# it (pinned version, 4 workers, coefficient 10, -count=1, memcap per test binary): a valid measurement (some mutant
+# judged, <= 10 % timed out) and an efficacy >= 95 %, or survivors justified in a « mutation protocol/invite » section
+# of gates/RDV2r/SIMPLIFY.md. 96.5 % on main; the new code must keep it.
+id = "mutation"
+expect = "pass"
+command = '''timeout -k 10 300 python3 -I - <<'PY'
+import pathlib, sys
+sys.path.insert(0, "scripts")
+import block_done as bd
+rc, out = bd.stream(f"../scripts/heavy.sh {bd.gremlins()} unleash --workers 4 --timeout-coefficient 10 ./invite", bd.ROOT / "protocol", bd.MUTATION_ENV)
+if rc != 0:
+    sys.exit(f"RDV2 mutation: gremlins exited {rc}")
+if why := bd.void_measurement(out):
+    sys.exit(f"RDV2 mutation: void measurement: {why}")
+eff = bd.parse_efficacy(out)
+rep = pathlib.Path("gates/RDV2r/SIMPLIFY.md")
+justified = rep.exists() and "mutation protocol/invite" in rep.read_text()
+print(f"RDV2 mutation protocol/invite: {eff:.1f}%{' (survivors justified)' if justified else ''}")
+sys.exit(0 if eff >= bd.MIN_EFFICACY or justified else f"RDV2 mutation: efficacy {eff:.1f}% < {bd.MIN_EFFICACY}% and no justification")
+PY'''
+
+[[criteria]]
+# The touched packages of the main module and their dependents, as scripts/gate_pkgs.py selects them (rule G-3);
+# test:ci's flags.
+id = "tests"
+expect = "pass"
+command = '''set -eu
+set -o pipefail
+python3 scripts/gate_pkgs.py --module . | xargs -r scripts/heavy.sh --timeout 900 go test -count=1 -short -timeout=8m'''
+
+[[criteria]]
+# The block changes spec.md and protocol/invite (rule G-2): the whole protocol module (TestLimitsMatchSpecification
+# reads the spec; the conformance runner and the generator read invite.json).
+id = "protocol"
+expect = "pass"
+command = '''cd protocol && ../scripts/heavy.sh --timeout -k 10 300 go test -count=1 -timeout=240s ./...'''
+
+[[criteria]]
+id = "lint"
+expect = "pass"
+command = '''timeout -k 10 600 mise run lint'''
+
+[[criteria]]
+# gosec and govulncheck on the changed error paths.
+id = "scan-code"
+expect = "pass"
+command = '''timeout -k 10 300 ./scripts/heavy.sh mise run scan:code'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py RDV2r'''
+
+[[criteria]]
+# The /simplify report, and the cross-family review (complete tier): the specification and this gate before the
+# freeze, the code after, each section with its verdict and reviewer.
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/RDV2r/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/RDV2r/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"RDV2 simplify-report: {miss}" if miss else 0)
+PY'''

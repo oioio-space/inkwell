@@ -2238,7 +2238,12 @@ coexistence (aucune version publiée ; rupture acceptée par l'utilisatrice, pla
   magic-wormhole et wormhole-william) ; décision D8 du plan PQ1, 2026-12-05 : un Redeem admet un appareil sans accord
   d'une personne, la chance de deviner le code est donc une borne de sécurité). L'hôte **DOIT**
   produire trois mots ; celui qui rejoint **DOIT** refuser, avant tout échange, un code d'une autre
-  forme (mal formé). Un code sert **une fois** : toute
+  forme (mal formé). L'hôte **NE DOIT PAS** faire de code d'un *nameplate* alloué dont un code peut
+  sortir de cette forme : il **DOIT** refuser, avant de le réclamer (`claim`), un *nameplate* qui
+  n'est pas de 1 à 30 chiffres ASCII, et l'échange finit en ErrRendezvous (bloc RDV2). La borne
+  se déduit de la liste : 64, moins les trois tirets, moins le plus long mot de chaque colonne
+  (impair, pair, impair : 11, 9 et 11 lettres pour la liste publiée), soit 30 ; une liste aux mots
+  plus longs l'abaisse d'autant. Un code sert **une fois** : toute
   issue de l'échange (réussite, erreur, mauvais code, délai) le consomme.
 - `side` : exactement `^[0-9a-f]{10}$` (5 octets aléatoires en hexadécimal minuscule), un par
   appareil et par échange, comme magic-wormhole ; le serveur l'attache à chaque message.
@@ -2371,6 +2376,7 @@ fini (« reçu ») ◄───────────────────�
 |---|---|---|
 | trame du serveur au-delà d'une borne du §8.4.5 (taille, nombre, octets), ou JSON du serveur mal formé | ferme le WebSocket ; ErrRendezvous | ferme le WebSocket ; ErrRendezvous |
 | réponse 3xx à la poignée de main (redirection, §8.4.1), avec ou sans `Location` | aucune seconde requête ; ErrRendezvous | aucune seconde requête ; ErrRendezvous |
+| *nameplate* alloué qui n'est pas de 1 à 30 chiffres ASCII (§8.4.1) | ni `claim` ni code ; ErrRendezvous (ErrMalformed dans la chaîne) | — |
 | corps `pake` mal formé (pas de l'hexadécimal minuscule, pas un objet JSON à un membre `pake_v1` chaîne hexadécimale minuscule, `m` autre que 33 octets, `m[0] ≠ 0x53`, `m` égal au sien, ou `m[1:]` qui ne se décode pas en point d'Ed25519) d'un `side` bien formé, avant que le pair soit fixé : ignoré (et compté) ; après : aucune clé, donc aucun Abort | `errory` ; ErrMalformed | `errory` ; ErrMalformed |
 | `version` ne s'ouvre pas (mauvais code, ou serveur qui altère) | `scary` ; « mauvais code » (ErrWrongCode) | `scary` ; « mauvais code » (ErrWrongCode) |
 | corps de phase `"0"` ou `"1"` du pair qui ne s'ouvre pas sous `Kp` (alors que `version` s'est ouvert) | Abort Invalid (avant Sealed seulement ; après Sealed : `errory` sans rien envoyer) ; ErrMalformed | Abort Invalid ; ErrMalformed |
@@ -2385,6 +2391,19 @@ fini (« reçu ») ◄───────────────────�
 
 - Un message rejoué (même côté, même phase, **même** corps) est ignoré (et compté) ; le même côté
   et la même phase avec un **autre** corps est mal formé.
+- Le texte d'une ErrRendezvous est celui du client seul : l'étape (poignée de main, lecture,
+  écriture) et une classe d'une liste close, tirée du **type** de l'erreur et jamais de son texte
+  (nom introuvable, connexion refusée, certificat refusé, délai dépassé, refus de la poignée de
+  main, fin du contexte, trame trop grande, sinon « échec »), un statut HTTP ou un code de
+  fermeture écrits comme nombres ; il **NE DOIT** citer **aucun** octet choisi par le serveur
+  (en-têtes de la poignée de main, `Location`, corps, raison d'une trame de fermeture, texte d'une
+  trame `error`, noms d'un certificat), ni dans le texte ni dans la chaîne d'erreurs qu'il
+  enveloppe : ce texte va aux journaux ([CWE-117]) et le serveur n'est pas de confiance (§8.4.6).
+  De même, le texte d'une ErrMalformed de l'échange ne cite aucun octet choisi par le serveur ou
+  par le pair (le nom d'un membre JSON répété, par exemple), sinon comme un nombre borné que le
+  client écrit lui-même (une longueur, un indice, la valeur d'un octet) ; une valeur recopiée de
+  l'entrée (un nom de membre, une phase, de quelque longueur qu'elle soit) n'y figure jamais
+  (bloc RDV2).
 - Celui qui rejoint **NE DOIT** rendre un ticket à l'application qu'une fois `V_h` accepté, Sealed
   ouvert et le ticket décodé (§8.3) ; rien de ce qu'apporte un message refusé n'est gardé.
 
@@ -2467,6 +2486,8 @@ changer l'`AppID` et la valeur de `"inkwell-invite"`.
 
 Vecteurs : `invite.json`, décodeurs `invite_v2_code` (`input_hex` : le code, en octets ASCII ;
 `expect` : `nameplate` et `word_bytes`, les octets des trois mots, ou `error` : `malformed`),
+`invite_v2_nameplate` (`input_hex` : le *nameplate* alloué par le serveur, ses octets ; `expect` :
+`nameplate`, accepté par l'hôte, ou `error` : `malformed`, refusé avant `claim`, §8.4.1),
 `invite_v2_pake` (`context.own_pake_hex` : le `m` envoyé ;
 `input_hex` : le corps, en octets ASCII ; `expect` : `pake_hex`, ou `error` : `malformed`),
 `invite_v2_transcript` (`context` : `nameplate`, `side_host`, `side_joiner`, `pake_host_hex`,
@@ -2486,7 +2507,10 @@ s'ouvre avec `crypto/hpke` de Go (qui n'a pas de mode PSK). La couche magic-worm
 python-spake2 0.9 de `protocol/testdata/spake2-python.json` (un élément à octet de poids fort nul
 dans `K`, un dans `m`) ; le reste se prouve par l'échange avec le client de
 wormhole-william (test « version 1 refusée », §8.4.7), pas un vecteur ; de même le refus des
-redirections (§8.4.1), par les tests RDV1-1 à RDV1-5 de `internal/invite`. Décodeurs fuzzés : chacun
+redirections (§8.4.1), par les tests RDV1-1 à RDV1-5 de `internal/invite`, et le texte des
+erreurs du rendez-vous et le refus d'un *nameplate* étranger (§8.4.1, §8.4.4), par les tests
+RDV2-1 à RDV2-3, RDV2-6 et RDV2-7 de `internal/invite` et RDV2-4 et RDV2-5 de `internal/app` (ce qui va
+au pont et aux journaux). Décodeurs fuzzés : chacun
 de ceux-ci, et la lecture des trames du serveur.
 
 #### 8.4.9 Modèle
@@ -5172,6 +5196,7 @@ déterministe envisagé (→ validité de [RFC 8949 §5.3.1]).
 [Wormhole]: https://magic-wormhole.readthedocs.io/
 [RFC 5869]: https://www.rfc-editor.org/rfc/rfc5869.html
 [RFC 6455]: https://www.rfc-editor.org/rfc/rfc6455.html
+[CWE-117]: https://cwe.mitre.org/data/definitions/117.html
 [RFC 9180]: https://www.rfc-editor.org/rfc/rfc9180.html
 [RFC 8259]: https://www.rfc-editor.org/rfc/rfc8259.html
 [draft-ietf-hpke-pq-05]: https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/05/
