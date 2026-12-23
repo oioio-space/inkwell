@@ -1,0 +1,96 @@
+# FR1d: a witness may drop a frozen spec test's freeze guard, and nothing else. Plan:
+# docs/plans/2026-12-23-fr1d-freeze-guard.md. Tier: light (one rule of the rehearsal's witness check). No nested gate.
+#
+# Defect (plan § 1): `gate.py --rehearse RDV2` reported « witness: freeze-delta failed (internal/invite/rdv2_test.go:
+# … in the witness, … in the freeze delta) ». RDV2 freezes its spec tests behind `//go:build rdv2spec` (and
+# `rdv2unit`), as RDV1, P2PT3 and WC1h did, so main still builds; its gate runs them with `-tags`, and the
+# implementation drops that line. Root cause (plan § 2): FR1's rule G-5 compares every frozen code file of the witness
+# byte for byte with the freeze delta, so the one change that pattern requires is a finding.
+# Contract (plan § 3): a frozen *_test.go is admitted when its witness content is its frozen content without exactly
+# its first line `//go:build <guard>` and the blank line after it, mode unchanged, where <guard> is a tag the gate's
+# own criteria pass with `-tags` and is the lot's own (its id in lower case and a suffix); any other change of a frozen
+# file stays a finding.
+#
+# Red on the base (each command run verbatim on 2026-12-23, gates/FR1d/FREEZE.md): py and mutants on the absent test
+# and catalogue; runner-tests green (guard); github and simplify-report after the candidate.
+# Witness obligations: every pass and red criterion is capped at <= 600 s, so all are required.
+#
+# Caps (cap >= 1.5 x the longest of three measures of work, heavy.sh slot wait left out; FREEZE.md): py 30, mutants 30,
+# runner-tests 90, github 180, simplify-report 20: 350 s <= 360 s (rule G-1).
+raw_results = ["gates/FR1d/*", "docs/plans/2026-12-23-fr1d-freeze-guard.md"]
+max_minutes = 6
+
+[[criteria]]
+# The two rules, each named by its test (scripts/gate_rehearse_guard_test.py, run by test:py): FR1d-1 a guard dropped
+# as the contract says is no finding, for each -tags form, several guards and a comma list; FR1d-2 every other change
+# (body, guard not passed, another lot's tag, the bare lot id, not a test file, blank line kept, guard not first) is.
+id = "py"
+expect = "red"
+red_because = "missing FR1d-1"
+command = '''set -eu
+for n in 1 2; do grep -qE "^ +\"\"\"FR1d-$n " scripts/gate_rehearse_guard_test.py 2>/dev/null || { echo "missing FR1d-$n"; exit 1; }; done
+grep -q " scripts/gate_rehearse_guard_test.py " mise.toml || { echo "FR1d py: test:py does not run scripts/gate_rehearse_guard_test.py"; exit 1; }
+scripts/heavy.sh --timeout -k 10 30 python3 -m unittest scripts/gate_rehearse_guard_test.py'''
+
+[[criteria]]
+# Each mutant of scripts/gate.py (catalogue scripts/gate_rehearse_guard.mutants.toml: id, anchor found once,
+# replacement, kill), applied to a copy of scripts/, fails the named test that pins it (a FAIL, not an error). The
+# unmutated copy runs first and must pass both FR1d tests (the control run). One heavy.sh slot; each inner run capped
+# at 20 s (a run takes about 0.7 s).
+id = "mutants"
+expect = "red"
+red_because = "FR1d mutants: catalogue ids"
+command = '''scripts/heavy.sh --timeout -k 10 30 python3 -I - <<'PY'
+import pathlib, re, shutil, subprocess, sys, tempfile, tomllib
+need = {"guards-not-passed": "FR1d-1", "comma-list-unread": "FR1d-1", "any-build-line": "FR1d-2",
+        "any-file": "FR1d-2", "other-lots-tags": "FR1d-2", "bare-lot-id": "FR1d-2", "blank-line-optional": "FR1d-2"}
+p = pathlib.Path("scripts/gate_rehearse_guard.mutants.toml")
+cat = tomllib.loads(p.read_text()).get("mutant", []) if p.is_file() else []
+got = {m.get("id"): m.get("kill") for m in cat}
+if got != need:
+    sys.exit(f"FR1d mutants: catalogue ids/kills {sorted(got.items())}, expected {sorted(need.items())}")
+src = pathlib.Path("scripts/gate.py").read_text()
+tests = {i: name for name, i in re.findall(r'^    def (test_\w+)\(self\):\n {8}"""(FR1d-\d+) ',
+                                          pathlib.Path("scripts/gate_rehearse_guard_test.py").read_text(), re.M)}
+pathlib.Path(".task").mkdir(exist_ok=True)
+def run(text, only=()):
+    with tempfile.TemporaryDirectory(dir=".task") as d:
+        shutil.copytree("scripts", pathlib.Path(d) / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+        (pathlib.Path(d) / "scripts/gate.py").write_text(text)
+        r = subprocess.run(["timeout", "-k", "5", "20", "python3", "-m", "unittest",
+                            "scripts/gate_rehearse_guard_test.py", *only], cwd=d, capture_output=True, text=True)
+        return r.returncode, r.stdout + r.stderr
+rc, out = run(src)
+if rc != 0:
+    sys.exit(f"FR1d mutants: the control run of the unmutated copy is not green (exit {rc}): {out[-800:]}")
+print("control: the unmutated copy passes", flush=True)
+bad = []
+for m in cat:
+    if src.count(m["anchor"]) != 1 or m.get("replacement") in (None, m["anchor"]) or m["kill"] not in tests:
+        bad.append(f"{m['id']}: anchor found {src.count(m['anchor'])} times, no real replacement, or no test {m['kill']}")
+        continue
+    rc, out = run(src.replace(m["anchor"], m["replacement"]), ("-k", f"*.{tests[m['kill']]}"))
+    failed = lambda kind: re.search(rf"^{kind}: {tests[m['kill']]} ", out, re.M)
+    if rc != 1 or failed("ERROR") or not failed("FAIL"):
+        bad.append(f"{m['id']} not killed by a failure of {m['kill']} (exit {rc})")
+    else:
+        print(f"{m['id']} killed by {m['kill']}", flush=True)
+sys.exit(f"FR1d mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Regression guard: FR1's rehearsal tests (FR1-17's witness constraint among them) and the runner's other rules.
+id = "runner-tests"
+expect = "pass"
+command = '''scripts/heavy.sh --timeout -k 10 90 python3 -m unittest scripts/gate_rehearse_test.py scripts/gate_deadline_test.py scripts/gate_spec_tests_test.py scripts/gate_pkgs_rule_test.py scripts/gate_candidate_rule_test.py scripts/gate_reset_test.py scripts/gate_resume_test.py scripts/gate_nested_test.py scripts/candidate_push_test.py'''
+
+[[criteria]]
+# Rule G-4: FR1d changes scripts. After the candidate: judged on the base for executability only.
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py FR1d'''
+
+[[criteria]]
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 test -s gates/FR1d/SIMPLIFY.md || { echo "FR1d simplify-report: no /simplify report"; exit 1; }'''
