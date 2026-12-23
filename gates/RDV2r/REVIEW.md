@@ -26,7 +26,9 @@ Verdict: ACCEPT
 
 ## Code
 
-Blind Orca worker (Claude Opus, effort medium), one round on the witness diff
+Reviewer: blind Orca worker (Claude Opus 5.6, effort medium)
+
+Blind review, one round on the witness diff
 against the frozen gate, the plan and the main tree: no blocking or should
 finding, no §8.4.4 violation, three nits (the mutant catalogue staged with the
 code, a context sentinel note, a stale ADR sentence) — handled in SIMPLIFY.md.
