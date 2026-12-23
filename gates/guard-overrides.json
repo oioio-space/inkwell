@@ -4749,6 +4749,36 @@
       "id": "b4db461fc1ae7ca062332f9a41f4a6fafbbc5d3e1ae96233bce7201728a244d2",
       "reason": "FR1c — scripts/formal_cache.py: the docstring's mention of scripts/gate.py is quoted in backticks, the repository's form for a mention; behaviour unchanged",
       "decision": "docs/plans/2026-12-22-fr1c-rehearsal-sidecars.md"
+    },
+    {
+      "id": "a46b3fed576d5bc5846a8782f6f9ff7195c8ea184aaf51927123ca4e8891eb68",
+      "reason": "FR1d — mise.toml: test:py runs scripts/gate_rehearse_guard_test.py",
+      "decision": "docs/plans/2026-12-23-fr1d-freeze-guard.md"
+    },
+    {
+      "id": "0389d8889dc7f205b43f160a8804095b00e7724ebc877d243abef02ffb6423a1",
+      "reason": "FR1d — mise.toml: the test:py run line rewritten only to add scripts/gate_rehearse_guard_test.py; heavy.sh and its timeouts unchanged",
+      "decision": "docs/plans/2026-12-23-fr1d-freeze-guard.md"
+    },
+    {
+      "id": "d41cc3bab26b5ecda9aab22cdae202b8d848037e5f5439065cdaf7befaf14e77",
+      "reason": "FR1d — scripts/gate.py: witness_delta_problems admits a dropped freeze guard (freeze_guard_tags, guard_dropped), nothing else",
+      "decision": "docs/plans/2026-12-23-fr1d-freeze-guard.md"
+    },
+    {
+      "id": "3cc742780a7afcabdbbc4d17c7bc4905ea06db444a00b2a5a4b6b7764ccb714a",
+      "reason": "FR1d — scripts/gate.py: gate machinery changed: rule G-5's witness check admits exactly the freeze guard line of a frozen spec test",
+      "decision": "docs/plans/2026-12-23-fr1d-freeze-guard.md"
+    },
+    {
+      "id": "0dc7b4b7cc7216aa26ddde79c13d973dbd93776ab388225b881c9a5a6cbef8c8",
+      "reason": "FR1d — scripts/gate_rehearse_guard_test.py: new tests FR1d-1 (admitted) and FR1d-2 (refused) on FR1's fixture",
+      "decision": "docs/plans/2026-12-23-fr1d-freeze-guard.md"
+    },
+    {
+      "id": "c24c1262971547b038c50aeb4ca8be7e4e1449c2e895fea2f07edf7f43bf105e",
+      "reason": "FR1d — scripts/gate_rehearse_guard_test.py: gate dependency changed: a new test file the FR1d gate runs (FR1d-1, FR1d-2)",
+      "decision": "docs/plans/2026-12-23-fr1d-freeze-guard.md"
     }
   ]
 }

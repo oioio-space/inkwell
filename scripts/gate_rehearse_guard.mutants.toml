@@ -1,0 +1,51 @@
+# Block FR1d: mutants of scripts/gate.py's freeze-guard rule (plan docs/plans/2026-12-23-fr1d-freeze-guard.md). Each
+# replaces its anchor (found once) and must make the named test of scripts/gate_rehearse_guard_test.py fail.
+
+[[mutant]]
+id = "guards-not-passed"
+file = "scripts/gate.py"
+kill = "FR1d-1"
+anchor = '''        problems = witness_delta_problems(root, delta, freeze_guard_tags(lot, config))'''
+replacement = '''        problems = witness_delta_problems(root, delta)'''
+
+[[mutant]]
+id = "comma-list-unread"
+file = "scripts/gate.py"
+kill = "FR1d-1"
+anchor = '''            for tag in m[1].split(",") if tag.startswith(own) and tag != own}'''
+replacement = '''            for tag in [m[1]] if tag.startswith(own) and tag != own}'''
+
+[[mutant]]
+id = "any-build-line"
+file = "scripts/gate.py"
+kill = "FR1d-2"
+anchor = '''    return any(frozen == f"//go:build {guard}\n\n".encode() + work for guard in guards)'''
+replacement = '''    return frozen.startswith(b"//go:build ") and frozen.split(b"\n", 2)[2:] == [work]'''
+
+[[mutant]]
+id = "any-file"
+file = "scripts/gate.py"
+kill = "FR1d-2"
+anchor = '''    if not path.endswith("_test.go") or now.split()[0] != value.split()[0]:  # also refuses deleted, missing, present'''
+replacement = '''    if now.split()[0] != value.split()[0]:  # also refuses deleted, missing, present'''
+
+[[mutant]]
+id = "other-lots-tags"
+file = "scripts/gate.py"
+kill = "FR1d-2"
+anchor = '''            for tag in m[1].split(",") if tag.startswith(own) and tag != own}'''
+replacement = '''            for tag in m[1].split(",") if tag != own}'''
+
+[[mutant]]
+id = "bare-lot-id"
+file = "scripts/gate.py"
+kill = "FR1d-2"
+anchor = '''            for tag in m[1].split(",") if tag.startswith(own) and tag != own}'''
+replacement = '''            for tag in m[1].split(",") if tag.startswith(own)}'''
+
+[[mutant]]
+id = "blank-line-optional"
+file = "scripts/gate.py"
+kill = "FR1d-2"
+anchor = '''    return any(frozen == f"//go:build {guard}\n\n".encode() + work for guard in guards)'''
+replacement = '''    return any(frozen == f"//go:build {guard}\n".encode() + work for guard in guards)'''

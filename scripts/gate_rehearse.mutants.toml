@@ -137,7 +137,7 @@ replacement = '''    if c.get("expect") == "after-candidate":'''
 id = "witness-delta-unchecked"
 file = "scripts/gate.py"
 kill = "FR1-17"
-anchor = '''        problems = witness_delta_problems(root, delta)'''
+anchor = '''        problems = witness_delta_problems(root, delta, freeze_guard_tags(lot, config))'''
 replacement = '''        problems = []'''
 
 [[mutant]]

@@ -877,9 +877,34 @@ def staged_commit(root, base, delta):
                     text=True).strip()
 
 
-def witness_delta_problems(root, delta):
-    """The D paths whose mode or content differs in the working tree."""
-    present = [p for p, v in delta.items() if v != "deleted" and (root / p).is_file()]
+# A build tag a criterion passes (`-tags x`, `-tags=x`, `"-tags=x"` in a Python list; several joined by commas).
+GUARD_TAGS = re.compile(r"-tags[= ]([\w,]+)")
+
+
+def freeze_guard_tags(lot, config):
+    """The freeze guards of a lot (block FR1d): the build tags its criteria's commands name with `-tags` that are the
+    lot's own, its id in lower case without hyphens and a suffix (`rdv2spec`; `fm1b4j5spec` for FM1b-4j5). A spec test
+    that needs code not written yet is frozen behind `//go:build <guard>`, so main still builds and tests; the gate runs
+    it with the tag, the implementation drops the line. « Own » is a prefix test: a lot whose id prefixes another's
+    (RDV, RDV2) reads that one's tags too, which only its own reviewed gate and delta could use."""
+    own = lot.lower().replace("-", "")
+    return {tag for c in config.get("criteria", []) for m in GUARD_TAGS.finditer(c.get("command", ""))
+            for tag in m[1].split(",") if tag.startswith(own) and tag != own}
+
+
+def guard_dropped(root, path, value, now, guards):
+    """Whether the witness's D path is its frozen content without exactly its first line `//go:build <guard>` and the
+    blank line after it (Go: a constraint precedes the package clause and is followed by a blank line), mode unchanged:
+    the one change a witness may make to a frozen file (block FR1d)."""
+    if not path.endswith("_test.go") or now.split()[0] != value.split()[0]:  # also refuses deleted, missing, present
+        return False
+    frozen, work = _git(root, "cat-file", "blob", value.split()[1]), (root / path).read_bytes()
+    return any(frozen == f"//go:build {guard}\n\n".encode() + work for guard in guards)
+
+
+def witness_delta_problems(root, delta, guards=frozenset()):
+    """The D paths whose mode or content differs in the working tree, but for a freeze guard dropped (guard_dropped)."""
+    present = [p for p, v in delta.items() if v != "deleted" and (root / p).is_file() and not (root / p).is_symlink()]
     blobs = dict(zip(present, _git(root, "hash-object", "--stdin-paths", input="\n".join(present) + "\n",
                                    text=True).split())) if present else {}
     problems = []
@@ -891,7 +916,7 @@ def witness_delta_problems(root, delta):
             now = "missing"
         else:
             now = f"{'100755' if file.stat().st_mode & 0o100 else '100644'} {blobs[path]}"
-        if now != value:
+        if now != value and not guard_dropped(root, path, value, now, guards):
             problems.append(f"{path}: {now} in the witness, {value} in the freeze delta")
     return problems
 
@@ -1312,7 +1337,7 @@ def rehearse(lot, root=ROOT, at=None, stream=sys.stdout):
     shutil.rmtree(tree, ignore_errors=True)
 
     def delta_check(s, wait):
-        problems = witness_delta_problems(root, delta)
+        problems = witness_delta_problems(root, delta, freeze_guard_tags(lot, config))
         s.write("".join(p + "\n" for p in problems).encode())
         return int(bool(problems)), None
 

@@ -92,5 +92,8 @@ Diff : <base>..HEAD (<n> fichiers). Relecteurs : <who, model/effort>.
    (`gate.py --preflight`) and the gate's start recompute its verdict. A block frozen on a branch before FR1 landed
    rehearses with `--rehearse <bloc> --at <its freeze commit>`. Caps: at least 1.5 x the longest of three measured
    green runs (`docs/plans/2026-11-08-spec-executable.md`, block FR1).
+   A spec test that needs code not written yet is frozen behind `//go:build <lot in lower case, no hyphen><suffix>`
+   (first line, then a blank line), run by the gate's criteria with `-tags x`, `-tags=x` or `"-tags=x"` (unquoted); the witness and the implementation drop exactly that
+   line and its blank line, the one change G-5 admits in a frozen file (block FR1d, `docs/plans/2026-12-23-fr1d-freeze-guard.md`).
 5. Show the gate to the user, then commit it alone (`test(gates): freeze <bloc> acceptance`) before
    any implementation commit — `mise run done` step 1 checks that order.
