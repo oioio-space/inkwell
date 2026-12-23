@@ -5174,7 +5174,7 @@
    "class": "unattributed",
    "kind": "time.Duration(",
    "expr": "",
-   "count": 2,
+   "count": 1,
    "block": "TB1c"
   },
   {
@@ -5201,7 +5201,7 @@
    "class": "unattributed",
    "kind": "time.Second",
    "expr": "",
-   "count": 9,
+   "count": 8,
    "block": "TB1c"
   },
   {

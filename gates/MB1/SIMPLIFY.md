@@ -29,3 +29,7 @@ Verdict of the code review: ACCEPT, four nits, no blocking finding. Replayed by 
 After the nits: `./scripts/heavy.sh timeout 600 go test -race -count=5 -run 'TestMB1_|TestHostV2MemberBudget|TestHostV2'
 ./internal/invite/` exit 0; `gofmt -l` and `go vet ./internal/invite/` clean; the mutant catalogue
 (`internal/invite/mb1.mutants.toml`) anchors host code only (`flow.go`, `budget.go`), so the refactor moves none.
+
+The reuse refactor moved one `time.Duration(` and one `time.Second` of the refill computation out of
+`internal/invite/lobby2_test.go`; the shrink-only ledger `testdata/clock-bounds-legacy.json` drops them (2 → 1, 9 → 8)
+and `python3 -I scripts/clock_lint.py --check` reports 0 problems. [done]
