@@ -2403,7 +2403,19 @@ fini (« reçu ») ◄───────────────────�
   par le pair (le nom d'un membre JSON répété, par exemple), sinon comme un nombre borné que le
   client écrit lui-même (une longueur, un indice, la valeur d'un octet) ; une valeur recopiée de
   l'entrée (un nom de membre, une phase, de quelque longueur qu'elle soit) n'y figure jamais
-  (bloc RDV2).
+  (bloc RDV2). Le client **PEUT** reconnaître une raison connue d'une trame `error` par **égalité
+  exacte**, après décodage JSON, avec une liste close (« crowded » : le serveur rapporte un
+  troisième côté sur la plaque) et la dire dans ses propres mots ; une raison qui n'est pas une
+  chaîne est inconnue, le membre est ignoré sur toute autre trame, et la valeur du membre n'entre
+  jamais dans un texte ni ne fonde une décision de sécurité. Le texte d'une erreur de connexion du
+  transport suit la même discipline : l'adresse d'un ticket qu'il cite, comme tout id de pair
+  refusé ou autre que celui du pair attendu, **DOIT** être de 1 à 255 octets avant échappement,
+  chacun de 0x21 à 0x7E, entre guillemets doubles (`"` et `\` précédés de `\`), sinon remplacée
+  par un substitut de forme libre qui ne nomme que la longueur ; l'id du pair attendu, une fois
+  validé (forme canonique, 1 à 64 octets, chacun de 0x21 à 0x7E), **PEUT** être cité tel quel ; la
+  cause d'une connexion échouée n'est dite que par une **classe** d'une liste close tirée du type
+  de l'erreur ; la cause typée **PEUT** rester accessible au programme, mais son texte **NE DOIT**
+  être ni écrit ni montré (bloc RDV4).
 - Celui qui rejoint **NE DOIT** rendre un ticket à l'application qu'une fois `V_h` accepté, Sealed
   ouvert et le ticket décodé (§8.3) ; rien de ce qu'apporte un message refusé n'est gardé.
 

@@ -1154,3 +1154,18 @@ deux lectures indépendantes du texte (référence de conformité, coureur indé
 le fuzzing contre l'expression de la spec et l'aller-retour `NewCode`/`ParseCode`, et les mutants, comme les ADR 0051
 et 0052 pour les décodeurs sans état. Compatibilité : un serveur qui alloue les *nameplates* de magic-wormhole (des
 chiffres, courts) n'est pas touché ; aucun appareil qui rejoint ne voit de code refusé, l'hôte n'en fait pas.
+
+# Bloc RDV4 : adresse du ticket bornée, raisons connues de la trame `error` (2026-12-23, proposé)
+
+Né de la relecture de la spécification de RDV2 (« Out of scope ») ; plan
+`docs/plans/2026-12-23-rdv4-ticket-address-and-known-reasons.md` ; porte : `gates/RDV4.toml` (à geler) ; mutants
+(brouillon jusqu'au code) : `docs/plans/drafts/rdv4/go-mutants.toml`.
+
+| Constat | Changement | Où |
+|---|---|---|
+| Une erreur de connexion du transport citait l'adresse brute du ticket (choisie par l'hôte), directement et par les textes de la bibliothèque (erreur de parse qui répète l'entrée, `DialError` qui liste les adresses — et une valeur `dns*`, `sni` ou `ip6zone` admet tout octet sauf `/`, donc une adresse qui se parse porte un saut de ligne), jusqu'aux journaux (CWE-117) | l'adresse (et tout octet choisi par le ticket, id de pair compris) n'entre dans un texte que si elle est de 1 à 255 octets, chacun de 0x21 à 0x7E, échappée entre guillemets ; sinon un substitut qui ne nomme que la longueur ; la cause d'une connexion échouée n'est dite que par une classe d'une liste close tirée du type de l'erreur ; la cause typée reste accessible au programme mais son texte n'est jamais écrit ni montré | §8.4.4 |
+| La trame `error` finissait l'échange sur une constante unique : le journal ne distinguait pas « crowded » (un troisième côté rapporté sur la plaque, le cas qui demande un nouveau code) | une raison connue se reconnaît par égalité exacte, après décodage JSON, avec une liste close et se dit dans les mots d'inkwell, comme un rapport du serveur ; une raison qui n'est pas une chaîne est inconnue, le membre est ignoré sur toute autre trame, et sa valeur n'entre jamais dans un texte ni ne fonde une décision de sécurité | §8.4.4 |
+
+Pas de modèle TLA+ ni Alloy (point 9) : deux règles sans état sur des chaînes (une borne de forme, une égalité
+exacte), sans transition ; les mutants et les tests gelés (RDV4-1 à RDV4-8) sont le modèle exécutable, comme RDV2.
+Compatibilité : aucun octet de protocole ne change ; seuls des textes d'erreur du client sont bornés ou précisés.

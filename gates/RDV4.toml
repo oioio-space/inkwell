@@ -1,0 +1,309 @@
+# Acceptance for block RDV4 (security, small; residual of RDV2, plan
+# docs/plans/2026-12-23-rdv4-ticket-address-and-known-reasons.md): a connect error's text is the client's alone —
+# any byte the ticket chose (an address, a peer id) is bounded (printable ASCII without a blank, 1 to 255 bytes, %q,
+# else a placeholder that names only the length), a dial failure is told per address with a class from the closed
+# list (boundDial/dialClass) while the typed chain stays reachable to the program, and the rendezvous error frame's
+# known reasons map to inkwell's own constants by exact equality after JSON decoding against a closed list
+# (« crowded »), the reason's bytes never entering a text (spec §8.4.4, CWE-117).
+# Need: internal/transport/p2p/node.go quoted nothing: parseAddr returned the multiaddr library's parse error, which
+# repeats the raw input; Connect formatted the raw address and swarm.DialError's text (every dialed multiaddr plus
+# each cause's free text — and a dns*/sni/ip6zone value takes any byte but « / », so a parsable address carries a
+# line break); internal/invite dropped the error frame's reason entirely after RDV2 (it was decoded before RDV2 and
+# removed with CodeError), leaving « crowded » (a third side on the nameplate: magic-wormhole mailbox server
+# protocol) indistinguishable.
+#
+# Tier: standard (the frame's reason is decoded again but compared by equality only against a closed list, never
+# parsed further). No formal model: stateless string rules; the executable model is the frozen tests and the Go
+# mutants. Blind review (Codex and the other families out of quota): specification before the freeze (round 1
+# REJECT applied: gates/RDV4/REVIEW.md), code after. No interface change.
+#
+# Freeze keeps main green: the named tests sit behind build tags (rdv4spec: internal/transport/p2p/rdv4_test.go,
+# internal/invite/rdv4_test.go; rdv4unit: internal/transport/p2p/rdv4_unit_test.go, which calls the unexported
+# boundAddr, boundDial and dialClass), so go vet, lint and the default go test build and pass on main; the mutant
+# catalogue stays a draft (docs/plans/drafts/rdv4/go-mutants.toml), since a tracked *.mutants.toml is checked on
+# main. The implementation removes the tags and commits the catalogue (criterion structure, go-mutants).
+# Red on main for the right reason: named (the hostile address's marker and the library's parse text in the chain;
+# « failed to dial » instead of the bounded texts; the crowded frame undistinguished), unit (boundAddr undefined),
+# go-mutants (no catalogue), structure (no boundAddr, no boundDial, the raw wraps).
+#
+# Caps (G-1) and their measurements: gates/RDV4/FREEZE.md (each cap >= 1.5 x the longest measured run).
+raw_results = ["docs/plans/2026-12-23-rdv4-ticket-address-and-known-reasons.md", "docs/plans/drafts/rdv4/*", "gates/RDV4/*"]
+max_minutes = 90
+
+[[criteria]]
+# The rule is written where an implementer reads it: spec §8.4.4 (known reasons by exact equality after JSON
+# decoding against a closed list, « crowded » named as a report; a non-string reason is unknown and the member is
+# ignored elsewhere; the ticket address bound with its exact byte range and escaping; the dial cause as a class
+# from a closed list, the typed cause reachable but its text never written), CHANGES.md's entry; the plan has its
+# sections.
+id = "spec"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+norm = lambda s: re.sub(r"\s+", " ", s)
+n = norm(pathlib.Path("docs/protocol/spec.md").read_text())
+need = {
+    "§8.4.4: known reasons by exact equality after JSON decoding":
+        "**PEUT** reconnaître une raison connue d'une trame `error` par **égalité exacte**, après décodage JSON, "
+        "avec une liste close",
+    "§8.4.4: crowded named as a report": "(« crowded » : le serveur rapporte un troisième côté sur la plaque) "
+        "et la dire dans ses propres mots",
+    "§8.4.4: a non-string reason is unknown, the member ignored elsewhere, never a text or a decision":
+        "une raison qui n'est pas une chaîne est inconnue, le membre est ignoré sur toute autre trame, et la "
+        "valeur du membre n'entre jamais dans un texte ni ne fonde une décision de sécurité",
+    "§8.4.4: the ticket address bound, normative and exact":
+        "l'adresse d'un ticket qu'il cite, comme tout id de pair refusé ou autre que celui du pair attendu, "
+        "**DOIT** être de 1 à 255 octets avant échappement, chacun de 0x21 à 0x7E, entre guillemets doubles "
+        "(`\"` et `\\` précédés de `\\`), sinon remplacée par un substitut de forme libre qui ne nomme que la "
+        "longueur",
+    "§8.4.4: the expected id, validated, may be cited as is":
+        "l'id du pair attendu, une fois validé (forme canonique, 1 à 64 octets, chacun de 0x21 à 0x7E), **PEUT** "
+        "être cité tel quel",
+    "§8.4.4: the dial cause as a class, the typed cause reachable but its text never written":
+        "la cause d'une connexion échouée n'est dite que par une **classe** d'une liste close tirée du type de "
+        "l'erreur ; la cause typée **PEUT** rester accessible au programme, mais son texte **NE DOIT** être ni "
+        "écrit ni montré (bloc RDV4)",
+}
+bad += [k for k, v in need.items() if v not in n]
+if "# Bloc RDV4 :" not in pathlib.Path("docs/protocol/CHANGES.md").read_text():
+    bad.append("CHANGES.md: no « Bloc RDV4 » entry")
+p = pathlib.Path("docs/plans/2026-12-23-rdv4-ticket-address-and-known-reasons.md")
+t = p.read_text() if p.is_file() else ""
+for h in ("## Need", "## Place on the map", "## Design", "## Executable specification",
+          "## Out of scope and residuals", "## Sources"):
+    if h not in t:
+        bad.append(f"{p}: {h}")
+sys.exit(f"RDV4 spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The named behavioural tests under -race, each (sub)test required to pass (a -run that matches nothing fails
+# here): RDV4-1 hostile ticket addresses, parse-failing (exact bounded texts, no hostile byte in the chain) and
+# parsable through sni values (exact top text with the length placeholder and the class); RDV4-2 a clean dial
+# failure's exact text (quoted address, « timeout »), the typed chain intact, and a context already over told only
+# as its class; RDV4-4/RDV4-5 the error frame's 13 reasons (crowded and its \u-escaped form mapped, ten others at
+# RDV2's constant, a tolerated non-error frame; no reason byte in the chain). The go test -json stream is kept as
+# evidence. The tag rdv4spec is the freeze guard; once the implementation removes it the flag selects nothing more.
+# heavy.sh's own cap starts once its slot is held (CA1a).
+id = "named"
+expect = "red"
+red_because = "RDV4 named: exit 1, behavioural not passed 5/15 \\['TestRDV4_1ConnectErrorCarriesNoRawAddress', 'TestRDV4_2DialErrorIsBoundedButChainIntact', 'TestRDV4_ErrorFrameKnownReasons/crowded', 'TestRDV4_ErrorFrameKnownReasons/escaped', 'TestRDV4_ErrorFrameKnownReasons/other_frame'\\]"
+command = '''set -eu
+mkdir -p gates/RDV4
+rc=0
+./scripts/heavy.sh --timeout -k 10 600 go test -tags rdv4spec -count=1 -race -timeout=540s -json -run '^(TestRDV4_1ConnectErrorCarriesNoRawAddress|TestRDV4_2DialErrorIsBoundedButChainIntact|TestRDV4_ErrorFrameKnownReasons)$' ./internal/transport/p2p/ ./internal/invite/ > gates/RDV4/named.json 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+behaviour = ["TestRDV4_1ConnectErrorCarriesNoRawAddress", "TestRDV4_2DialErrorIsBoundedButChainIntact"]
+behaviour += [f"TestRDV4_ErrorFrameKnownReasons/{s}"
+              for s in ("crowded", "escaped", "marker_reason", "almost_crowded", "prefix", "spaced", "case",
+                        "trailing", "null", "number", "object", "absent", "other_frame")]
+passed, failed = set(), set()
+for line in pathlib.Path("gates/RDV4/named.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(e, dict) and e.get("Test"):
+        {"pass": passed, "fail": failed}.get(e.get("Action"), set()).add(e["Test"])
+bad = [n for n in behaviour if n not in passed]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"RDV4 named: exit {sys.argv[1]}, behavioural not passed {len(bad)}/{len(behaviour)} {bad}, "
+             f"failed {sorted(failed)}")
+print(f"RDV4 named: {len(behaviour)} behavioural named tests passed")
+PY'''
+
+[[criteria]]
+# The unit tests of the pure pieces, each (sub)test required to pass: RDV4-3 boundAddr's 12 cases, RDV4-6
+# boundDial's 3 (a synthetic swarm.DialError: addresses bounded, causes classed, the skipped count, both
+# fallbacks, the chain intact), RDV4-7 dialClass's closed list (5 rows, a foreign error « failed »), RDV4-8 the
+# peer id bounded (hostile bytes, a real id's CID form refused by parseID's round-trip). Own tag rdv4unit, since
+# the functions are unexported and do not exist on main. The go test -json stream is kept as evidence.
+id = "unit"
+expect = "red"
+red_because = "RDV4 unit: exit 1, not passed 22/22; build: undefined: boundAddr"
+command = '''set -eu
+mkdir -p gates/RDV4
+rc=0
+./scripts/heavy.sh --timeout -k 10 180 go test -tags rdv4unit -count=1 -race -timeout=150s -json -run '^TestRDV4_[3678]' ./internal/transport/p2p/ > gates/RDV4/unit.json 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+want = [f"TestRDV4_3BoundAddr/{s}" for s in (
+    "canonical", "every_printable", "255_bytes", "blank", "line_break", "carriage_return", "terminal_escape",
+    "delete_byte", "high_byte", "empty", "256_bytes", "quote_stays_byte")]
+want += [f"TestRDV4_6BoundDial/{s}" for s in
+         ("addresses,_classes_and_the_skipped_count", "no_per-address_error", "not_a_dial_error")]
+want += [f"TestRDV4_7DialClass/{s}" for s in ("canceled", "deadline", "net_timeout", "no_transport", "foreign")]
+want += [f"TestRDV4_8PeerIDIsBounded/{s}" for s in ("hostile_bytes", "non-canonical")]
+passed, failed, undefined = set(), set(), []
+for line in pathlib.Path("gates/RDV4/unit.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        e = {"Output": line}
+    if not isinstance(e, dict):
+        continue
+    if e.get("Test"):
+        {"pass": passed, "fail": failed}.get(e.get("Action"), set()).add(e["Test"])
+    for u in re.findall(r"undefined: [\w.]+", e.get("Output", "")):
+        if u not in undefined:
+            undefined.append(u)
+bad = [n for n in want if n not in passed]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"RDV4 unit: exit {sys.argv[1]}, not passed {len(bad)}/{len(want)}; build: "
+             f"{'; '.join(undefined) or 'ok'}; failed {sorted(failed)}")
+print(f"RDV4 unit: {len(want)} subtests passed")
+PY'''
+
+[[criteria]]
+# Go mutants through scripts/go_mutants.py (overlay, tree never written): the catalogue
+# internal/transport/p2p/rdv4.mutants.toml is the frozen draft docs/plans/drafts/rdv4/go-mutants.toml byte for
+# byte, ids exactly these, each anchor found once, each killed by its named tests failing in their own events. Run
+# without tags: it only passes once the implementation has removed them. B1-B7 break boundAddr's bound (the cap,
+# the empty value, each bound of the byte range, the quoting, the placeholder's leak), P1-P4 the parse and peer-id
+# wraps, D1a-D5 boundDial (raw address, raw cause, the dropped wrap, the cut chain, the skipped count, the
+# fallback), C1-C5 dialClass's closed list and its default, F1-F6 the closed-table equality (near value, any
+# value, the copied byte, case, prefix, raw bytes before JSON decoding).
+id = "go-mutants"
+expect = "red"
+red_because = "RDV4 go-mutants: \\['internal/transport/p2p/rdv4\\.mutants\\.toml absent'"
+command = '''timeout -k 10 1500 python3 -I - <<'PY'
+import pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+P, I = "./internal/transport/p2p", "./internal/invite"
+T1, T2, T3 = ("TestRDV4_1ConnectErrorCarriesNoRawAddress", "TestRDV4_2DialErrorIsBoundedButChainIntact",
+              "TestRDV4_3BoundAddr")
+T6, T7, T8 = "TestRDV4_6BoundDial", "TestRDV4_7DialClass", "TestRDV4_8PeerIDIsBounded"
+TF = "TestRDV4_ErrorFrameKnownReasons"
+tests = {"B1": (P, [T3]), "B2": (P, [T3]), "B3": (P, [T3]), "B4": (P, [T3]), "B5": (P, [T3]),
+         "B6": (P, [T1, T3]), "B7": (P, [T3]), "P1": (P, [T1]), "P2": (P, [T1]), "P3": (P, [T8]),
+         "P4": (P, [T1]),
+         "D1a": (P, [T1, T6]), "D1b": (P, [T1, T6]), "D2": (P, [T2]), "D3": (P, [T2]),
+         "D4": (P, [T6]), "D5": (P, [T6]),
+         "C1": (P, [T7, T2]), "C2": (P, [T7]), "C3": (P, [T7, T2]), "C4": (P, [T7, T1]), "C5": (P, [T7, T6]),
+         "F1": (I, [TF]), "F2": (I, [TF]), "F3": (I, [TF]), "F4": (I, [TF]), "F5": (I, [TF]), "F6": (I, [TF])}
+want = {k: [{"pkg": pkg, "tests": ts, "cap": 300 if pkg == P else 90}] for k, (pkg, ts) in tests.items()}
+catp = pathlib.Path("internal/transport/p2p/rdv4.mutants.toml")
+draft = pathlib.Path("docs/plans/drafts/rdv4/go-mutants.toml")
+bad = [] if catp.is_file() else [f"{catp} absent"]
+if not bad and catp.read_bytes() != draft.read_bytes():
+    bad.append(f"{catp} differs from the frozen draft {draft}")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if not bad else []
+if not bad and sorted(str(m.get("id")) for m in cat) != sorted(tests):
+    bad.append(f"catalogue ids {sorted(str(m.get('id')) for m in cat)}, expected {sorted(tests)}")
+if not bad:
+    bad += go_mutants.run(catp, want)
+sys.exit(f"RDV4 go-mutants: {bad}" if bad else print(f"RDV4 go-mutants: {len(tests)} killed"))
+PY'''
+
+[[criteria]]
+# Wiring: one bounding function, boundAddr, is the only way a ticket-chosen byte becomes text — the single
+# address, the refused peer id and each dialed address go through it; the dial failure is wrapped by boundDial
+# (classes from dialClass's closed list, Unwrap keeping the chain) and prints the decoded id; parseAddr never
+# returns the library's parse error, which repeats the raw input; the frame decodes the reason as RawMessage,
+# compares it only by exact equality after JSON decoding and never formats it; the freeze guards are gone.
+id = "structure"
+expect = "red"
+red_because = "RDV4 structure: \\['node\\.go: no boundAddr\\(addr string\\)'"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+read = lambda p: pathlib.Path(p).read_text() if pathlib.Path(p).is_file() else ""
+nd = read("internal/transport/p2p/node.go")
+if len(re.findall(r"^func boundAddr\(addr string\) string \{$", nd, re.M)) != 1:
+    bad.append("node.go: no boundAddr(addr string)")
+if len(re.findall(r"^type boundDial struct\{ cause error \}$", nd, re.M)) != 1:
+    bad.append("node.go: no boundDial")
+if len(re.findall(r"^func dialClass\(err error\) string \{$", nd, re.M)) != 1:
+    bad.append("node.go: no dialClass(err error)")
+if nd.count('fmt.Errorf("p2p: connect: address %s: %w", boundAddr(a), err)') != 1:
+    bad.append("node.go: the single address is not wrapped through boundAddr once")
+if nd.count('fmt.Errorf("p2p: connect: %s is not a peer id", boundAddr(string(to)))') != 1:
+    bad.append("node.go: the refused peer id is not wrapped through boundAddr once")
+if nd.count('fmt.Errorf("p2p: connect to %s: %w", id, boundDial{err})') != 1:
+    bad.append("node.go: the dial failure is not wrapped by boundDial with the decoded id once")
+if nd.count('boundAddr(te.Address.String())+" "+dialClass(te.Cause)') != 1:
+    bad.append("node.go: a dialed address does not go through boundAddr and its cause through dialClass")
+if nd.count('fmt.Errorf("names peer %s, not %s", boundAddr(ai.ID.String()), id)') != 1:
+    bad.append("node.go: the peer the ticket names is not wrapped through boundAddr once")
+if "var errBadAddr = errors.New(" not in nd or nd.count("return nil, errBadAddr") != 1:
+    bad.append("node.go: parseAddr does not replace the library's parse error with errBadAddr")
+if 'errors.Is(err, swarm.ErrNoTransport)' not in nd:
+    bad.append("node.go: dialClass does not class the missing transport on swarm.ErrNoTransport")
+mb = read("internal/invite/mailbox.go")
+if not re.search(r"Error\s+json\.RawMessage\s+`json:\"error\"`", mb):
+    bad.append("mailbox.go: the frame's error member is not a RawMessage")
+if mb.count('if json.Unmarshal(f.Error, &reason) == nil && reason == "crowded" {') != 1 \
+        or "a third side was reported on the nameplate" not in mb:
+    bad.append("mailbox.go: crowded is not mapped by exact equality after JSON decoding to inkwell's own text")
+if re.search(r"%[sqvd][^\n]*\breason\b|\breason\b[^\n=!]*[,)]\s*$", mb.replace(
+        'json.Unmarshal(f.Error, &reason) == nil && reason == "crowded"', "").replace("var reason string", ""), re.M):
+    bad.append("mailbox.go: the reason's bytes reach a format or a call")
+for p in ("internal/transport/p2p/rdv4_test.go", "internal/transport/p2p/rdv4_unit_test.go",
+          "internal/invite/rdv4_test.go"):
+    if re.search(r"rdv4(spec|unit)", read(p)) or not read(p):
+        bad.append(f"{p}: absent, or its freeze guard (build tag) is still there")
+sys.exit(f"RDV4 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The touched packages of the main module and their dependents, as scripts/gate_pkgs.py selects them (rule G-3);
+# test:ci's flags.
+id = "tests"
+expect = "pass"
+command = '''set -eu
+set -o pipefail
+python3 scripts/gate_pkgs.py --module . | xargs -r scripts/heavy.sh --timeout 900 go test -count=1 -short -timeout=8m'''
+
+[[criteria]]
+# The block changes spec.md (rule G-2): the whole protocol module (TestLimitsMatchSpecification reads the spec).
+id = "protocol"
+expect = "pass"
+command = '''cd protocol && ../scripts/heavy.sh --timeout -k 10 300 go test -count=1 -timeout=240s ./...'''
+
+[[criteria]]
+id = "lint"
+expect = "pass"
+command = '''timeout -k 10 600 mise run lint'''
+
+[[criteria]]
+# gosec and govulncheck on the changed error paths.
+id = "scan-code"
+expect = "pass"
+command = '''timeout -k 10 300 ./scripts/heavy.sh mise run scan:code'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py RDV4'''
+
+[[criteria]]
+# The /simplify report, and the blind review: the specification and this gate before the freeze, the code after,
+# each section with its verdict and reviewer.
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/RDV4/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/RDV4/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"RDV4 simplify-report: {miss}" if miss else 0)
+PY'''
