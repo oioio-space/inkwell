@@ -33,3 +33,6 @@ After the nits: `./scripts/heavy.sh timeout 600 go test -race -count=5 -run 'Tes
 The reuse refactor moved one `time.Duration(` and one `time.Second` of the refill computation out of
 `internal/invite/lobby2_test.go`; the shrink-only ledger `testdata/clock-bounds-legacy.json` drops them (2 → 1, 9 → 8)
 and `python3 -I scripts/clock_lint.py --check` reports 0 problems. [done]
+
+Rebased onto FR1c (93979e79): `git range-diff` shows the three block commits unchanged, so this review still covers the
+code as committed. [done]
