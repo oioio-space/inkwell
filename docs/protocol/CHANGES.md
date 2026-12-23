@@ -1169,3 +1169,12 @@ Né de la relecture de la spécification de RDV2 (« Out of scope ») ; plan
 Pas de modèle TLA+ ni Alloy (point 9) : deux règles sans état sur des chaînes (une borne de forme, une égalité
 exacte), sans transition ; les mutants et les tests gelés (RDV4-1 à RDV4-8) sont le modèle exécutable, comme RDV2.
 Compatibilité : aucun octet de protocole ne change ; seuls des textes d'erreur du client sont bornés ou précisés.
+
+# Bloc MB2 : l'Ask d'un membre attend le verrou d'admission (2026-12-23, proposé)
+
+Né de la relecture de la spécification de MB1 (« Open points » du plan
+`docs/plans/2026-12-22-mb1-member-budget-test.md`) ; porte : `gates/MB2.toml` (à geler).
+
+| Constat | Changement | Où |
+|---|---|---|
+| La phrase de remplacement d'IV-3 disait « Cela vaut pour Redeem », alors que l'hôte remplace aussi l'Ask d'un membre qui attend le verrou d'admission (`Host.ask` → `decide`, sans `addAsk` ; ADR 0046), et `Invitation.tla` n'appliquait `Supersedes` qu'à la branche Redeem (l'Ask d'un membre y était servi dans le pas qui le lit) | la phrase donne le critère (les requêtes d'un même appareil qui attendent le verrou d'admission : Redeem, Ask d'un membre décidé sans demander à personne par IV-2, Ask qu'une personne a accepté ; l'Ask d'un inconnu n'y entre qu'à l'accord), l'ouverture d'IV-3 et la machine à états de §8.2.5 nomment l'Ask d'un membre ; le modèle fait passer l'Ask d'un membre par le verrou (`Enqueue`, puis la branche IV-2 de `HostCommit`), avec l'invariant S13 (`SupersededSilent` : une requête remplacée n'est jamais décidée) et le mutant MI22 (`IV1MemberAskNoSupersede`) que S13 attrape | §8.2.1 ; `docs/protocol/tla/Invitation.tla` |

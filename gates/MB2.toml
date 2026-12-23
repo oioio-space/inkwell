@@ -1,0 +1,177 @@
+# Acceptance for block MB2 (standard, protocol, invitation; born 2026-12-22 from the review of MB1's specification,
+# plan docs/plans/2026-12-22-mb1-member-budget-test.md, « Open points »): §8.2.1's replacement sentence (IV-3) said
+# « Cela vaut pour Redeem » while the host supersedes every request of a device that waits for the admission lock
+# (Host.lock, internal/invite/flow.go: a Redeem, a member's Ask sent to decide without addAsk — ADR 0046 — and a
+# stranger's Ask once a person accepted it), and Invitation.tla applied Supersedes only to the Redeem branch of
+# HostRecv (a member's Ask was answered in the step that read it).
+# Change: the sentence states the criterion (the requests of one device waiting for the admission lock; a stranger's
+# Ask enters it only at the accept, and until then supersedes nothing), IV-3's opening and §8.2.5's state machine name
+# a member's Ask; the model routes a member's Ask through the lock (Enqueue, then HostCommit's IV-2 branch), with the
+# ghosts newest/supersededDecided, the invariant S13 (SupersededSilent: the host never decides a request a newer one
+# of its device superseded), checked by five sound Invitation configs (InvitationPQByz is left out: one slot, S13
+# would be vacuous there), and the mutant MI22 (IV1MemberAskNoSupersede, Supersedes <- Off on InvitationAsk.cfg's
+# constants) that S13 must catch, registered in scripts/tla-check.sh.
+#
+# Tier: standard. The executable specification is the TLA+ model itself (the block's deliverable); no Go code, no
+# vectors, no gremlins (no protocol/* Go package), no benchstat (no hot path), no interface change. Blind reviews in
+# gates/MB2/REVIEW.md: the specification (sentence, model, mutant, this gate) before the freeze, the final diff after.
+#
+# Red on the base (main plus this freeze) for the right reason: tla because the run IV1MemberAskNoSupersede does not
+# exist (scripts/tla-check.sh on the base does not list it, the cfg is absent); structure because Invitation.tla has
+# no Enqueue, no SupersededSilent, no ghosts, and the sound configs do not check S13. spec, tooling, protocol and
+# lint pass on the base; inventory, github and simplify-report run after the candidate.
+#
+# Caps (G-1) and their measurements: gates/MB2/FREEZE.md (each cap >= 1.5 x the longest measured run).
+# Sum: 20 + 1200 + 20 + 120 + 300 + 600 + 60 + 180 + 20 = 2520 s <= 2700 s (max_minutes 45).
+raw_results = ["gates/MB2/*"]
+max_minutes = 45
+
+[[criteria]]
+# The rule is written where an implementer reads it, in §8.2 only: the replacement criterion is the admission lock
+# (with its three waiters and the stranger's-Ask exclusion), the old closed list is gone, IV-3's opening and §8.2.5's
+# machine name a member's Ask; CHANGES.md has the block's entry; the MB1 plan's open point carries the tag.
+id = "spec"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+norm = lambda s: re.sub(r"\s+", " ", s)
+whole = pathlib.Path("docs/protocol/spec.md").read_text()
+sec = whole.split("### 8.2 ", 1)[-1].split("### 8.3 ", 1)[0]
+n = norm(sec)
+need = {
+    "§8.2.1: the replacement criterion is the admission lock":
+        "**remplace** sa requête précédente qui attend le verrou d'admission et que l'hôte n'a pas encore commencé à décider",
+    "§8.2.1: the three waiters":
+        "Attendent ce verrou : un Redeem, l'Ask d'un membre (décidé sans demander à personne, IV-2) et un Ask qu'une "
+        "personne a accepté ; l'Ask d'un inconnu n'y entre qu'à l'accord et, d'ici là, ne remplace rien.",
+    "§8.2.1: Busy for a stranger's second Ask":
+        "Un Ask d'un inconnu dont un Ask attend déjà la réponse d'une personne reçoit `3 Busy` (le premier finit par IV-4)",
+    "IV-3's opening names a member's Ask":
+        "L'hôte décide les Redeem, les Ask d'un membre et les Ask acceptés **un à la fois**",
+    "§8.2.5: the machine's IV-3 arrow":
+        "lue ──► (Redeem, Ask d'un membre) décision IV-3 ──► Welcome | Refused",
+}
+bad += [k for k, v in need.items() if v not in n]
+for gone in ("Cela vaut pour Redeem", "L'hôte décide les Redeem et les Ask acceptés"):
+    if gone in norm(whole):
+        bad.append(f"spec.md: the old wording « {gone} » is still there")
+if "# Bloc MB2 :" not in pathlib.Path("docs/protocol/CHANGES.md").read_text():
+    bad.append("CHANGES.md: no « Bloc MB2 » entry")
+plan = pathlib.Path("docs/plans/2026-12-22-mb1-member-budget-test.md").read_text()
+if "MB2" not in plan.split("## Open points", 1)[-1].split("## Sources", 1)[0]:
+    bad.append("MB1 plan: the open point does not carry MB2")
+sys.exit(f"MB2 spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Every Invitation run (sound, mutant, witness) without the verdict cache — all 101 of them, none dropped — the five
+# sound configs exhaustively green with liveness, and the block's mutant caught by its invariant.
+id = "tla"
+expect = "red"
+red_because = "MB2 tla: no IV1MemberAskNoSupersede run violating SupersededSilent"
+command = '''rc=0
+mkdir -p .task/mb2
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^IV1' ./scripts/heavy.sh --timeout -k 10 1200 ./scripts/tla-check.sh > .task/mb2/tla.log 2>&1 || rc=$?
+grep -q 'IV1MemberAskNoSupersede: violation detected (SupersededSilent)' .task/mb2/tla.log || { echo "MB2 tla: no IV1MemberAskNoSupersede run violating SupersededSilent"; rc=1; }
+for s in IV1Redeem IV1Ask IV1Reinvite IV1PQRedeem IV1PQAsk; do
+  grep -q "$s: no error (exhaustive, liveness checked)" .task/mb2/tla.log || { echo "MB2 tla: $s is not exhaustively green"; rc=1; }
+done
+n=$(grep -c '✓ IV1' .task/mb2/tla.log)
+[ "$n" -eq 101 ] || { echo "MB2 tla: $n IV1 runs instead of 101"; rc=1; }
+tail -n 12 .task/mb2/tla.log
+exit $rc'''
+
+[[criteria]]
+# The model change is the one reviewed: one Enqueue used by both branches, the ghosts, S13, MI22 registered and
+# differing from the sound Ask config by the one override only.
+id = "structure"
+expect = "red"
+red_because = "MB2 structure: \\['Invitation\\.tla: no Enqueue\\(d, s\\)'"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+read = lambda p: pathlib.Path(p).read_text() if pathlib.Path(p).is_file() else ""
+inv = read("docs/protocol/tla/Invitation.tla")
+if len(re.findall(r"^Enqueue\(d, s\) ==$", inv, re.M)) != 1:
+    bad.append("Invitation.tla: no Enqueue(d, s)")
+if inv.count("/\\ Enqueue(d, s)") != 2:
+    bad.append("Invitation.tla: Enqueue is not called by exactly the Redeem and member's-Ask branches")
+if len(re.findall(r"^SupersededSilent == ~supersededDecided$", inv, re.M)) != 1:
+    bad.append("Invitation.tla: no SupersededSilent invariant")
+if "supersededDecided' = (supersededDecided \\/ (newest[d] # s /\\ KeyOK(d, s)))" not in inv:
+    bad.append("Invitation.tla: HostCommit does not record a superseded decision")
+if "newest' = [newest EXCEPT ![d] = s]" not in inv:
+    bad.append("Invitation.tla: Enqueue does not track the newest request")
+mut = read("docs/protocol/tla/mutants/InvitationMemberAskNoSupersede.cfg")
+sound = read("docs/protocol/tla/InvitationAsk.cfg")
+strip = lambda t: [re.sub(r"\\\*.*", "", l).strip() for l in t.splitlines()]
+overrides = [l for l in strip(mut) if " <- " in l]
+if overrides != ["Supersedes <- Off"]:
+    bad.append(f"mutants/InvitationMemberAskNoSupersede.cfg: overrides {overrides} instead of Supersedes <- Off alone")
+consts = lambda t: sorted(l for l in strip(t) if re.fullmatch(r"\w+ = .+", l))
+if consts(mut) != consts(sound):
+    bad.append("mutants/InvitationMemberAskNoSupersede.cfg: constants differ from InvitationAsk.cfg")
+if "MI22" not in read("docs/protocol/tla/mutants/InvitationMutants.tla"):
+    bad.append("mutants/InvitationMutants.tla: no MI22 note")
+if not re.search(r"^MemberAskNoSupersede SupersededSilent$", read("scripts/tla-check.sh"), re.M):
+    bad.append("tla-check.sh: the mutant is not registered")
+for cfg in ("InvitationRedeem", "InvitationAsk", "InvitationReinvite", "InvitationPQRedeem", "InvitationPQAsk"):
+    if not re.search(r"^  SupersededSilent$", read(f"docs/protocol/tla/{cfg}.cfg"), re.M):
+        bad.append(f"{cfg}.cfg: S13 not in INVARIANTS")
+rd = read("docs/protocol/tla/README.md")
+if "SupersededSilent" not in rd or "MemberAskNoSupersede" not in rd:
+    bad.append("README.md: no S13 or MI22 row")
+sys.exit(f"MB2 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The registration keeps tla-check's sharding sound (scripts/tla_shards_test.py covers the run list's parsing).
+id = "tooling"
+expect = "pass"
+command = '''./scripts/heavy.sh timeout -k 10 120 python3 -m unittest scripts/tla_shards_test.py'''
+
+[[criteria]]
+# spec.md changes: the protocol module's tests run on the exact tree (rule G-2).
+id = "protocol"
+expect = "pass"
+command = '''cd protocol && ../scripts/heavy.sh --timeout -k 10 300 go test -count=1 -timeout=240s ./...'''
+
+[[criteria]]
+id = "lint"
+expect = "pass"
+command = '''timeout -k 10 600 mise run lint'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py MB2'''
+
+[[criteria]]
+# The /simplify report, and the blind reviews: the specification before the freeze, the code after, each section with
+# its verdict and reviewer.
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/MB2/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/MB2/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"MB2 simplify-report: {miss}" if miss else 0)
+PY'''

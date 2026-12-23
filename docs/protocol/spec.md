@@ -2047,8 +2047,9 @@ du demandeur est celle que la connexion authentifie (§17) ; rien d'autre ne l'i
   l'appartenance est durable (§14) : la reprise survit à l'expiration du ticket et au redémarrage
   de l'hôte. Ce Welcome tient toujours dans la borne du §8.9.1 (une liste de 1024 ops au plus, de
   16 Kio chacune, §16) : la taille ne se refuse jamais, son débit est borné par IV-8. Hello n'est pas concerné (servi seulement pendant la fenêtre « visible »).
-- **IV-3 (une décision, dans l'ordre ; un refus ne change rien).** L'hôte décide les Redeem et
-  les Ask acceptés **un à la fois** (un verrou d'admission pour toutes les demandes), en lisant
+- **IV-3 (une décision, dans l'ordre ; un refus ne change rien).** L'hôte décide les Redeem,
+  les Ask d'un membre et les Ask acceptés **un à la fois** (un verrou d'admission pour toutes les
+  demandes), en lisant
   l'état au moment où il décide, dans cet ordre, et s'arrête au premier échec :
   1. le demandeur est-il membre ? → IV-2 : Welcome de la liste actuelle ;
   2. Redeem : le ticket est-il en cours (IV-1) ? sinon `1 Invalid` ; Ask : une personne l'a-t-elle
@@ -2062,9 +2063,12 @@ du demandeur est celle que la connexion authentifie (§17) ; rien d'autre ne l'i
   et les tickets **exactement** comme avant. Une
   décision qui n'a pas signé dans `D_dec` = 10 s après la lecture de sa requête (Ask : après
   l'accord) ne signe plus et répond `4 Failed`. Une requête nouvelle d'un appareil **remplace**
-  sa requête précédente que l'hôte n'a pas encore commencé à décider : celle-ci finit sans
-  réponse (flux réinitialisé) et ne signe jamais. Cela vaut pour Redeem ; un Ask d'un pair dont
-  un Ask attend déjà reçoit `3 Busy` (le premier finit par IV-4).
+  sa requête précédente qui attend le verrou d'admission et que l'hôte n'a pas encore commencé à
+  décider : celle-ci finit sans réponse (flux réinitialisé) et ne signe jamais. Attendent ce
+  verrou : un Redeem, l'Ask d'un membre (décidé sans demander à personne, IV-2) et un Ask qu'une
+  personne a accepté ; l'Ask d'un inconnu n'y entre qu'à l'accord et, d'ici là, ne remplace rien.
+  Un Ask d'un inconnu dont un Ask attend déjà la réponse d'une personne reçoit `3 Busy` (le
+  premier finit par IV-4).
 
 #### 8.2.2 Fin d'une demande Ask (IV-4)
 
@@ -2142,7 +2146,7 @@ du demandeur est celle que la connexion authentifie (§17) ; rien d'autre ne l'i
 #### 8.2.5 Machines à états
 
 ```
-hôte, par requête :   lue ──► (Redeem) décision IV-3 ──► Welcome | Refused
+hôte, par requête :   lue ──► (Redeem, Ask d'un membre) décision IV-3 ──► Welcome | Refused
                        ├──► (Ask d'un inconnu retenu par la mémoire des refus, visible) ──► sa raison retenue
                        │
                        └──► (Ask d'un inconnu, visible) en attente ──► accord ──► décision IV-3
