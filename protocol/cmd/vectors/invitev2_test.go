@@ -144,6 +144,23 @@ func TestInviteV2CryptoVectors(t *testing.T) {
 			if ok != (v.Verdict == "accept") {
 				t.Errorf("%s: the code is valid against pgp-words.txt: %v, verdict %s", v.ID, ok, v.Verdict)
 			}
+		case "invite_v2_nameplate":
+			// The spec's bound, from its word list alone: 64 less three hyphens less the longest odd, even, odd words.
+			bound := 64 - 3
+			for i := range 3 {
+				longest := 0
+				for _, w := range words {
+					longest = max(longest, len(w[1-i%2]))
+				}
+				bound -= longest
+			}
+			ok := len(in) >= 1 && len(in) <= bound
+			for _, c := range in {
+				ok = ok && c >= '0' && c <= '9'
+			}
+			if ok != (v.Verdict == "accept") || ok && v.Expect["nameplate"] != string(in) {
+				t.Errorf("%s: the nameplate is 1 to %d ASCII digits: %v, verdict %s, expect %v", v.ID, bound, ok, v.Verdict, v.Expect)
+			}
 		case "invite_v2_pake":
 			if v.ID == "invite-v2-pake-not-a-point" {
 				var j struct {
@@ -226,7 +243,7 @@ func TestInviteV2CryptoVectors(t *testing.T) {
 			}
 		}
 	}
-	for _, d := range []string{"invite_v2_code", "invite_v2_pake", "invite_v2_transcript", "invite_v2_version", "invite_v2_key", "invite_v2_sealed", "invite_v2_end"} {
+	for _, d := range []string{"invite_v2_code", "invite_v2_nameplate", "invite_v2_pake", "invite_v2_transcript", "invite_v2_version", "invite_v2_key", "invite_v2_sealed", "invite_v2_end"} {
 		if seen[d] == 0 {
 			t.Errorf("invite.json has no %s case", d)
 		}

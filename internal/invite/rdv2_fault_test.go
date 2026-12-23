@@ -1,5 +1,3 @@
-//go:build rdv2runit
-
 package invite
 
 // RDV2-6: rendezvousFault keeps a local diagnosis without a byte of the server (spec §8.4.4; plan

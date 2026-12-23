@@ -127,6 +127,30 @@ func NewCode(nameplate string, b [3]byte) string {
 	return strings.Join(parts, "-")
 }
 
+// maxNameplateLen is the longest nameplate whose every code fits MaxCodeLen: MaxCodeLen less the three hyphens and the
+// longest word of each of the code's three columns, odd, even, odd (spec §8.4.1); 30 for the list the spec publishes.
+var maxNameplateLen = func() int {
+	n := MaxCodeLen - 3 // the three hyphens
+	for i := range 3 {
+		longest := 0
+		for _, w := range pgpWords {
+			longest = max(longest, len(w[wordColumn(i)]))
+		}
+		n -= longest
+	}
+	return n
+}()
+
+// CheckNameplate refuses, with ErrMalformed, a nameplate the rendezvous server allocated that is not 1 to
+// maxNameplateLen ASCII digits: [NewCode] could make of it a code that [ParseCode], so every joiner, refuses (spec
+// §8.4.1). Its error never quotes the nameplate, which is the server's.
+func CheckNameplate(nameplate string) error {
+	if nameplate == "" || len(nameplate) > maxNameplateLen || strings.Trim(nameplate, "0123456789") != "" {
+		return fmt.Errorf("%w: nameplate is not 1 to %d ASCII digits", ErrMalformed, maxNameplateLen)
+	}
+	return nil
+}
+
 // ParseCode reads a code made by [NewCode]: its nameplate and the bytes of its three words.
 func ParseCode(code string) (nameplate string, b [3]byte, err error) {
 	parts := strings.Split(code, "-")
@@ -275,7 +299,7 @@ func jsonValue(d *json.Decoder, depth int) (any, error) {
 					return nil, fmt.Errorf("%w: JSON member name", ErrMalformed)
 				}
 				if _, dup := obj[name]; dup {
-					return nil, fmt.Errorf("%w: JSON member %q repeated", ErrMalformed, name)
+					return nil, fmt.Errorf("%w: JSON member repeated", ErrMalformed) // the name is the peer's: never quoted
 				}
 				if obj[name], err = jsonValue(d, depth+1); err != nil {
 					return nil, err

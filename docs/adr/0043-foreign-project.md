@@ -56,7 +56,7 @@ says exactly that and promises nothing more. This is part 1's stated limit.
    is replaced in place, `invites.go:357-385`).
 4. **Invite capability and refusals.** « Inviter » and « Créer une nouvelle invitation » are enabled only once Go has
    reported an admin role; before that they are disabled (« Vérification… »). A refusal crosses the bridge as a field
-   of the result (`Invitation.Refused`, a stable key, like the existing `CodeError`), never as an error text: a Go
+   of the result (`Invitation.Refused`, a stable key; `CodeError` played the same role until block RDV2 removed it), never as an error text: a Go
    error reaches the webview only as a string (`cmd/inkwell/main.go:113`, no serialiser). The Go text goes to the log.
 
 ### Status of the parts

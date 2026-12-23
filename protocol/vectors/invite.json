@@ -1390,6 +1390,174 @@
       "scope": "transport"
     },
     {
+      "id": "invite-v2-nameplate-one",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Invitation par code v2 (§8.4) : un chiffre, le plus court.",
+      "decoder": "invite_v2_nameplate",
+      "input_hex": "37",
+      "verdict": "accept",
+      "expect": {
+        "nameplate": "7"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "invite-v2-nameplate-zeros",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Invitation par code v2 (§8.4) : des zéros en tête sont des chiffres (le code les garde).",
+      "decoder": "invite_v2_nameplate",
+      "input_hex": "303037",
+      "verdict": "accept",
+      "expect": {
+        "nameplate": "007"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "invite-v2-nameplate-longest",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Invitation par code v2 (§8.4) : 30 chiffres : avec les trois mots les plus longs, le code a exactement 64 caractères.",
+      "decoder": "invite_v2_nameplate",
+      "input_hex": "393939393939393939393939393939393939393939393939393939393939",
+      "verdict": "accept",
+      "expect": {
+        "nameplate": "999999999999999999999999999999"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "invite-v2-nameplate-too-long",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Invitation par code v2 (§8.4) : 31 chiffres : certains mots font un code de 65 caractères : mal formé.",
+      "decoder": "invite_v2_nameplate",
+      "input_hex": "39393939393939393939393939393939393939393939393939393939393939",
+      "verdict": "reject",
+      "expect": {
+        "error": "malformed"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "invite-v2-nameplate-empty",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Invitation par code v2 (§8.4) : pas de numéro : mal formé.",
+      "decoder": "invite_v2_nameplate",
+      "verdict": "reject",
+      "expect": {
+        "error": "malformed"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "invite-v2-nameplate-plus",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Invitation par code v2 (§8.4) : un signe n'est pas un chiffre : mal formé.",
+      "decoder": "invite_v2_nameplate",
+      "input_hex": "2b3432",
+      "verdict": "reject",
+      "expect": {
+        "error": "malformed"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "invite-v2-nameplate-minus",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Invitation par code v2 (§8.4) : un tiret ajouterait un mot au code : mal formé.",
+      "decoder": "invite_v2_nameplate",
+      "input_hex": "2d31",
+      "verdict": "reject",
+      "expect": {
+        "error": "malformed"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "invite-v2-nameplate-letter",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Invitation par code v2 (§8.4) : une lettre : mal formé.",
+      "decoder": "invite_v2_nameplate",
+      "input_hex": "3461",
+      "verdict": "reject",
+      "expect": {
+        "error": "malformed"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "invite-v2-nameplate-space",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Invitation par code v2 (§8.4) : aucun blanc n'est retiré : mal formé.",
+      "decoder": "invite_v2_nameplate",
+      "input_hex": "2037",
+      "verdict": "reject",
+      "expect": {
+        "error": "malformed"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "invite-v2-nameplate-newline",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Invitation par code v2 (§8.4) : un octet de contrôle (ce qui forgerait une ligne de journal) : mal formé.",
+      "decoder": "invite_v2_nameplate",
+      "input_hex": "370a",
+      "verdict": "reject",
+      "expect": {
+        "error": "malformed"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "invite-v2-nameplate-hyphen",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Invitation par code v2 (§8.4) : le code aurait cinq parties : mal formé.",
+      "decoder": "invite_v2_nameplate",
+      "input_hex": "372d38",
+      "verdict": "reject",
+      "expect": {
+        "error": "malformed"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "invite-v2-nameplate-arabic-indic",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Invitation par code v2 (§8.4) : un chiffre Unicode n'est pas un chiffre ASCII : mal formé.",
+      "decoder": "invite_v2_nameplate",
+      "input_hex": "d9a3",
+      "verdict": "reject",
+      "expect": {
+        "error": "malformed"
+      },
+      "scope": "transport"
+    },
+    {
+      "id": "invite-v2-nameplate-fullwidth",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "Invitation par code v2 (§8.4) : de même, pleine chasse : mal formé.",
+      "decoder": "invite_v2_nameplate",
+      "input_hex": "efbc97",
+      "verdict": "reject",
+      "expect": {
+        "error": "malformed"
+      },
+      "scope": "transport"
+    },
+    {
       "id": "invite-v2-version-v2",
       "status": "proposed",
       "enforce": "step-3",

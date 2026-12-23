@@ -7,6 +7,7 @@ package invite
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -15,10 +16,12 @@ import (
 	"net/http"
 	"net/url"
 	"sync"
+	"syscall"
 
 	"github.com/coder/websocket"
 
 	transport "github.com/oioio-space/inkwell/protocol"
+	p "github.com/oioio-space/inkwell/protocol/invite"
 )
 
 // DefaultRendezvousURL is the public magic-wormhole mailbox server, over TLS (spec §8.4.1).
@@ -31,6 +34,48 @@ var ErrRendezvous = errors.New("invite: rendezvous server")
 // errRedirected marks a handshake the server answered with a redirect (3xx), never followed: the URL checkURL
 // accepted is the only one dialed (spec §8.4.1). It is an [ErrRendezvous].
 var errRedirected = fmt.Errorf("%w: redirect refused", ErrRendezvous)
+
+// rendezvousFault is the ErrRendezvous of a failure at step ("handshake", "read" or "write") that the server can cause
+// or shape. Its text is inkwell's alone: the step and a class from a closed list (faultClass), never a byte the server
+// sent (net/http quotes an unparsable Location, coder/websocket the handshake headers and a close frame's reason, Go's
+// TLS client the certificate's names; spec §8.4.4, RDV2). The cause is dropped, but for a context's end, kept in the
+// chain for errors.Is: its text is Go's own.
+func rendezvousFault(step string, resp *http.Response, cause error) error {
+	for _, end := range []error{context.Canceled, context.DeadlineExceeded} {
+		if errors.Is(cause, end) {
+			return fmt.Errorf("%w: %s: %w", ErrRendezvous, step, end)
+		}
+	}
+	return fmt.Errorf("%w: %s: %s", ErrRendezvous, step, faultClass(resp, cause))
+}
+
+// faultClass names what failed, for the person or a log to act on, from the cause's type and never its text: a close
+// by its code, the answer by its status, the network by Go's error types; anything else is "failed".
+func faultClass(resp *http.Response, cause error) string {
+	if ce, ok := errors.AsType[websocket.CloseError](cause); ok {
+		return fmt.Sprintf("closed with status %d", int(ce.Code))
+	}
+	if _, ok := errors.AsType[*net.DNSError](cause); ok {
+		return "name not resolved"
+	}
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](cause); ok {
+		return "certificate refused"
+	}
+	if ne, ok := errors.AsType[net.Error](cause); ok && ne.Timeout() {
+		return "timed out"
+	}
+	switch {
+	case errors.Is(cause, websocket.ErrMessageTooBig):
+		return "frame too large"
+	case resp != nil && resp.StatusCode != http.StatusSwitchingProtocols:
+		return fmt.Sprintf("expected 101, got %d", resp.StatusCode)
+	case resp != nil: // a 101 whose headers do not complete the handshake
+		return "refused"
+	case errors.Is(cause, syscall.ECONNREFUSED):
+		return "connection refused"
+	}
+	return "failed"
+}
 
 // rendezvousClient makes the handshake and never follows a redirect: CheckRedirect keeps the 3xx answer, which the
 // dial then refuses (spec §8.4.1). coder/websocket's Dial wraps CheckRedirect but returns what it returns.
@@ -46,7 +91,6 @@ type frame struct {
 	Side      string `json:"side"`
 	Phase     string `json:"phase"`
 	Body      string `json:"body"`
-	Error     string `json:"error"`
 }
 
 // decodeFrame reads one frame of the server: a JSON object with a string type.
@@ -123,7 +167,7 @@ func dialMailbox(ctx context.Context, rawURL, appID, side string) (*mailbox, err
 	case resp != nil && resp.StatusCode/100 == 3: // kept by rendezvousClient, not followed; its Location is never quoted
 		return nil, fmt.Errorf("%w: answered %d", errRedirected, resp.StatusCode)
 	case err != nil:
-		return nil, fmt.Errorf("%w: %v", ErrRendezvous, err) //nolint:errorlint // the cause is not API.
+		return nil, rendezvousFault("handshake", resp, err)
 	}
 	conn.SetReadLimit(transport.MaxRendezvousFrame)
 	m := &mailbox{
@@ -157,7 +201,7 @@ func (m *mailbox) read() {
 	for {
 		var b []byte
 		if _, b, err = m.conn.Read(context.Background()); err != nil {
-			err = fmt.Errorf("%w: %v", ErrRendezvous, err) //nolint:errorlint // the cause is not API.
+			err = rendezvousFault("read", nil, err)
 			return
 		}
 		if err = budget.take(len(b)); err != nil {
@@ -172,7 +216,7 @@ func (m *mailbox) read() {
 		case "message":
 			to = m.messages
 		case "error":
-			err = fmt.Errorf("%w: %s", ErrRendezvous, f.Error)
+			err = fmt.Errorf("%w: read: error frame", ErrRendezvous) // its text is the server's: never quoted
 			return
 		}
 		select {
@@ -217,7 +261,7 @@ func (m *mailbox) send(ctx context.Context, msg map[string]any) error {
 		if ended != nil {
 			return ended
 		}
-		return fmt.Errorf("%w: %v", ErrRendezvous, err) //nolint:errorlint // the cause is not API.
+		return rendezvousFault("write", nil, err)
 	}
 	return nil
 }
@@ -246,6 +290,9 @@ func (m *mailbox) allocate(ctx context.Context) (nameplate, mailbox string, err 
 	f, err := m.await(ctx, "allocated")
 	if err != nil {
 		return "", "", err
+	}
+	if err := p.CheckNameplate(f.Nameplate); err != nil { // the server's bytes: checked before claim, never quoted
+		return "", "", fmt.Errorf("%w: allocate: %w", ErrRendezvous, err)
 	}
 	mailbox, err = m.claim(ctx, f.Nameplate)
 	return f.Nameplate, mailbox, err

@@ -286,6 +286,28 @@ func inviteV2Vectors() []vector {
 		codeCase("no-nameplate", "pas de numéro : mal formé.", code("", 0, 1, 2)[1:], "reject", malformed),
 		codeCase("too-long", "plus de 64 caractères : mal formé.", code(strings.Repeat("9", 40), 0, 1, 2), "reject", malformed))
 
+	// ---- the nameplate the rendezvous server allocates, checked by the host before claim (§8.4.1) ----
+	nameplateCase := func(id, why, in string) vector {
+		return v("nameplate-"+id, "invite_v2_nameplate", why, nil, []byte(in), "reject", malformed)
+	}
+	nameplateOK := func(id, why, in string) vector {
+		return v("nameplate-"+id, "invite_v2_nameplate", why, nil, []byte(in), "accept", map[string]any{"nameplate": in})
+	}
+	out = append(out,
+		nameplateOK("one", "un chiffre, le plus court.", "7"),
+		nameplateOK("zeros", "des zéros en tête sont des chiffres (le code les garde).", "007"),
+		nameplateOK("longest", "30 chiffres : avec les trois mots les plus longs, le code a exactement 64 caractères.", strings.Repeat("9", 30)),
+		nameplateCase("too-long", "31 chiffres : certains mots font un code de 65 caractères : mal formé.", strings.Repeat("9", 31)),
+		nameplateCase("empty", "pas de numéro : mal formé.", ""),
+		nameplateCase("plus", "un signe n'est pas un chiffre : mal formé.", "+42"),
+		nameplateCase("minus", "un tiret ajouterait un mot au code : mal formé.", "-1"),
+		nameplateCase("letter", "une lettre : mal formé.", "4a"),
+		nameplateCase("space", "aucun blanc n'est retiré : mal formé.", " 7"),
+		nameplateCase("newline", "un octet de contrôle (ce qui forgerait une ligne de journal) : mal formé.", "7\n"),
+		nameplateCase("hyphen", "le code aurait cinq parties : mal formé.", "7-8"),
+		nameplateCase("arabic-indic", "un chiffre Unicode n'est pas un chiffre ASCII : mal formé.", "\u0663"),
+		nameplateCase("fullwidth", "de même, pleine chasse : mal formé.", "\uff17"))
+
 	// ---- version (phase "version", V) ----
 	ver := func(id, why, json, verdict, err string) vector {
 		var e map[string]any

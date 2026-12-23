@@ -15,6 +15,7 @@ func init() {
 	decoderTable["lobby_decide"] = decoderSpec{check: (*referenceCase).lobbyDecide}
 	decoderTable["lobby_retry"] = decoderSpec{check: (*referenceCase).lobbyRetry}
 	decoderTable["invite_v2_code"] = decoderSpec{check: (*referenceCase).inviteCode}
+	decoderTable["invite_v2_nameplate"] = decoderSpec{check: (*referenceCase).inviteNameplate}
 	decoderTable["invite_v2_pake"] = decoderSpec{check: (*referenceCase).invitePake}
 	decoderTable["invite_v2_transcript"] = decoderSpec{check: (*referenceCase).inviteTranscript}
 	decoderTable["invite_v2_version"] = decoderSpec{check: (*referenceCase).inviteVersion}
@@ -66,6 +67,10 @@ func (c *referenceCase) v2Context() (map[string]string, error) {
 func (c *referenceCase) inviteCode() error {
 	np, b, err := invite.ParseCode(string(c.input))
 	return c.inviteVerdict(err, map[string]any{"nameplate": np, "word_bytes": []int{int(b[0]), int(b[1]), int(b[2])}})
+}
+
+func (c *referenceCase) inviteNameplate() error {
+	return c.inviteVerdict(invite.CheckNameplate(string(c.input)), map[string]any{"nameplate": string(c.input)})
 }
 
 func (c *referenceCase) invitePake() error {

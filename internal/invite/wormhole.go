@@ -329,7 +329,7 @@ func (ex *exchange) accept(f frame) error {
 	known := f.Phase == "pake" || f.Phase == "version" || f.Phase == "0" || (f.Phase == "1" && ex.role == roleHost)
 	switch {
 	case !known && numeric:
-		return fmt.Errorf("%w: phase %s", ErrMalformed, f.Phase)
+		return fmt.Errorf("%w: numeric phase outside §8.4.2", ErrMalformed) // the number is the peer's: never quoted
 	case !known:
 		return nil
 	case !ex.bodyFits(f.Phase, f.Body):

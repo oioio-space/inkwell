@@ -1,5 +1,3 @@
-//go:build rdv2rspec
-
 package invite_test
 
 // RDV2: the text of a rendezvous error never carries a byte the server chose (spec §8.4.4; plan

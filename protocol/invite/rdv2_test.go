@@ -1,5 +1,3 @@
-//go:build rdv2rspec
-
 // SPDX-License-Identifier: MPL-2.0
 
 package invite_test

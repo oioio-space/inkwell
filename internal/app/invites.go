@@ -61,12 +61,10 @@ type Invitation struct {
 	// Expires is when the invitation stops working.
 	Expires time.Time `json:"expires"`
 	// Code is the short code to say aloud or type, empty if it could not be
-	// made (see CodeError).
+	// made (the logs say why: « invitation without a code »).
 	Code string `json:"code"`
 	// Text is the invitation to copy and paste where there is no Internet.
 	Text string `json:"text"`
-	// CodeError says why there is no Code.
-	CodeError string `json:"codeError,omitzero"`
 	// Refused is the stable key of the reason no invitation was made, empty
 	// when one was: [RefusedNotMember] or [RefusedNotAdmin]. A refusal is a
 	// result, not an error, so the webview shows its own sentence of the key.
@@ -285,13 +283,12 @@ func (inv *invites) invite(role trust.Role, person *trust.Hash) (Invitation, err
 		return Invitation{}, fmt.Errorf("invite: %w", err)
 	}
 	out := Invitation{Expires: t.Expires, Text: t.Text()}
-	if inv.carrier == nil {
-		out.CodeError = "codes are turned off"
+	if inv.carrier == nil { // codes are turned off: the text alone
 		return out, nil
 	}
 	code, err := inv.offer(t)
-	if err != nil {
-		out.CodeError = err.Error()
+	if err != nil { // the invitation works without a code; err's text is inkwell's (internal/invite bounds the server's)
+		inv.log.Info("invitation without a code", "err", err)
 		return out, nil
 	}
 	out.Code = code

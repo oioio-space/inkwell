@@ -1,0 +1,182 @@
+# RDV2 Go mutants, frozen draft (gates/RDV2.toml, criterion « go-mutants »). The code step copies this file byte for
+# byte to internal/invite/rdv2.mutants.toml (the criterion compares them): a tracked *.mutants.toml whose anchors are
+# absent fails scripts/code_mutants.py --check in pregate, so the freeze keeps the catalogue here, under a name outside
+# that glob. Each mutant breaks one element of the rule « the text of a rendezvous error carries no byte the server
+# chose but keeps a class the person or a log can act on, and the host makes a code only of a nameplate every joiner
+# reads back » (spec §8.4.1, §8.4.4; plan docs/plans/2026-12-22-rdv2-handshake-error-text.md, « Design »). The anchors
+# are the plan's exact code. scripts/go_mutants.py applies each through `go test -overlay` (anchor found exactly once,
+# replacement different) and requires every test the gate names for it to fail in its own `go test -json` events.
+
+[[mutant]]
+id = "E1"
+file = "internal/invite/mailbox.go"
+rule = "§8.4.4: the fault quotes its cause (the library's text, the server's bytes)"
+anchor = '''	return fmt.Errorf("%w: %s: %s", ErrRendezvous, step, faultClass(resp, cause))'''
+replacement = '''	return fmt.Errorf("%w: %s: %s: %v", ErrRendezvous, step, faultClass(resp, cause), cause)'''
+
+[[mutant]]
+id = "E2"
+file = "internal/invite/mailbox.go"
+rule = "§8.4.4: the refused handshake names the server's header"
+anchor = '''		return "refused"'''
+replacement = '''		return "refused " + resp.Header.Get("Sec-WebSocket-Accept")'''
+
+[[mutant]]
+id = "E3"
+file = "internal/invite/mailbox.go"
+rule = "§8.4.4: the close class names the server's close reason"
+anchor = '''		return fmt.Sprintf("closed with status %d", int(ce.Code))'''
+replacement = '''		return fmt.Sprintf("closed with status %d %s", int(ce.Code), ce.Reason)'''
+
+[[mutant]]
+id = "E4"
+file = "internal/invite/mailbox.go"
+rule = "§8.4.4: the context's end leaves the chain (errors.Is no longer sees it)"
+anchor = '''			return fmt.Errorf("%w: %s: %w", ErrRendezvous, step, end)'''
+replacement = '''			return fmt.Errorf("%w: %s: %v", ErrRendezvous, step, end)'''
+
+[[mutant]]
+id = "E5"
+file = "internal/invite/mailbox.go"
+rule = "§8.4.4: the handshake wraps the library's error with %v (main's code)"
+anchor = '''		return nil, rendezvousFault("handshake", resp, err)'''
+replacement = '''		return nil, fmt.Errorf("%w: %v", ErrRendezvous, err)'''
+
+[[mutant]]
+id = "E6"
+file = "internal/invite/mailbox.go"
+rule = "§8.4.4: the read loop wraps the library's error with %v (main's code)"
+anchor = '''			err = rendezvousFault("read", nil, err)'''
+replacement = '''			err = fmt.Errorf("%w: %v", ErrRendezvous, err)'''
+
+[[mutant]]
+id = "E7"
+file = "internal/invite/mailbox.go"
+rule = "§8.4.4: the error frame's text, the server's, is quoted"
+anchor = '''			err = fmt.Errorf("%w: read: error frame", ErrRendezvous) // its text is the server's: never quoted'''
+replacement = '''			err = fmt.Errorf("%w: read: error frame %q", ErrRendezvous, b)'''
+
+[[mutant]]
+id = "X1"
+file = "internal/invite/mailbox.go"
+rule = "§8.4.4: a cancelled context is no longer kept in the chain"
+anchor = '''	for _, end := range []error{context.Canceled, context.DeadlineExceeded} {'''
+replacement = '''	for _, end := range []error{context.DeadlineExceeded} {'''
+
+[[mutant]]
+id = "C1"
+file = "internal/invite/mailbox.go"
+rule = "plan « Design »: a name that does not resolve loses its class (no local diagnosis)"
+anchor = '''		return "name not resolved"'''
+replacement = '''		return "failed"'''
+
+[[mutant]]
+id = "C2"
+file = "internal/invite/mailbox.go"
+rule = "§8.4.4: the certificate class quotes the verification error (the certificate's names, the server's)"
+anchor = '''		return "certificate refused"'''
+replacement = '''		return "certificate refused: " + cause.Error()'''
+
+[[mutant]]
+id = "C3"
+file = "internal/invite/mailbox.go"
+rule = "plan « Design »: a refused connection loses its class"
+anchor = '''	case errors.Is(cause, syscall.ECONNREFUSED):'''
+replacement = '''	case false && errors.Is(cause, syscall.ECONNREFUSED):'''
+
+[[mutant]]
+id = "C4"
+file = "internal/invite/mailbox.go"
+rule = "plan « Design »: the timeout class is given to what did not time out"
+anchor = '''	if ne, ok := errors.AsType[net.Error](cause); ok && ne.Timeout() {'''
+replacement = '''	if ne, ok := errors.AsType[net.Error](cause); ok && !ne.Timeout() {'''
+
+[[mutant]]
+id = "N1"
+file = "internal/invite/mailbox.go"
+rule = "§8.4.1: the allocated nameplate is not checked (main's behaviour)"
+anchor = '''	if err := p.CheckNameplate(f.Nameplate); err != nil { // the server's bytes: checked before claim, never quoted'''
+replacement = '''	if err := p.CheckNameplate(f.Nameplate); false && err != nil {'''
+
+[[mutant]]
+id = "N2"
+file = "internal/invite/mailbox.go"
+rule = "§8.4.1: the nameplate is claimed before it is checked"
+anchor = '''	if err := p.CheckNameplate(f.Nameplate); err != nil { // the server's bytes: checked before claim, never quoted
+		return "", "", fmt.Errorf("%w: allocate: %w", ErrRendezvous, err)
+	}
+	mailbox, err = m.claim(ctx, f.Nameplate)'''
+replacement = '''	mailbox, err = m.claim(ctx, f.Nameplate)
+	if err := p.CheckNameplate(f.Nameplate); err != nil {
+		return "", "", fmt.Errorf("%w: allocate: %w", ErrRendezvous, err)
+	}'''
+
+[[mutant]]
+id = "N3"
+file = "internal/invite/mailbox.go"
+rule = "§8.4.1: the protocol's refusal leaves the chain (errors.Is ErrMalformed no longer sees it)"
+anchor = '''		return "", "", fmt.Errorf("%w: allocate: %w", ErrRendezvous, err)'''
+replacement = '''		return "", "", fmt.Errorf("%w: allocate: %v", ErrRendezvous, err)'''
+
+[[mutant]]
+id = "P1"
+file = "protocol/invite/wormhole.go"
+rule = "§8.4.1: the bound forgets a hyphen (31 digits accepted, a code of 65 characters)"
+anchor = '''	n := MaxCodeLen - 3 // the three hyphens'''
+replacement = '''	n := MaxCodeLen - 2 // the three hyphens'''
+
+[[mutant]]
+id = "P2"
+file = "protocol/invite/wormhole.go"
+rule = "§8.4.1: the bound reads the other column of each word (even, odd, even: 32 digits accepted)"
+anchor = '''			longest = max(longest, len(w[wordColumn(i)]))'''
+replacement = '''			longest = max(longest, len(w[1-wordColumn(i)]))'''
+
+[[mutant]]
+id = "P3"
+file = "protocol/invite/wormhole.go"
+rule = "§8.4.1: an empty nameplate is accepted"
+anchor = '''	if nameplate == "" || len(nameplate) > maxNameplateLen || strings.Trim(nameplate, "0123456789") != "" {'''
+replacement = '''	if len(nameplate) > maxNameplateLen || strings.Trim(nameplate, "0123456789") != "" {'''
+
+[[mutant]]
+id = "P4"
+file = "protocol/invite/wormhole.go"
+rule = "§8.4.1: a nameplate that is not ASCII digits is accepted"
+anchor = '''	if nameplate == "" || len(nameplate) > maxNameplateLen || strings.Trim(nameplate, "0123456789") != "" {'''
+replacement = '''	if nameplate == "" || len(nameplate) > maxNameplateLen || strings.TrimSpace(nameplate) != nameplate {'''
+
+[[mutant]]
+id = "P5"
+file = "protocol/invite/wormhole.go"
+rule = "§8.4.1: the longest nameplate (30 digits) is refused"
+anchor = '''	if nameplate == "" || len(nameplate) > maxNameplateLen || strings.Trim(nameplate, "0123456789") != "" {'''
+replacement = '''	if nameplate == "" || len(nameplate) >= maxNameplateLen || strings.Trim(nameplate, "0123456789") != "" {'''
+
+[[mutant]]
+id = "A1"
+file = "internal/app/invites.go"
+rule = "plan « What the logs keep »: an invitation without a code says nothing of why"
+anchor = '''		inv.log.Info("invitation without a code", "err", err)'''
+replacement = '''		_ = err'''
+
+[[mutant]]
+id = "A2"
+file = "internal/app/invites.go"
+rule = "plan « What the logs keep »: the reason is kept below the level the person's logs keep"
+anchor = '''		inv.log.Info("invitation without a code", "err", err)'''
+replacement = '''		inv.log.Debug("invitation without a code", "err", err)'''
+
+[[mutant]]
+id = "P6"
+file = "protocol/invite/wormhole.go"
+rule = "§8.4.4: a repeated JSON member is refused with its name, the peer's bytes, quoted (main's code)"
+anchor = '''					return nil, fmt.Errorf("%w: JSON member repeated", ErrMalformed) // the name is the peer's: never quoted'''
+replacement = '''					return nil, fmt.Errorf("%w: JSON member %q repeated", ErrMalformed, name)'''
+
+[[mutant]]
+id = "E8"
+file = "internal/invite/wormhole.go"
+rule = "§8.4.4: a numeric phase beyond §8.4.2, the peer's number, is quoted in the ErrMalformed (main's code)"
+anchor = '''		return fmt.Errorf("%w: numeric phase outside §8.4.2", ErrMalformed) // the number is the peer's: never quoted'''
+replacement = '''		return fmt.Errorf("%w: phase %s", ErrMalformed, f.Phase)'''

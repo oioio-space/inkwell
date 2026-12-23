@@ -1,5 +1,3 @@
-//go:build rdv2rspec
-
 package app
 
 // RDV2, the application's side (plan docs/plans/2026-12-22-rdv2-handshake-error-text.md): a rendezvous server that
