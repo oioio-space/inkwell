@@ -135,10 +135,7 @@ func TestHostV2MemberBudget(t *testing.T) {
 	p := newProject(t)
 	bob := testDevice(t)
 	p.member(t, bob)
-	ask := func(dev *identity.Device, failAt int) bool {
-		w := &answerLog{failAt: failAt}
-		return p.host.ServeV2(t.Context(), peerOf(dev), dev.MLDSAPublicKey(), requestV2(invite.KindAsk, invite.Ticket{}, dev.MLDSAPublicKey()), w)
-	}
+	ask := func(dev *identity.Device, failAt int) bool { return askV2(t, p, dev, &answerLog{failAt: failAt}) }
 	welcome := func() int {
 		w, err := pinvite.NewWelcomeV2(p.list)
 		if err != nil {
@@ -146,9 +143,7 @@ func TestHostV2MemberBudget(t *testing.T) {
 		}
 		return w.Total()
 	}
-	refill := func(bytes int) time.Duration { // the time r takes to bring back bytes, rounded up
-		return time.Duration((int64(bytes)*int64(time.Second) + limits.LobbyWelcomeRefillRate - 1) / limits.LobbyWelcomeRefillRate)
-	}
+	refill := refillTime
 	drain := func(dev *identity.Device) int {
 		n := 0
 		for ask(dev, 0) {
@@ -224,7 +219,10 @@ func TestHostV2MemberBudget(t *testing.T) {
 	if got, want := drain(carol), limits.LobbyWelcomeBudgetBytes/total; got != want {
 		t.Errorf("after her admission Carol was served %d Welcomes, want %d: the admission was charged", got, want)
 	}
-	// Two Welcomes' worth, four concurrent requests: two served.
+	// Concurrent requests never overdraw the bucket, and a request that is not served is not charged. Four concurrent
+	// requests of one device are served once or twice, as a newer one supersedes a waiting one (IV-3) and the schedule
+	// decides how many wait together (MB1; TestMB1_* fix the schedules); under any schedule, the burst and the requests
+	// asked one after another are served exactly the two Welcomes the bucket holds.
 	_ = drain(bob)
 	p.clock.Advance(refill(2 * total))
 	var served atomic.Int32
@@ -237,8 +235,14 @@ func TestHostV2MemberBudget(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if served.Load() != 2 {
-		t.Errorf("4 concurrent requests on a bucket of 2 Welcomes served %d", served.Load())
+	after := 0
+	for range 3 {
+		if ask(bob, 0) {
+			after++
+		}
+	}
+	if burst := int(served.Load()); burst < 1 || burst > 2 || burst+after != 2 {
+		t.Errorf("on a bucket of 2 Welcomes, 4 concurrent requests served %d, then 3 in turn %d; want 1 or 2, and 2 in all", burst, after)
 	}
 }
 
