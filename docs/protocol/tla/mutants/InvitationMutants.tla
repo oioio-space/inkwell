@@ -1,5 +1,5 @@
 -------------------------- MODULE InvitationMutants --------------------------
-(* Block IV1, README "Invitation": definition overrides of Invitation's rule operators (MI1-MI18), and the        *)
+(* Block IV1, README "Invitation": definition overrides of Invitation's rule operators (MI1-MI22), and the        *)
 (* witnesses (invariants the sound model must violate: the states the properties speak of are reached).          *)
 EXTENDS Invitation
 
@@ -42,6 +42,8 @@ ViewAnyTicket(d, s) == [member |-> d \in members, ticket |-> TRUE]
 \* MI20 (IV-2 before 2026-11-29, SHEET-MU: a member's Welcome « without touching tickets »): the ticket it presented stays
 \* open and holds a place of the host's table: MemberSpends <- Off.
 \* MI21 (retired 2026-12-07, PQ1d2c2b: a member's request has no refusal left to spend a ticket).
+\* MI22 (MB2, IV-3's supersede off for a member's Ask: the older Ask that waits for the admission lock is still answered
+\* after a newer one of the device): Supersedes <- Off, on the Ask flow.
 
 \* Witnesses.
 NoLostWelcome == ~lostWelcome

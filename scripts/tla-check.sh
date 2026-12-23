@@ -647,7 +647,7 @@ run IV1Reinvite InvitationReinvite.cfg Invitation sound
 run IV1PQRedeem InvitationPQRedeem.cfg Invitation sound
 run IV1PQAsk InvitationPQAsk.cfg Invitation sound
 run IV1PQByz InvitationPQByz.cfg Invitation sound
-# Invitation mutants (MI1-MI21, MP1-MP3, MW1-MW3) and witnesses (anti-vacuity): each must be caught by the property its README row names.
+# Invitation mutants (MI1-MI22, MP1-MP3, MW1-MW3) and witnesses (anti-vacuity): each must be caught by the property its README row names.
 while read -r m prop; do
   run "IV1$m" "mutants/Invitation$m.cfg" mutants/InvitationMutants mutant "$prop"
 done <<'MUTANTS'
@@ -667,6 +667,7 @@ NoGiveUp JoinEnds
 NoAskEnd AskEnds
 InvitationKeyed CommittedJoins
 NoSupersede NoGhost
+MemberAskNoSupersede SupersededSilent
 SlowDecision NoGhost
 AnySecret AddJustified
 WitnessLostWelcome NoLostWelcome
