@@ -24,4 +24,12 @@ Reviewer: blind Orca worker (Claude Opus 5.6, effort high), rounds 1-2, 2026-12-
 
 ## Code
 
-(after the witness: the final diff)
+One round on the witness diff (model, configs, mutant, registration, guard override, SIMPLIFY.md) against the frozen
+specification and gate; six IV1 models rerun by the reviewer without the cache (all as expected), the guard-override
+id recomputed (it matches). No MUST-FIX, no defect in the model, configs or mutant. Three documentation SHOULDs, all
+verified and applied: the Invitation-family run count recounted (48: 6 sound, 26 mutants, 16 witnesses — the `^IV1`
+filter also selects `IV1Code*`, `IV1PQLink*` and `IV1PQMember*`, 101 in all), the `IV1Redeem` and `IV1Reinvite` rows
+set to the logged counts with S13, SIMPLIFY.md's claim made exact.
+
+Verdict: ACCEPT
+Reviewer: blind Orca worker (Claude Opus 5.6, effort medium), 2026-12-23

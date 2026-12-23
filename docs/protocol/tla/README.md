@@ -1918,7 +1918,8 @@ Ask that a person of the project answers while the host is visible.
   `MaxXReq` requests on any free stream, at once if it likes, and is never fair.
 - **The host.** It reads a request (`HostRecv`). A Redeem is decided (`HostCommit`) under the admission lock, in IV-3's
   order: member (IV-2), outstanding ticket (IV-1), the Welcome's size, the signature (it may fail once, `MayFail`),
-  and the ticket consumed in the same step. A newer request of a device supersedes its older undecided one. An Ask
+  and the ticket consumed in the same step. A newer request of a device supersedes its older undecided one. A member's
+  Ask waits for the same lock and is superseded alike (`Enqueue`; MB2), then `HostCommit` serves it (IV-2). An Ask
   from a stranger waits (`HostRecv` while visible), ends by a person's answer (`HostAnswer`, which accepts `j` only:
   the fingerprints were compared aloud), by `T_ask` (`AskTimer`), by the window's end (`WindowEnd`), or by its
   stream's end (`Kill`; IV-4). The answered handler replies (`HostAskDone`). The host closes a device it no longer
@@ -1959,6 +1960,7 @@ Rule operators (overridden by the mutants): `View(d, s)` (the decision reads the
 | `NoGhost` (S7, IV-3, IV-5) | the joiner never ends without the project once the host signed it in |
 | S8 | retired 2026-12-07 (PQ1d2c2b): the 2.0.0 Welcome has no size refusal |
 | `ServedSpent` (S9, IV-2, §8.2.1; SHEET-MU) | a ticket a Redeem was answered with the Welcome for is spent, a member's included: an invitation serves once, and a ticket that served never holds a place of the host's bounded table |
+| `SupersededSilent` (S13, IV-3; MB2) | a request superseded by a newer one of its device while it waited for the admission lock, a Redeem or a member's Ask, is never decided nor answered |
 | `CommittedJoins` (L1, IV-2, IV-5) | once the host signed `j`'s admission, `j` ends with the project, whatever was lost (defect 1, NS8) |
 | `JoinEnds` (L2, IV-5) | every join ends |
 | `AskEnds` (L3, IV-4) | every Ask ends |
@@ -1967,9 +1969,9 @@ Rule operators (overridden by the mutants): `View(d, s)` (the decision reads the
 
 | Configuration | Run | What it covers | Result (TLC 1.8.0, 2 workers, 2026-11-28, `heavy.sh`) |
 |---|---|---|---|
-| `InvitationRedeem.cfg` | `IV1Redeem` | Redeem; `j` and `x` hold the ticket; 2 streams each; one circuit loss, one restart, one signature failure, the ticket may expire; `MaxTries` 3; S1-S7, S9, L1-L3 | **exhaustive, no error**: 281,330 states, 86,848 distinct, depth 22, liveness included, 19 s |
-| `InvitationAsk.cfg` | `IV1Ask` | Ask; `x` asks too; the same faults, the window ends at any moment | **exhaustive, no error**: 151,531 states, 37,134 distinct, depth 23, liveness included, 10 s |
-| `InvitationReinvite.cfg` | `IV1Reinvite` | Redeem with re-invitations (2026-11-29): `j` signed in by the first ticket, one circuit loss, two re-invitations of `j` with at most one open ticket, `x` with the first ticket's text; no restart nor signature failure (`IV1Redeem` has them); S1-S9, L1-L3 | **exhaustive, no error**: 166,281 states, 49,434 distinct, depth 23, liveness included, 11 s (2026-11-29) |
+| `InvitationRedeem.cfg` | `IV1Redeem` | Redeem; `j` and `x` hold the ticket; 2 streams each; one circuit loss, one restart, one signature failure, the ticket may expire; `MaxTries` 3; S1-S7, S9, S13, L1-L3 | **exhaustive, no error**: 45,931 states, 16,821 distinct, depth 21, liveness included, 7 s (2026-12-23, MB2) |
+| `InvitationAsk.cfg` | `IV1Ask` | Ask; `x` asks too; the same faults, the window ends at any moment | **exhaustive, no error**: 26,191 states, 7,506 distinct, depth 23, liveness included, 5 s (2026-12-23, MB2) |
+| `InvitationReinvite.cfg` | `IV1Reinvite` | Redeem with re-invitations (2026-11-29): `j` signed in by the first ticket, one circuit loss, two re-invitations of `j` with at most one open ticket, `x` with the first ticket's text; no restart nor signature failure (`IV1Redeem` has them); S1-S9, S13, L1-L3 | **exhaustive, no error**: 62,087 states, 20,757 distinct, depth 22, liveness included, 9 s (2026-12-23, MB2) |
 
 Checked once and not kept in the suite (2026-11-28, after review C1): the same two flows with two circuit losses, two
 requests of `x` and `MaxTries` 4. Redeem: 5,703,226 states, 1,369,543 distinct, depth 29, 6 min 5 s, no error. Ask:
@@ -1995,6 +1997,7 @@ would cost about 14 min of a GitHub shard (5.5 times the rest of the family) for
 | `IV1NoAskEnd` (MI14, no `T_ask` and the window keeps its requests) | `AskTimerOn <- Off`, `WindowDeclines <- Off` | `AskEnds` (Ask, 10) |
 | `IV1InvitationKeyed` (MI15, the rejected remedy: replay keyed by an in-memory record of the consumed ticket) | `Idem <- IdemRecord` | `CommittedJoins` (Redeem, 18: the record is lost at a restart) |
 | `IV1NoSupersede` (MI16) | `Supersedes <- Off` | `NoGhost` (Redeem, 11: the retry is refused Failed, then the older handler of the dead stream signs) |
+| `IV1MemberAskNoSupersede` (MI22, IV-3 for a member's Ask, ADR 0046; MB2) | `Supersedes <- Off` | `SupersededSilent` (Ask, 16: `j`'s Welcome is lost at a restart, its second Ask, a member's, waits for the lock when the circuit closes, its third is read, then the host decides the second) |
 | `IV1SlowDecision` (MI17, `D_dec` off) | `DecisionBounded <- On` | `NoGhost` (Ask, 9: `j` gives up while the accepted Ask is still being decided) |
 | `IV1AnySecret` (MI18, IV-1 off: a used secret admits again) | `View <- ViewAnyTicket` | `AddJustified` (Redeem, 7) |
 | `IV1MemberKeeps` (MI20, IV-2 before 2026-11-29: a member's Welcome « without touching tickets »; SHEET-MU) | `MemberSpends <- Off` | `ServedSpent` (Reinvite, 11: `j` signed in, its Welcome lost, `j` re-invited, its retry presents the re-invitation and gets the Welcome, the ticket stays open and fills the table) |
@@ -2023,6 +2026,17 @@ presenting an open one, so IV-2's member path never met an open ticket. IV-2 now
 Welcome answers (spec §8.2.1); the model gained the re-invitations, `ServedSpent` (S9), MI20 (the old rule), MI21 and
 two witnesses. Thirty-seven runs: 3 sound, 22 mutants, 12 witnesses, 101 s here without the cache (2026-11-29,
 `heavy.sh`), about 3 min hosted at CI2's ratio of 1.8, so TLA shard 2/3's cold peak stays about 19.5 min of its 45.
+
+**A member's Ask at the admission lock (2026-12-23, block MB2).** The code decides a member's Ask under the admission
+lock, where a newer request of the device supersedes it (`Host.ask`, `Host.lock`), but the model answered it in the
+step that read it. It now takes the Redeem's path (`Enqueue`, `HostCommit`), checked by `SupersededSilent` (S13) and
+MI22. S13's two ghosts add no state to a sound run. Counts before and after (exhaustive, no error, liveness included,
+2 workers): `IV1Ask` 25,029 states, 6,986 distinct, depth 22, then 26,191, 7,506, depth 23, 5 s; `IV1PQAsk` 406,228,
+129,016, depth 29, then 458,488, 152,424, depth 30, about 1 min. Unchanged: `IV1Redeem` 45,931, 16,821 distinct;
+`IV1Reinvite` 62,087, 20,757; `IV1PQRedeem` 345,655, 124,216; `IV1PQByz` 4,038, 1,313. Not covered: two Asks of one
+member on streams both alive (`j` sends one request at a time and `x` is never admitted by Ask), so MI22's superseded
+Ask has a dead stream and S13 judges the host's decision, not bytes read by the device; the live case is proved
+in Go by `TestMB1_1SupersededAskNotCharged` (mutant F1).
 
 (Review C1's size bound on the 1.0.0 Welcome, and the room it needed, left the model with PQ1d2c2b.)
 
@@ -2075,8 +2089,8 @@ alone, with no relay and no `x`).
 
 | Configuration | Run | What it covers | Result (TLC 1.8.0, 2 workers, 2026-12-06, `heavy.sh`) |
 |---|---|---|---|
-| `InvitationPQRedeem.cfg` | `IV1PQRedeem` | Redeem; `q` intercepts once; `x` holds the ticket and may name `kj`; 2 streams each; one circuit loss, one restart, one signature failure; `MaxTries` 4; Welcome of 2 objects; S1-S12, L1-L3 | **exhaustive, no error**: 345,655 states, 124,216 distinct, depth 26, liveness included, 40 s |
-| `InvitationPQAsk.cfg` | `IV1PQAsk` | Ask; the same, `x` asks too | **exhaustive, no error**: 406,228 states, 129,016 distinct, depth 29, liveness included, 50 s |
+| `InvitationPQRedeem.cfg` | `IV1PQRedeem` | Redeem; `q` intercepts once; `x` holds the ticket and may name `kj`; 2 streams each; one circuit loss, one restart, one signature failure; `MaxTries` 4; Welcome of 2 objects; S1-S13, L1-L3 | **exhaustive, no error**: 345,655 states, 124,216 distinct, depth 26, liveness included, 40 s |
+| `InvitationPQAsk.cfg` | `IV1PQAsk` | Ask; the same, `x` asks too | **exhaustive, no error**: 458,488 states, 152,424 distinct, depth 30, liveness included, about 1 min (2026-12-23, MB2) |
 | `InvitationPQByz.cfg` | `IV1PQByz` | Redeem; the host streams any Welcome (refused object anywhere, `j`'s Add under `kq`, a stop); no `q`, no `x`; `MaxTries` 2; S12, L2 | **exhaustive, no error**: 4,038 states, 1,313 distinct, depth 17, liveness included, 0 s |
 
 The first draft of the rules failed `IV1PQAsk` (two-stream configuration) on `NoGhost`: a link proven under `kq` before
@@ -2108,7 +2122,7 @@ collision bound (`internal/identity`), the joiner's ticket parsing (`lobby2.json
 that holds the ticket's text (it is a bearer token, §8.3: it joins as a device of its own, under whatever identity it
 shows, residual of §8.9.6).
 
-Fifty-two runs of the `IV1` family without `IV1Code` (`INKWELL_TLA_ONLY='^IV1'`): 6 sound, 28 mutants, 18 witnesses;
+Forty-eight runs of the Invitation family (6 sound, 26 mutants, 16 witnesses; `INKWELL_TLA_ONLY='^IV1'` also selects `IV1Code*`, `IV1PQLink*` and `IV1PQMember*`, 101 runs in all);
 the three PQ sound runs add about 90 s here, so TLA shard 2/3's cold peak stays near 22 min of its 45.
 
 ## AskReason (block PQ1d2c4c, spec §8.2.2 IV-4 and the decline memory, §20.7, §8.9.1, §18: an Ask's joiner reads the host's cause)
