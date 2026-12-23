@@ -37,3 +37,9 @@ nothing. Fix: SCRIPT skips a backticked path (no backtick command substitution o
 `git grep` found four mentions in messages), the mention is quoted, and a new case kills the reverted pattern.
 Rejected: a sidecar cache step in `formal-checks` (it never fetches), or excluding gate.py from the analysis (would
 hide a real call). [done]
+
+## Rebase onto MQ2 (2026-12-23)
+
+The block's code diff (scripts/gate.py, gate_rehearse_prepare_test.py and its mutants, ci_image_test.py,
+formal_cache.py) is byte-identical before (f6a64d62..ca5bb5a8) and after (9e053052..ea54da1b) the rebase; mise.toml's
+test:py line only gained MQ2's tests besides FR1c's own. This review still covers the code as committed. [done]
