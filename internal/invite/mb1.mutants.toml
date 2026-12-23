@@ -1,0 +1,51 @@
+# MB1 Go mutants (gates/MB1.toml, criterion « go-mutants »): each breaks one element of rule IV-3 (a newer request of
+# a device supersedes its waiting one, before any budget) or IV-8 (a member's Welcome is reserved at the decision,
+# §8.9.5) that the deterministic tests TestMB1_* pin (plan docs/plans/2026-12-22-mb1-member-budget-test.md,
+# « Mutants »). The gate applies each through `go test -overlay` (anchor found exactly once, replacement different)
+# and requires its named test to fail in its own `go test -json` events.
+
+[[mutant]]
+id = "F1"
+file = "internal/invite/flow.go"
+rule = "IV-3: a waiting request is not superseded by a newer one of the same device (only a stream's end fails the lock)"
+test = "TestMB1_1SupersededAskNotCharged"
+anchor = "if ok && (!newest || ctx.Err() != nil) {"
+replacement = "if ok && ctx.Err() != nil {"
+
+[[mutant]]
+id = "F2"
+file = "internal/invite/flow.go"
+# F2: the superseded requests reserve outside the lock, racing the newest; TestMB1_1 answers 0 or 1 by schedule, and
+# its last check (no Welcome left after the four: a request that was not answered was charged) fails on every one.
+rule = "IV-3 with IV-8: a superseded request is charged its Welcome although it is reset without a write"
+test = "TestMB1_1SupersededAskNotCharged"
+anchor = "\tif !ok {\n\t\treturn outcome{key: key} // superseded, or the stream ended first\n\t}\n"
+replacement = "\tif !ok {\n\t\tif w, err := p.NewWelcomeV2(h.cfg.List); err == nil {\n\t\t\th.budgetOf(key).Reserve(h.cfg.Now(), w.Total(), false)\n\t\t}\n\t\treturn outcome{key: key} // superseded, or the stream ended first\n\t}\n"
+
+[[mutant]]
+id = "F3"
+file = "internal/invite/flow.go"
+rule = "IV-3: a superseded request keeps the admission token it won (every later request waits forever)"
+test = "TestMB1_1SupersededAskNotCharged"
+anchor = "\t\t<-h.deciding\n\t\tok = false\n"
+replacement = "\t\tok = false\n"
+
+[[mutant]]
+id = "F4"
+file = "protocol/invite/budget.go"
+# F4 is one anchor because the defect has two halves in one function pair: the replacement drops the first line of
+# the anchor (`b.missing += want`, the charge at the decision) and makes End add the written bytes
+# (`r.reserved - refund` = min(written, reserved)) instead of refunding the rest. Reserve still refuses a Welcome the
+# bucket does not hold at the decision (that check is not the defect); a Welcome still streaming has taken nothing.
+rule = "IV-8 (\u00a78.9.5, reserved at the decision): a Welcome is charged when its stream ends, not at the decision, so one still streaming holds nothing"
+test = "TestMB1_2StreamingWelcomeHoldsReservation"
+anchor = "\tb.missing += want\n\treturn &Grant{r: &reservation{b: b, reserved: want}}, true\n}\n\n// End closes the Welcome at now, its stream having written written bytes of ops (see [WelcomeV2.Send]): the rest of\n// its reservation goes back to the bucket. Only the first call on the reservation refunds, whichever copy it is made\n// on.\nfunc (g *Grant) End(now time.Time, written int) {\n\tr := g.r\n\tb := r.b\n\tb.mu.Lock()\n\tdefer b.mu.Unlock()\n\tb.refill(now)\n\trefund := r.reserved - min(int64(written)*int64(time.Second), r.reserved)\n\tb.missing = max(b.missing-refund, 0)\n"
+replacement = "\treturn &Grant{r: &reservation{b: b, reserved: want}}, true\n}\n\n// End closes the Welcome at now, its stream having written written bytes of ops (see [WelcomeV2.Send]): the rest of\n// its reservation goes back to the bucket. Only the first call on the reservation refunds, whichever copy it is made\n// on.\nfunc (g *Grant) End(now time.Time, written int) {\n\tr := g.r\n\tb := r.b\n\tb.mu.Lock()\n\tdefer b.mu.Unlock()\n\tb.refill(now)\n\trefund := r.reserved - min(int64(written)*int64(time.Second), r.reserved)\n\tb.missing = min(b.missing+r.reserved-refund, budgetCapacity)\n"
+
+[[mutant]]
+id = "F5"
+file = "internal/invite/flow.go"
+rule = "IV-8: a member's Welcome is reserved as an admission's, never charged (the bucket is overdrawn)"
+test = "TestMB1_2StreamingWelcomeHoldsReservation"
+anchor = "Reserve(h.cfg.Now(), w.Total(), d.Sign)"
+replacement = "Reserve(h.cfg.Now(), w.Total(), true)"

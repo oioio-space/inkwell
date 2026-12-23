@@ -1,0 +1,180 @@
+# Frozen acceptance for MB1 (test defect, found on main 2026-12-22, about 1 run in 300): TestHostV2MemberBudget's last
+# block claimed that four concurrent Asks of one member device on a bucket of two Welcomes are served twice. Rule IV-3
+# supersedes every waiting request of a device but the newest before the budget is consulted (Host.lock,
+# internal/invite/flow.go), so the count depends on the schedule: 2 without overlap, 1 when all four wait together.
+# Reproduced deterministically (synctest, no clock; Carol's signature fails, so the list and Bob's Welcome stay as they
+# are): on main 50 runs out of 50 serve 1 with the flake's message, with IV-3's supersession removed (mutant F1) 50 out
+# of 50 serve 2 (plan, « Cause »). The host is right; the fix is in the tests only (plan
+# docs/plans/2026-12-22-mb1-member-budget-test.md, « Fix »): the burst keeps a schedule-independent claim (1 or 2
+# served, exactly 2 with the requests asked after it), and two deterministic synctest tests pin IV-3 with IV-8
+# (TestMB1_1, whose F1 kill is the same counterfactual) and the reservation held by a streaming Welcome (TestMB1_2).
+# No production line changes: no gremlins (no protocol/* code), no benchstat (no hot path), no interface. Open points:
+# §8.2.1's wording for a member's Ask and its model (MB2), TestNewerRequestSupersedes's wall-clock poll (MB3).
+#
+# Red on the base (main plus this freeze) for the right reason: named, repeat and go-mutants because TestMB1_* do not
+# exist yet (the catalogue internal/invite/mb1.mutants.toml is frozen, its anchors exist on main); structure because
+# lobby2_test.go still claims `served.Load() != 2`. plan and tests pass on the base; inventory, github and
+# simplify-report run after the candidate.
+#
+# Caps (G-1): plan 20 + named 240 + repeat 600 + structure 20 + go-mutants 660 + tests 900 + inventory 60 + github 180
+# + simplify-report 20 = 2 700 s <= 2 700 s (max_minutes 45). Measured before the freeze: gates/MB1/FREEZE.md.
+raw_results = ["docs/plans/2026-12-22-mb1-member-budget-test.md", "gates/MB1/*"]
+max_minutes = 45
+
+[[criteria]]
+# The cause, the fix, the rejected alternatives, the mutants and the sources are written where the next reader looks.
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2026-12-22-mb1-member-budget-test.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Need", "## Cause, with evidence", "## Fix", "### Rejected alternatives",
+                    "## Mutants the tests must kill", "## Sources") if h not in t]
+sys.exit(f"MB1 plan: {p} lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# The named tests pass under -race: TestMB1_1 (IV-3 with IV-8: four waiting Asks of one device answered once, the
+# three superseded reset without a write and not charged, the bucket's second Welcome still served, then a reset),
+# TestMB1_2 (IV-8, §8.9.5: a streaming Welcome holds its reservation), TestHostV2MemberBudget (its new burst claim, and
+# all it held before), TestNewerRequestSupersedes (IV-3, unchanged). A -run that matches nothing fails here; the
+# go test -json stream is kept as evidence. heavy.sh's own cap starts once its slot is held (CA1a).
+id = "named"
+expect = "red"
+red_because = "MB1 named: exit \\d+, not passed \\['TestMB1_1SupersededAskNotCharged', 'TestMB1_2StreamingWelcomeHoldsReservation'"
+command = '''set -eu
+mkdir -p gates/MB1
+rc=0
+./scripts/heavy.sh --timeout -k 10 240 go test -count=1 -race -timeout=200s -json -run '^(TestMB1_1SupersededAskNotCharged|TestMB1_2StreamingWelcomeHoldsReservation|TestHostV2MemberBudget|TestNewerRequestSupersedes)$' ./internal/invite/ > gates/MB1/named.json 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["TestMB1_1SupersededAskNotCharged", "TestMB1_2StreamingWelcomeHoldsReservation", "TestHostV2MemberBudget",
+        "TestNewerRequestSupersedes"]
+passed, failed = set(), set()
+for line in pathlib.Path("gates/MB1/named.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(e, dict) and e.get("Test"):
+        {"pass": passed, "fail": failed}.get(e.get("Action"), set()).add(e["Test"])
+bad = [n for n in need if n not in passed]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"MB1 named: exit {sys.argv[1]}, not passed {bad}, failed {sorted(failed)}")
+print("MB1 named passed:", ", ".join(need))
+PY'''
+
+[[criteria]]
+# The claims hold on every schedule the runtime picks, not on one: 50 runs each under -race of the two deterministic
+# tests and of TestHostV2MemberBudget, whose free-running burst failed 1 run in 300 with the old claim (3.3 s a run
+# under -race: 50 keeps the criterion within its cap). Every one of the 150 runs must pass.
+id = "repeat"
+expect = "red"
+red_because = "MB1 repeat: exit \\d+, passes \\{.*'TestMB1_1SupersededAskNotCharged': 0, 'TestMB1_2StreamingWelcomeHoldsReservation': 0\\}"
+command = '''set -eu
+mkdir -p gates/MB1
+rc=0
+./scripts/heavy.sh --timeout -k 10 600 go test -count=50 -race -timeout=560s -json -run '^(TestMB1_1SupersededAskNotCharged|TestMB1_2StreamingWelcomeHoldsReservation|TestHostV2MemberBudget)$' ./internal/invite/ > gates/MB1/repeat.json 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["TestHostV2MemberBudget", "TestMB1_1SupersededAskNotCharged", "TestMB1_2StreamingWelcomeHoldsReservation"]
+passes, fails = {n: 0 for n in need}, 0
+for line in pathlib.Path("gates/MB1/repeat.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if not isinstance(e, dict) or e.get("Test") not in passes:
+        continue
+    if e.get("Action") == "pass":
+        passes[e["Test"]] += 1
+    elif e.get("Action") == "fail":
+        fails += 1
+if fails or sys.argv[1] != "0" or any(v != 50 for v in passes.values()):
+    sys.exit(f"MB1 repeat: exit {sys.argv[1]}, passes {passes}, failures {fails}")
+print("MB1 repeat: 50 passes each,", passes)
+PY'''
+
+[[criteria]]
+# The old claim is gone and the deterministic tests use no clock: no test of internal/invite claims that four
+# concurrent requests of one device are served twice (`served.Load() != 2`); mb1_test.go fixes its schedules with
+# synctest (Test and Wait) and never sleeps or polls a wall-clock deadline.
+id = "structure"
+expect = "red"
+red_because = "MB1 structure: .*lobby2_test.go still claims"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+for f in sorted(pathlib.Path("internal/invite").glob("*_test.go")):
+    if re.search(r"served\.Load\(\) != 2", f.read_text()):
+        bad.append(f"{f} still claims two served of four concurrent requests")
+m = pathlib.Path("internal/invite/mb1_test.go")
+t = m.read_text() if m.is_file() else ""
+if "synctest.Test(" not in t or "synctest.Wait()" not in t:
+    bad.append(f"{m}: the schedule of TestMB1_1 is not fixed by synctest")
+if re.search(r"time\.(Sleep|After|NewTimer|Tick)\(|time\.Now\(\)", t):
+    bad.append(f"{m}: a wall-clock wait or deadline")
+sys.exit(f"MB1 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Each mutant of internal/invite/mb1.mutants.toml (frozen here), applied through Go's build overlay by
+# scripts/go_mutants.py (the tree is never written): anchor found exactly once with a real replacement, killed only by
+# its named test failing in its own go test -json events (a build failure or a timeout is no catch). F1 no IV-3
+# supersede; F2 a superseded request charged; F3 a superseded request keeps the admission token (synctest reports the
+# deadlock); F4 a Welcome charged when its stream ends, not at the decision; F5 a member's Welcome never charged.
+id = "go-mutants"
+expect = "red"
+red_because = "F1: TestMB1_1SupersededAskNotCharged did not run"
+command = '''set -eu
+timeout -k 10 660 python3 -I - <<'PY'
+import pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+files = {"F1": "internal/invite/flow.go", "F2": "internal/invite/flow.go", "F3": "internal/invite/flow.go",
+         "F4": "protocol/invite/budget.go", "F5": "internal/invite/flow.go"}
+# Each run's cap counts its wait for a heavy.sh slot (go_mutants wraps heavy.sh in timeout): 120 s, five runs.
+t1 = {"pkg": "./internal/invite", "tests": ["TestMB1_1SupersededAskNotCharged"], "cap": 120}
+t2 = {"pkg": "./internal/invite", "tests": ["TestMB1_2StreamingWelcomeHoldsReservation"], "cap": 120}
+both = {"pkg": "./internal/invite", "tests": t1["tests"] + t2["tests"], "cap": 120}
+want = {"F1": [t1], "F2": [t1], "F3": [t1], "F4": [t2], "F5": [both]}
+catp = pathlib.Path("internal/invite/mb1.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+bad = [f"{m.get('id')}: file {m.get('file')}, expected {files.get(m.get('id'))}" for m in cat
+       if m.get("file") != files.get(m.get("id"))]
+bad += go_mutants.run(catp, want)
+sys.exit(f"MB1 go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The touched packages and their dependents, as scripts/gate_pkgs.py selects them (rule G-3); test:ci's flags.
+id = "tests"
+expect = "pass"
+command = '''set -eu
+set -o pipefail
+python3 scripts/gate_pkgs.py --module . | xargs -r scripts/heavy.sh --timeout 900 go test -count=1 -short -timeout=8m'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py MB1'''
+
+[[criteria]]
+# The /simplify report of the test diff, with its reviewer and sections.
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/MB1/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss = [f"{p}: {h}" for h in ("## Applied", "## Set aside", "## Verified") if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+sys.exit(f"MB1 simplify-report: {miss}" if miss else 0)
+PY'''
