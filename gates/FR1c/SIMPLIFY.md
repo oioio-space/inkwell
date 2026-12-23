@@ -26,3 +26,14 @@ Scope: the implementation over the freeze 91a93201: `scripts/gate.py` (`REHEARSE
 
 - `python3 scripts/gate-guard.py --base main`: pass; the three FR1c tests pass (26.7 s through heavy.sh).
 - Rehearsal of the freeze: 0 findings (gates/FR1c/REHEARSAL.md).
+
+## After the rebase on CT1 (2026-12-23)
+
+`done` failed in `test:py`: SF1's sidecar-fetch reach analysis (`scripts/ci_image_test.py`) called `formal-checks` a
+fetching job through tla-check.sh → formal_cache.py → gate.py → `mise run sidecar:fetch` (FR1c's REHEARSE_SETUP).
+Root cause: formal_cache.py only *mentions* gate.py in its docstring, and the analysis's SCRIPT pattern, unlike its
+`mise run` and fetcher patterns, followed a path quoted in backticks although its comment says a backticked name runs
+nothing. Fix: SCRIPT skips a backticked path (no backtick command substitution of a script exists in the repository:
+`git grep` found four mentions in messages), the mention is quoted, and a new case kills the reverted pattern.
+Rejected: a sidecar cache step in `formal-checks` (it never fetches), or excluding gate.py from the analysis (would
+hide a real call). [done]

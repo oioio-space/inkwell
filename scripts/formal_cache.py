@@ -7,7 +7,7 @@ file, the pinned jar's SHA-256, the Java version and the run's arguments. The ke
 change of any input is a miss. Only a fully green verdict is stored (sound: no error; mutant: caught by its expected
 property); a failure, a timeout or an interrupted run never is. Entries expire after INKWELL_FORMAL_CACHE_TTL_DAYS
 (default 7), so every verdict is re-earned by a full run at least weekly. INKWELL_FORMAL_NO_CACHE=1 bypasses the cache
-entirely; scripts/gate.py sets it for every criterion, so a gate keeps its own full run.
+entirely; `scripts/gate.py` sets it for every criterion, so a gate keeps its own full run.
 
   formal_cache.py tla-lookup --root DIR --module M --cfg C --jar-sha H --java V --runner-sha R [--arg A]...
       prints the key on its first line; exit 0 and the stored lines after it on a hit, 1 on a miss,

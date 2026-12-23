@@ -458,7 +458,7 @@ echo "unexpected gh $*" >&2; exit 9''')
 # « run `mise run pkg:build` … first »).
 FETCHER = re.compile(r"(?<!`)go run (?:-\S+ )*(?:\./)?cmd/sidecar-fetch\b")
 MISE_RUN = re.compile(r"""(?<![`\\])mise run (?:-[\w-]+ )*([\w:.-]+)|["']mise["'],\s*["']run["'],\s*(?:["']-[\w-]+["'],\s*)*["']([\w:.-]+)["']""")
-SCRIPT = re.compile(r"(?<![\w.-])(?:\./)?(scripts/[\w./-]+\.(?:sh|py|mjs))")
+SCRIPT = re.compile(r"(?<![\w.`-])(?:\./)?(scripts/[\w./-]+\.(?:sh|py|mjs))")
 TOOL_CONFIG = {"goreleaser": ".goreleaser.yaml"}
 SIDECAR_CACHE_PATH = "internal/sidecar/bin/**/*.gz"
 
@@ -632,6 +632,10 @@ class SidecarCache(unittest.TestCase):
             "a missing script": ({}, {}, ["bash scripts/missing.sh"]),
             "goreleaser named as a word of a path": ({".goreleaser.yaml": "x: ./cmd/sidecar-fetch\n"}, {},
                                                      ["cat .goreleaser.yaml"]),
+            "a script named in backticks (a docstring's mention, formal_cache.py of gate.py)": (
+                {"scripts/m.py": '"""`scripts/g.py` sets it."""\n',
+                 "scripts/g.py": 'subprocess.run(["mise", "run", "sidecar:fetch"])\n'},
+                {"sidecar:fetch": {"run": "go run ./cmd/sidecar-fetch"}}, ["python3 scripts/m.py"]),
         }
         for name, (files, tasks, steps) in cases.items():
             with self.subTest(name):
