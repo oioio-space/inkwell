@@ -21,4 +21,10 @@ Reviewer: blind Orca worker (Claude Opus 5.6, effort high), rounds 1-3, 2026-12-
 
 ## Code
 
-(after the freeze)
+One round on the witness diff (node.go, mailbox.go, go.mod, the guard-tag removal, the committed catalogue),
+blind, after the freeze. No must-fix. One SHOULD applied: parseAddr's doc comment, stranded above errBadAddr by
+the edit, moved back above the function (no mutant anchor or structure literal touched). One NIT acknowledged:
+boundDial omits the DialError's own top cause when per-address errors exist — as the plan specifies.
+
+Verdict: ACCEPT
+Reviewer: blind Orca worker (Claude Opus 5.6, effort medium), 2026-12-23

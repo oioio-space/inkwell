@@ -64,7 +64,7 @@ copies a server- or host-chosen byte; a closed exact-match list is not a copy. S
      library's `Error()`) hold raw bytes; only the top text is ever logged or shown, and extracting the chain's
      text is the recorded residual below. The expected id printed as is (`connect to %s`, `not %s`) is bounded
      before `peer.Decode` runs: `transport.ValidPeerID` admits 1 to 64 printable bytes (held by `TestValidPeerID`,
-     `internal/transport/transport_test.go`), and `parseID` requires the canonical round-trip.
+     `internal/transport/transport_test.go`), and `parseID` requires the canonical round-trip. [done]
 2. **Known reasons** (`internal/invite/mailbox.go`): the `frame` struct reads `Error json.RawMessage` (RDV2
    removed the string field with `CodeError`; `RawMessage` keeps a non-string member from failing the whole frame
    decode, on the error frame and on every other frame type, where it is ignored); the `error` branch decodes the
@@ -108,15 +108,16 @@ Tests wait on signals and the test's own context only (TB1; memory of RDV2r): no
 
 ## Out of scope and residuals
 
-- The causes inside `DialError` beyond their class (a TLS alert's text, say): the class reduction drops them whole.
+- The causes inside `DialError` beyond their class (a TLS alert's text, say): the class reduction drops them whole. [done]
 - **Residual (recorded):** the typed chain below `boundDial` holds the library's own texts (raw addresses and
   causes); any future code that extracts the `DialError` and formats its text reopens the leak. The rule lives in
-  spec §8.4.4 (« son texte NE DOIT être ni écrit ni montré »).
+  spec §8.4.4 (« son texte NE DOIT être ni écrit ni montré »), the guard every future review reads. [done]
 - libp2p's own logger (`swarm_dial.go` logs unresolved addresses at Warn) is not wired into inkwell's slog
-  (no `go-log` dependency in `go.mod`); its stderr output is not a log file inkwell keeps.
-- RDV3 (showing the short code in the UI) and any UI text: rule L-9 already stops free text at the bridge.
+  (no `go-log` dependency in `go.mod`); its stderr output is not a log file inkwell keeps. [done]
+- RDV3 (showing the short code in the UI) and any UI text: rule L-9 already stops free text at the bridge. [RDV3]
 - Other rendezvous reasons (« pruney », « bad request »…): the closed table starts at « crowded », the one the RDV2
-  reviews named; adding one later is a one-line change under the same tests.
+  reviews named; adding one later is a one-line change under the same tests. [obsolete: no need identified; a
+  later known reason is a one-line table entry under the same frozen tests]
 
 ## Sources
 

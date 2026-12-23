@@ -58,6 +58,7 @@ import (
 	"net"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -73,6 +74,7 @@ import (
 	rcmgr "github.com/libp2p/go-libp2p/p2p/host/resource-manager"
 	"github.com/libp2p/go-libp2p/p2p/net/conngater"
 	"github.com/libp2p/go-libp2p/p2p/net/connmgr"
+	"github.com/libp2p/go-libp2p/p2p/net/swarm"
 	circuitproto "github.com/libp2p/go-libp2p/p2p/protocol/circuitv2/proto"
 	relayv2 "github.com/libp2p/go-libp2p/p2p/protocol/circuitv2/relay"
 	"github.com/libp2p/go-libp2p/p2p/protocol/holepunch"
@@ -1043,7 +1045,7 @@ func (n *Node) Connect(ctx context.Context, to transport.PeerID, addrs []string)
 	id, ok := parseID(to)
 	switch {
 	case !ok:
-		return fmt.Errorf("p2p: connect: %q is not a peer id", to)
+		return fmt.Errorf("p2p: connect: %s is not a peer id", boundAddr(string(to)))
 	case id == n.h.ID():
 		return errors.New("p2p: connect: cannot connect to ourselves")
 	}
@@ -1051,7 +1053,7 @@ func (n *Node) Connect(ctx context.Context, to transport.PeerID, addrs []string)
 	for _, a := range addrs {
 		ai, err := parseAddr(a, id)
 		if err != nil {
-			return fmt.Errorf("p2p: connect: address %q: %w", a, err)
+			return fmt.Errorf("p2p: connect: address %s: %w", boundAddr(a), err)
 		}
 		info.Addrs = append(info.Addrs, ai.Addrs...)
 	}
@@ -1066,7 +1068,9 @@ func (n *Node) Connect(ctx context.Context, to transport.PeerID, addrs []string)
 	// a dial refused earlier must not refuse this one for minutes.
 	n.forgetDialFailures(id)
 	if err := n.connect(ctx, info); err != nil {
-		return fmt.Errorf("p2p: connect to %s: %w", to, err)
+		// id, not to: parseID proved to is id's canonical form, and the decoded id's own base58 stays so
+		// even if that check moves.
+		return fmt.Errorf("p2p: connect to %s: %w", id, boundDial{err})
 	}
 	return nil
 }
@@ -1107,6 +1111,67 @@ func (n *Node) lateLink(c network.Conn) bool {
 	return !keep && n.circuitTo(p) == nil
 }
 
+// errBadAddr stands for a ticket address that is not a multiaddr naming the peer; the library's parse error, which
+// repeats the raw input, never enters the chain: the error's text goes to the logs and a ticket is not trusted
+// (CWE-117; plan docs/plans/2026-12-23-rdv4-ticket-address-and-known-reasons.md).
+var errBadAddr = errors.New("not a multiaddr that names the peer")
+
+// boundAddr returns its argument — a ticket address, or any other string the ticket chose — quoted when it is
+// printable ASCII without a blank and 1 to 255 bytes (every canonical multiaddr and peer id is), and otherwise a
+// placeholder naming only the length, a number the client computes (spec §8.4.4's rule applied to the ticket).
+func boundAddr(addr string) string {
+	bounded := len(addr) > 0 && len(addr) <= 255
+	for i := 0; bounded && i < len(addr); i++ {
+		bounded = addr[i] >= '!' && addr[i] <= '~'
+	}
+	if !bounded {
+		return fmt.Sprintf("(a value of %d bytes)", len(addr))
+	}
+	return strconv.Quote(addr)
+}
+
+// boundDial wraps a dial failure so that its text is one line the ticket cannot forge: each dialed address
+// re-encoded from the parsed multiaddr through boundAddr and its cause reduced to a class from the error's type,
+// never the dialer's own text; Unwrap keeps the typed chain (errors.Is, errors.As) intact.
+type boundDial struct{ cause error }
+
+func (e boundDial) Unwrap() error { return e.cause }
+
+func (e boundDial) Error() string {
+	var de *swarm.DialError
+	if !errors.As(e.cause, &de) {
+		return dialClass(e.cause)
+	}
+	parts := make([]string, 0, len(de.DialErrors)+1)
+	for _, te := range de.DialErrors {
+		parts = append(parts, boundAddr(te.Address.String())+" "+dialClass(te.Cause))
+	}
+	if len(parts) == 0 {
+		parts = append(parts, dialClass(de.Cause))
+	}
+	if de.Skipped > 0 {
+		parts = append(parts, fmt.Sprintf("and %d more", de.Skipped))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// dialClass is the closed class of a dial failure, from the error's type and never its text.
+func dialClass(err error) string {
+	var ne net.Error
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "context canceled"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "context deadline exceeded"
+	case errors.As(err, &ne) && ne.Timeout():
+		return "timeout"
+	case errors.Is(err, swarm.ErrNoTransport):
+		return "no transport"
+	default:
+		return "failed"
+	}
+}
+
 // parseAddr parses a multiaddr that is, or leads to, the peer id.
 func parseAddr(s string, id peer.ID) (*peer.AddrInfo, error) {
 	ai, err := peer.AddrInfoFromString(s)
@@ -1114,11 +1179,12 @@ func parseAddr(s string, id peer.ID) (*peer.AddrInfo, error) {
 		// No /p2p/ part: the address is the peer's.
 		var err2 error
 		if ai, err2 = peer.AddrInfoFromString(strings.TrimSuffix(s, "/") + "/p2p/" + id.String()); err2 != nil {
-			return nil, err2
+			return nil, errBadAddr // the parse error's text repeats the raw input (RDV4)
 		}
 	}
 	if ai.ID != id {
-		return nil, fmt.Errorf("names peer %s, not %s", ai.ID, id)
+		// The named peer is the ticket's choice: its base58 form can be any length (an identity multihash).
+		return nil, fmt.Errorf("names peer %s, not %s", boundAddr(ai.ID.String()), id)
 	}
 	return ai, nil
 }

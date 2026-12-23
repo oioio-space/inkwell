@@ -1,5 +1,3 @@
-//go:build rdv4spec
-
 package p2p_test
 
 import (

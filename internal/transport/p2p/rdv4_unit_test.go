@@ -1,5 +1,3 @@
-//go:build rdv4unit
-
 package p2p
 
 import (

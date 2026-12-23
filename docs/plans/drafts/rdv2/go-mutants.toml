@@ -53,7 +53,7 @@ replacement = '''			err = fmt.Errorf("%w: %v", ErrRendezvous, err)'''
 id = "E7"
 file = "internal/invite/mailbox.go"
 rule = "§8.4.4: the error frame's text, the server's, is quoted"
-anchor = '''			err = fmt.Errorf("%w: read: error frame", ErrRendezvous) // its text is the server's: never quoted'''
+anchor = '''			err = fmt.Errorf("%w: read: error frame", ErrRendezvous)'''
 replacement = '''			err = fmt.Errorf("%w: read: error frame %q", ErrRendezvous, b)'''
 
 [[mutant]]

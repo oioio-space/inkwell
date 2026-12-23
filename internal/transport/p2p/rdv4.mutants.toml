@@ -1,0 +1,218 @@
+# RDV4 Go mutants, frozen draft (gates/RDV4.toml, criterion « go-mutants »). The code step copies this file byte for
+# byte to internal/transport/p2p/rdv4.mutants.toml (the criterion compares them); the freeze keeps the catalogue
+# here, outside scripts/code_mutants.py --check's glob, since its anchors only exist once the code is written. Each
+# mutant breaks one element of the rule « a connect error's text carries no byte the ticket chose unless it is
+# printable ASCII without a blank, 1 to 255 bytes and quoted; a dial cause is told only as a class from the closed
+# list; a known error-frame reason maps to inkwell's own words by exact equality after JSON decoding » (spec §8.4.4;
+# plan docs/plans/2026-12-23-rdv4-ticket-address-and-known-reasons.md, « Design »).
+
+[[mutant]]
+id = "B1"
+file = "internal/transport/p2p/node.go"
+rule = "boundAddr: the 255-byte cap"
+anchor = '''	bounded := len(addr) > 0 && len(addr) <= 255'''
+replacement = '''	bounded := len(addr) > 0 && len(addr) <= 2550'''
+
+[[mutant]]
+id = "B2"
+file = "internal/transport/p2p/node.go"
+rule = "boundAddr: the empty value is a placeholder, not a quoted nothing"
+anchor = '''	bounded := len(addr) > 0 && len(addr) <= 255'''
+replacement = '''	bounded := len(addr) <= 255'''
+
+[[mutant]]
+id = "B3"
+file = "internal/transport/p2p/node.go"
+rule = "boundAddr: a blank is refused"
+anchor = '''		bounded = addr[i] >= '!' && addr[i] <= '~''''
+replacement = '''		bounded = addr[i] >= ' ' && addr[i] <= '~''''
+
+[[mutant]]
+id = "B4"
+file = "internal/transport/p2p/node.go"
+rule = "boundAddr: a delete or high byte is refused (the upper bound)"
+anchor = '''		bounded = addr[i] >= '!' && addr[i] <= '~''''
+replacement = '''		bounded = addr[i] >= '!''''
+
+[[mutant]]
+id = "B5"
+file = "internal/transport/p2p/node.go"
+rule = "boundAddr: the admitted value is still quoted, escapes included"
+anchor = '''	return strconv.Quote(addr)'''
+replacement = '''	_ = strconv.Quote // keeps the import alive
+	return "\"" + addr + "\""'''
+
+[[mutant]]
+id = "B6"
+file = "internal/transport/p2p/node.go"
+rule = "boundAddr: the placeholder names only the length, never the bytes"
+anchor = '''		return fmt.Sprintf("(a value of %d bytes)", len(addr))'''
+replacement = '''		return fmt.Sprintf("(a value of %d bytes: %s)", len(addr), addr)'''
+
+[[mutant]]
+id = "B7"
+file = "internal/transport/p2p/node.go"
+rule = "boundAddr: a control byte or a blank is refused (the lower bound)"
+anchor = '''		bounded = addr[i] >= '!' && addr[i] <= '~''''
+replacement = '''		bounded = addr[i] <= '~''''
+
+[[mutant]]
+id = "P1"
+file = "internal/transport/p2p/node.go"
+rule = "parseAddr: the library's parse error, which repeats the raw input, never enters the chain"
+anchor = '''			return nil, errBadAddr // the parse error's text repeats the raw input (RDV4)'''
+replacement = '''			return nil, err2'''
+
+[[mutant]]
+id = "P2"
+file = "internal/transport/p2p/node.go"
+rule = "Connect: the refused address is wrapped through boundAddr, never raw"
+anchor = '''			return fmt.Errorf("p2p: connect: address %s: %w", boundAddr(a), err)'''
+replacement = '''			return fmt.Errorf("p2p: connect: address %s: %w", a, err)'''
+
+[[mutant]]
+id = "P3"
+file = "internal/transport/p2p/node.go"
+rule = "Connect: the string that is not a peer id is bounded, never escaped raw"
+anchor = '''		return fmt.Errorf("p2p: connect: %s is not a peer id", boundAddr(string(to)))'''
+replacement = '''		return fmt.Errorf("p2p: connect: %q is not a peer id", to)'''
+
+[[mutant]]
+id = "P4"
+file = "internal/transport/p2p/node.go"
+rule = "parseAddr: the peer the ticket names is bounded, never printed raw"
+anchor = '''		return nil, fmt.Errorf("names peer %s, not %s", boundAddr(ai.ID.String()), id)'''
+replacement = '''		return nil, fmt.Errorf("names peer %s, not %s", ai.ID, id)'''
+
+[[mutant]]
+id = "D1a"
+file = "internal/transport/p2p/node.go"
+rule = "boundDial: each dialed address goes through boundAddr"
+anchor = '''		parts = append(parts, boundAddr(te.Address.String())+" "+dialClass(te.Cause))'''
+replacement = '''		parts = append(parts, te.Address.String()+" "+dialClass(te.Cause))'''
+
+[[mutant]]
+id = "D1b"
+file = "internal/transport/p2p/node.go"
+rule = "boundDial: each cause is told as its class, never its own text"
+anchor = '''		parts = append(parts, boundAddr(te.Address.String())+" "+dialClass(te.Cause))'''
+replacement = '''		parts = append(parts, boundAddr(te.Address.String())+" "+te.Cause.Error())'''
+
+[[mutant]]
+id = "D2"
+file = "internal/transport/p2p/node.go"
+rule = "Connect: the dial failure is wrapped by boundDial, never formatted raw"
+anchor = '''		return fmt.Errorf("p2p: connect to %s: %w", id, boundDial{err})'''
+replacement = '''		return fmt.Errorf("p2p: connect to %s: %w", id, err)'''
+
+[[mutant]]
+id = "D3"
+file = "internal/transport/p2p/node.go"
+rule = "boundDial: the typed chain stays intact"
+anchor = '''func (e boundDial) Unwrap() error { return e.cause }'''
+replacement = '''func (e boundDial) Unwrap() error { return nil }'''
+
+[[mutant]]
+id = "D4"
+file = "internal/transport/p2p/node.go"
+rule = "boundDial: the skipped count is told"
+anchor = '''	if de.Skipped > 0 {
+		parts = append(parts, fmt.Sprintf("and %d more", de.Skipped))
+	}'''
+replacement = '''	_ = de.Skipped'''
+
+[[mutant]]
+id = "D5"
+file = "internal/transport/p2p/node.go"
+rule = "boundDial: a dial error without per-address errors falls back to the top cause's class"
+anchor = '''	if len(parts) == 0 {
+		parts = append(parts, dialClass(de.Cause))
+	}'''
+replacement = '''	// removed (mutant D5)'''
+
+[[mutant]]
+id = "C1"
+file = "internal/transport/p2p/node.go"
+rule = "dialClass: a canceled context is its own class"
+anchor = '''	case errors.Is(err, context.Canceled):
+		return "context canceled"'''
+replacement = '''	case false:
+		return "context canceled"'''
+
+[[mutant]]
+id = "C2"
+file = "internal/transport/p2p/node.go"
+rule = "dialClass: an exceeded deadline is its own class"
+anchor = '''	case errors.Is(err, context.DeadlineExceeded):
+		return "context deadline exceeded"'''
+replacement = '''	case false:
+		return "context deadline exceeded"'''
+
+[[mutant]]
+id = "C3"
+file = "internal/transport/p2p/node.go"
+rule = "dialClass: a network timeout is its own class, from the type"
+anchor = '''	case errors.As(err, &ne) && ne.Timeout():'''
+replacement = '''	case false && errors.As(err, &ne) && ne.Timeout():'''
+
+[[mutant]]
+id = "C4"
+file = "internal/transport/p2p/node.go"
+rule = "dialClass: a missing transport is its own class"
+anchor = '''	case errors.Is(err, swarm.ErrNoTransport):
+		return "no transport"'''
+replacement = '''	case false:
+		return "no transport"'''
+
+[[mutant]]
+id = "C5"
+file = "internal/transport/p2p/node.go"
+rule = "dialClass: a foreign error is « failed », never its own text"
+anchor = '''	default:
+		return "failed"
+	}'''
+replacement = '''	default:
+		return err.Error()
+	}'''
+
+[[mutant]]
+id = "F1"
+file = "internal/invite/mailbox.go"
+rule = "§8.4.4: a known reason maps by exact equality, never a near value"
+anchor = '''			if json.Unmarshal(f.Error, &reason) == nil && reason == "crowded" {'''
+replacement = '''			if json.Unmarshal(f.Error, &reason) == nil && (reason == "crowded" || reason == "crowded2") {'''
+
+[[mutant]]
+id = "F2"
+file = "internal/invite/mailbox.go"
+rule = "§8.4.4: only the closed table maps; any other reason keeps the constant"
+anchor = '''			if json.Unmarshal(f.Error, &reason) == nil && reason == "crowded" {'''
+replacement = '''			if json.Unmarshal(f.Error, &reason) == nil && reason != "" {'''
+
+[[mutant]]
+id = "F3"
+file = "internal/invite/mailbox.go"
+rule = "§8.4.4: the mapped text is inkwell's own words, never the reason's byte"
+anchor = '''				err = fmt.Errorf("%w: read: error frame: a third side was reported on the nameplate", ErrRendezvous)'''
+replacement = '''				err = fmt.Errorf("%w: read: error frame: %s", ErrRendezvous, reason)'''
+
+[[mutant]]
+id = "F4"
+file = "internal/invite/mailbox.go"
+rule = "§8.4.4: equality is case-sensitive"
+anchor = '''			if json.Unmarshal(f.Error, &reason) == nil && reason == "crowded" {'''
+replacement = '''			if json.Unmarshal(f.Error, &reason) == nil && (reason == "crowded" || reason == "Crowded") {'''
+
+[[mutant]]
+id = "F5"
+file = "internal/invite/mailbox.go"
+rule = "§8.4.4: equality is whole-value, never a prefix"
+anchor = '''			if json.Unmarshal(f.Error, &reason) == nil && reason == "crowded" {'''
+replacement = '''			if json.Unmarshal(f.Error, &reason) == nil && len(reason) >= 5 && reason[:5] == "crowd" {'''
+
+[[mutant]]
+id = "F6"
+file = "internal/invite/mailbox.go"
+rule = "§8.4.4: the reason is compared after JSON decoding, never as raw bytes"
+anchor = '''			if json.Unmarshal(f.Error, &reason) == nil && reason == "crowded" {'''
+replacement = '''			if _ = reason; string(f.Error) == "\"crowded\"" {'''

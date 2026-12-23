@@ -85,12 +85,13 @@ var rendezvousClient = &http.Client{CheckRedirect: func(*http.Request, []*http.R
 
 // frame is a message from the mailbox server; only the fields inkwell reads.
 type frame struct {
-	Type      string `json:"type"`
-	Nameplate string `json:"nameplate"`
-	Mailbox   string `json:"mailbox"`
-	Side      string `json:"side"`
-	Phase     string `json:"phase"`
-	Body      string `json:"body"`
+	Type      string          `json:"type"`
+	Nameplate string          `json:"nameplate"`
+	Mailbox   string          `json:"mailbox"`
+	Side      string          `json:"side"`
+	Phase     string          `json:"phase"`
+	Body      string          `json:"body"`
+	Error     json.RawMessage `json:"error"`
 }
 
 // decodeFrame reads one frame of the server: a JSON object with a string type.
@@ -216,7 +217,15 @@ func (m *mailbox) read() {
 		case "message":
 			to = m.messages
 		case "error":
-			err = fmt.Errorf("%w: read: error frame", ErrRendezvous) // its text is the server's: never quoted
+			// The reason's text is the server's: never quoted, never a security decision. A known reason maps
+			// by exact equality, after JSON decoding, to inkwell's own words; a non-string or unknown reason
+			// keeps the constant, and the member is ignored on every other frame type (RDV4, spec §8.4.4).
+			var reason string
+			if json.Unmarshal(f.Error, &reason) == nil && reason == "crowded" {
+				err = fmt.Errorf("%w: read: error frame: a third side was reported on the nameplate", ErrRendezvous)
+				return
+			}
+			err = fmt.Errorf("%w: read: error frame", ErrRendezvous)
 			return
 		}
 		select {

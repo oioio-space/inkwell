@@ -1,5 +1,3 @@
-//go:build rdv4spec
-
 package invite_test
 
 import (
