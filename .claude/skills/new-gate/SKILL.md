@@ -83,7 +83,9 @@ Diff : <base>..HEAD (<n> fichiers). Relecteurs : <who, model/effort>.
 ## Vérifié
 ```
 
-4. Rehearse the gate before freezing it (block FR1, rule G-5): stage the freeze set (`git add`), then run
+4. Rehearse the gate before freezing it (block FR1, rule G-5): stage the freeze set (`git add`), run the fast
+   whole-tree lints the rehearsal does not (`mise run lint:clock` — a frozen test with an undeclared clock site is
+   found by `done` only, after the freeze; block RDV2r, 2026-12-23), then run
    `python3 scripts/gate.py --rehearse <bloc>`. It runs every criterion verbatim on the base plus the freeze delta,
    outside the worktree (each `red` criterion red for its `red_because`, each `pass` green), then on the witness (the
    worktree), and writes `gates/<bloc>/REHEARSAL.md` with its logs under the git common directory. Fix every finding,
