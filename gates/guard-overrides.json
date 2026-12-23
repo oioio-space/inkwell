@@ -4706,16 +4706,6 @@
       "decision": "docs/plans/2026-12-22-mq2-skip-proven-prepush.md"
     },
     {
-      "id": "d4d6b41f8336703ca9170ef3e7af25f29e714675db8ece4986ab2f9921d1837a",
-      "reason": "mise.toml: test:py runs scripts/gate_rehearse_prepare_test.py (FR1c)",
-      "decision": "docs/plans/2026-12-22-fr1c-rehearsal-sidecars.md"
-    },
-    {
-      "id": "093b27c955eb0cf1c9484e903c11c216f814babe61ed58e0afe454a2cb2796b8",
-      "reason": "mise.toml: test:py run line rewritten only to add scripts/gate_rehearse_prepare_test.py; heavy.sh and its timeouts unchanged (FR1c)",
-      "decision": "docs/plans/2026-12-22-fr1c-rehearsal-sidecars.md"
-    },
-    {
       "id": "fdce7b384bb06e546129ac00fda1fd207b5bd5ce524a3398e40b3ce95c81e18c",
       "reason": "scripts/gate.py: gate dependency changed: FR1c — REHEARSE_SETUP gains the build inputs of scripts/worktree-prepare.sh (sidecar:fetch, verified against the base tree's pins, and fe:bindings); no check removed, no timeout weakened",
       "decision": "docs/plans/2026-12-22-fr1c-rehearsal-sidecars.md"
@@ -4741,12 +4731,12 @@
       "decision": "docs/plans/2026-12-22-fr1c-rehearsal-sidecars.md"
     },
     {
-      "id": "741be99be05d79ef104e257005acddb7d656ebed5744e3b196e89836a305af8e",
+      "id": "39fae30e866fa73c4ca9cc6379f59e9f9da0fe8910977198b800ef46374fc363",
       "reason": "mise.toml: test:py runs scripts/gate_rehearse_prepare_test.py (FR1c)",
       "decision": "docs/plans/2026-12-22-fr1c-rehearsal-sidecars.md"
     },
     {
-      "id": "4c3a345475462c96aa40ed0f113e77aa02361ce9c1487bd745c7201e29617526",
+      "id": "c1e1ce91303a6192dc6b053cfabe12f3c3bfb5194e5991f624aeb5dfb46e1656",
       "reason": "mise.toml: test:py run line rewritten only to add scripts/gate_rehearse_prepare_test.py; heavy.sh and its timeouts unchanged (FR1c)",
       "decision": "docs/plans/2026-12-22-fr1c-rehearsal-sidecars.md"
     },
