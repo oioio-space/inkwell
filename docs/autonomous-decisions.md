@@ -1345,3 +1345,22 @@ answered in choice 2 and in the gate.
   - a guard-overrides entry per file (manual, digest churn at each rebase);
   - freezing the guarded file and committing a second unguarded copy at implementation (two sources of truth);
   - relaxing G-5 to ignore `_test.go` files (withdraws a guarantee — the owner's list).
+
+## 2026-12-23 — RDV2r: the frozen tests rewritten for the clock lint, gate superseded
+
+- Decision: `mise run done -- RDV2` failed on `lint:clock` — eight undeclared clock sites in the frozen RDV2 spec
+  tests, five of which no declaration could cover (two context timeouts that an expected refusal and a hang satisfy
+  alike, a timer-armed helper, two data uses needing an in-file mark). Declaring the liveness sites would need ≥ 99
+  measured runs per subject on the CI image plus a host factor not yet measured (TB1's table) — out of proportion for
+  a small block. The tests are rewritten to wait on signals and the test's own context only (a hand-written expired
+  context, an immediate cancel, a signal-only `MailboxEndedWhy`, `WithCancel(t.Context())`, `clock-data` marks), and
+  the frozen gate is superseded as `gates/RDV2r.toml` (TB1→TB1r precedent; the superseded gate never reaches main).
+  Assertions and test names are unchanged; the blind reviewer gets the delta as a second round.
+- Why: the lint found a real defect (a hang would have passed two refusal tests); rewriting removes the weakness and
+  the suite's real waits (the invite spec tests drop from ~400 ms of timers to ~40 ms). A frozen gate is never
+  edited, so the supersede path keeps the proof chain honest.
+- Alternatives set aside:
+  - declaring the bounds in `testdata/clock-bounds.json`: needs the measurement harness and a `host.go` factor that
+    do not exist yet (TB1a-TB1g);
+  - adding the sites to the legacy ledger: it only shrinks, and no transfer rule covers new files;
+  - weakening or scoping the lint: withdraws TB1's guarantee (the owner's list).
