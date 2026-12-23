@@ -246,9 +246,6 @@ Les décisions qui demandent de la réflexion (conception, règle de protocole, 
 - `fix-main-ci` (local), `fix-flaky`, `fix-sav03-join3` (former `origin` work) → E2E1 (take up or delete in E2E1)
 - `t11-b4b-files` (`origin`) and `worktree-agent-aa9d45d9e82d80d76` (same head `748bbcf`: project index, file manager, modular types, ADR 0027) → FM1
 - `t11-test-review-ts` (StrykerJS tooling, unfinished) → QA1 (W16)
-- branch `WC1h`, worktree `inkwell-WC1h` (frozen, implemented; candidate run then gate) → WC1h
-  after goodbye-handed-off, then the walk waits 240 s for an exit; main's close-failed carries no cause (`null`),
-  WC1h's evidence names it
 - `si1b` (`60fa7a2`): SI1b is on `main` (`0752872`), to delete after checking nothing in it is missing from `main` → INV1
 - Branches already deleted, their refs kept in bundles under `~/inkwell-archive/` : `2026-11-23/pc1b-branches.bundle`, `2026-11-23/remote-branches-2026-11-23.bundle`, `2026-11-30/remote-branch-2026-12-01-e2e3a.bundle`, `2026-11-30/remote-branches-2026-12-01-ux10b2.bundle`, `2026-11-30/remote-branches-2026-12-01.bundle`, `2026-12-07/remote-branches-ed1.bundle`, `2026-12-19/remote-candidates-ci5-e2e4a.bundle`, `2026-12-19/remote-candidates-all.bundle`
 - À l'arrivée de FR1 sur `main` (règle G-5, `docs/plans/2026-12-21-fr1-freeze-rehearsal.md` § 4.3) : une porte gelée sur une branche dont le commit de gel n'est pas dans `FREEZE_RULE_BASE` (5cab81e9) ne démarre plus sans répétition ; une porte gelée avant FR1 n'a pas les champs `expect`/`red_because` que la répétition lit, et une porte gelée ne se modifie pas : elle est remplacée par une porte « r » aux critères identiques plus ces champs (DEP5 → DEP5r le 2026-12-22, l'ancienne porte jamais arrivée sur `main` ; NC2, NC2b, NC2c, NC2m à leur reprise), gelée et répétée sur la base de son bloc → NC2
