@@ -28,3 +28,9 @@ implementer and the integrator.
 - Every pass criterion of gates/MQ2.toml run verbatim after the last edit: named-tests, regression (132 tests),
   differential (972 files), mutants (A B C E F G killed), structure; prepush_plan_crash_test and pre_push_hook_test
   OK; shellcheck of the hook clean; gate-guard pass.
+
+## Rebase onto CT1 (2026-12-23)
+
+Rebased from 72039580 onto f6a64d62. `git range-diff 72039580..f5590558 f6a64d62..1e432472` shows the implementation
+commit unchanged (only the freeze commit's objectif context gained the CT1 row), so this review still covers the code
+as committed. [done]
