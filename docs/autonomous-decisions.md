@@ -1329,3 +1329,19 @@ answered in choice 2 and in the gate.
   - gitleaks over the full history for A (it misses a commit no ref names);
   - making `fe:check` skippable with frozen copies of the two bookkeeping documents its corpus parses: ≈ 8 min more
     per block, for its own block if the weekly look shows the wait matters.
+
+## 2026-12-23 — FR1d: a freeze-guard convention instead of weakening G-5
+
+- Decision: RDV2's rehearsal showed a real conflict — a frozen spec test must not run before the code exists (it
+  needs a `//go:build <lot>spec` guard), yet G-5's freeze-delta check refuses any change to a frozen file, so the
+  witness could not drop the guard. Tooling block FR1d teaches `witness_delta_problems` one exact exception: a
+  `_test.go` file whose frozen blob is the working copy plus a leading `//go:build <guard>` line and a blank line,
+  for a guard the gate's own commands run with `-tags`. Everything else (body edits, other lots' tags, bare lot
+  ids, mode changes, symlinks) still fails.
+- Why: the alternative was editing the frozen test after the freeze (forbidden) or leaving spec tests unguarded on
+  main before the code lands (a red main). The exception is provable: 7 mutants cover it, and on RDV2's real freeze
+  set the check goes from 4 false problems to 0 with no true problem lost.
+- Alternatives set aside:
+  - a guard-overrides entry per file (manual, digest churn at each rebase);
+  - freezing the guarded file and committing a second unguarded copy at implementation (two sources of truth);
+  - relaxing G-5 to ignore `_test.go` files (withdraws a guarantee — the owner's list).
