@@ -1,0 +1,175 @@
+# Acceptance for block ORC4: the Orca alignment (plan docs/plans/2026-12-29-orc4-orca-alignment.md; requirement
+# W118). Need: on 2026-12-29 the CLI's own output showed gaps between the ORC1 method and the real use of Orca (no Run
+# per block since 2026-12-13, block worktrees hidden from Orca's list and board, the read-only « main CI red »
+# automation off since 2026-12-12, an ORC1 verdict never measured).
+#
+# Tier: light (tooling).
+#
+# Rule (plan « Specification »): with a reachable `orca-ide`, scripts/worktree.sh creates one orchestration Run per
+# block, records its id in the worktree's git metadata folder and shows the tree « in-progress », never failing for
+# Orca's sake and never running bare `orca` (ORC4-1, ORC4-2, ORC4-5); scripts/orca/run.sh resumes the Run (ORC4-3);
+# scripts/candidate.sh shows a pushed block tree « in-review » (ORC4-6); every Orca call is bounded (ORC4-7); the live automation « main CI red » runs on claude,
+# enabled, on a low tier; non-Orca worktrees are visible in Orca; docs/executors.md, docs/pitfalls.md and the ORC1
+# document carry the mail follow-up rule, `orca search`, the settings and the measured verdict.
+#
+# Mutants (criterion `mutants`, each killed by the named test): A run-create not called (ORC4-1); B id file not
+# written (ORC4-1); C a failing run-create aborts the creation (ORC4-2); D run.sh without the file exits 0 (ORC4-3);
+# E run.sh prints the id without calling run-use (ORC4-3); F worktree.sh status not set (ORC4-5); G candidate.sh status
+# not set (ORC4-6); H, I, J the fallback to orca-ide replaced by bare orca in worktree.sh (ORC4-2), candidate.sh (ORC4-6)
+# and run.sh (ORC4-3).
+#
+# Deadline (G-1 sums every cap written): py 120 + mutants 240 + 30 + automation 60 + 60 + visibility 60 + docs 20
+# + lint-env 60 + lint-claude-md 60 + inventory 60 + github 180 + simplify-report 20 = 970 s <= 1020 s.
+raw_results = ["docs/plans/2026-12-29-orc4-orca-alignment.md", "gates/ORC4/*"]
+max_minutes = 17
+
+[[criteria]]
+# The named tests, each docstring starting with its id, with the earlier tests of worktree.sh and candidate.sh.
+id = "py"
+expect = "red"
+red_because = "missing ORC4-1"
+command = '''set -eu
+for id in ORC4-1 ORC4-2 ORC4-5; do grep -qE "^ +\"\"\"$id " scripts/worktree_test.py || { echo "missing $id"; exit 1; }; done
+for id in ORC4-3 ORC4-7; do grep -qE "^ +\"\"\"$id " scripts/orca_tools_test.py || { echo "missing $id"; exit 1; }; done
+grep -qE "^ +\"\"\"ORC4-6 " scripts/candidate_test.py || { echo "missing ORC4-6"; exit 1; }
+scripts/heavy.sh timeout -k 10 120 python3 -m unittest scripts/worktree_test.py scripts/orca_tools_test.py scripts/candidate_test.py'''
+
+[[criteria]]
+# Each mutant is applied to a copy of the scripts and the named test fails (the copy of the test
+# files runs against the copy of the scripts: SCRIPTS is the test file's own folder).
+id = "mutants"
+expect = "red"
+red_because = "mutant A: anchor missing in scripts/worktree.sh"
+command = '''set -eu
+timeout -k 10 240 bash -eu <<'SH'
+unset $(git rev-parse --local-env-vars)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+for m in A B C D E F G H I J; do
+  rm -rf "$work/t"
+  mkdir -p "$work/t"
+  cp -r scripts "$work/t/scripts"
+  case $m in
+    A) f=scripts/worktree.sh; want='^FAIL: test_orc4_1_'
+       old='orchestration run-create --environment local --objective'; new='orchestration run-list --environment local --objective' ;;
+    B) f=scripts/worktree.sh; want='^FAIL: test_orc4_1_'
+       old='>"$runfile"'; new='>/dev/null' ;;
+    C) f=scripts/worktree.sh; want='^FAIL: test_orc4_2_without_'
+       old='|| { echo "worktree: no Orca run for $block (orca unreachable or failed)" >&2; }'; new='' ;;
+    D) f=scripts/orca/run.sh; want='^FAIL: test_orc4_3_'
+       old='exit 1'; new='exit 0' ;;
+    E) f=scripts/orca/run.sh; want='^FAIL: test_orc4_3_'
+       old='orchestration run-use --environment local --id "$id"'; new='orchestration run-show --environment local --id "$id"' ;;
+    F) f=scripts/worktree.sh; want='^FAIL: test_orc4_5_'
+       old='--workspace-status in-progress'; new='--workspace-status todo' ;;
+    G) f=scripts/candidate.sh; want='^FAIL: test_orc4_6_'
+       old='--workspace-status in-review'; new='--workspace-status in-progress' ;;
+    H) f=scripts/worktree.sh; want='^FAIL: test_orc4_2_a_foreign_'
+       old=':-orca-ide}'; new=':-orca}' ;;
+    I) f=scripts/candidate.sh; want='^FAIL: test_orc4_6_a_foreign_'
+       old=':-orca-ide}'; new=':-orca}' ;;
+    J) f=scripts/orca/run.sh; want='^FAIL: test_orc4_3_a_foreign_'
+       old=':-orca-ide}'; new=':-orca}' ;;
+  esac
+  OLD=$old NEW=$new python3 -I -c 'import os,sys; p=sys.argv[1]; s=open(p).read(); o,n=os.environ["OLD"],os.environ["NEW"]
+assert s.count(o)==1, (p, o, s.count(o)); open(p,"w").write(s.replace(o,n))' "$work/t/$f" ||
+    { echo "mutant $m: anchor missing in $f"; exit 1; }
+  out=$(cd "$work/t" && scripts/heavy.sh timeout -k 5 30 python3 -m unittest scripts/worktree_test.py \
+    scripts/orca_tools_test.py scripts/candidate_test.py 2>&1 || true)
+  grep -qE "$want" <<<"$out" || { echo "mutant $m survived: $want not in"; echo "$out" | tail -20; exit 1; }
+  echo "mutant $m killed"
+done
+SH'''
+
+[[criteria]]
+# The live automation « main CI red » (its id is fixed in Orca since ORC1) is on claude, enabled, in a fresh session, on
+# the low tier, with a report-only prompt; « resources high » stays disabled (the 2026-12-12 incident was its agent's).
+# It reads the live Orca, not the tree, hence after-candidate.
+id = "automation"
+expect = "after-candidate"
+command = '''set -eu
+orca=${ORCA_CLI_COMMAND:-orca-ide}
+red=$(timeout -k 5 60 "$orca" automations show --id 8ca0d81d-edab-4aec-b5ba-183f424e1d85)
+for want in '^provider: claude$' '^enabled: true$' '^reuseSession: false$' \
+  '^extraAgentArgs: --model claude-haiku-5-5 --effort low$' '^prompt: .*Report only'; do
+  grep -qE -- "$want" <<<"$red" || { echo "automation main CI red: missing $want"; exit 1; }
+done
+high=$(timeout -k 5 60 "$orca" automations show --id 2454cd4b-6270-499d-bfb6-be91ae9c1dc5)
+grep -qE '^enabled: false$' <<<"$high" || { echo "automation resources high: not disabled"; exit 1; }'''
+
+[[criteria]]
+# Orca lists the worktrees it did not create (a per-machine setting of the project). The selector is the main tree's
+# path: `repo show --repo path:<block tree>` answers « No project matches » (measured 2026-12-29).
+id = "visibility"
+expect = "after-candidate"
+command = '''set -eu
+orca=${ORCA_CLI_COMMAND:-orca-ide}
+main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+out=$(timeout -k 5 60 "$orca" repo show --environment local --repo path:"$main")
+grep -qE '^externalWorktreeVisibility: show$' <<<"$out" || { echo "visibility: not « show » for $main"; exit 1; }'''
+
+[[criteria]]
+# The documents carry the rule or the measurement, each in its one home.
+id = "docs"
+expect = "red"
+red_because = "docs: missing send --to dispatch:"
+command = '''set -eu
+timeout -k 5 20 bash -eu <<'SH'
+want() { grep -qF -- "$2" "$1" || { echo "docs: missing $2 in $1"; exit 1; }; }
+orc1=docs/plans/2026-12-07-orc1-orca-method.md
+want docs/executors.md 'send --to dispatch:'
+want docs/executors.md 'scripts/orca/run.sh'
+want docs/pitfalls.md 'orca-ide search'
+want "$orc1" '## Bilan (2026-12-29)'
+want "$orc1" 'external-worktree-visibility show'
+want "$orc1" '--terminal-state reclaimable'
+if grep -qF -- 'orca worktree create --name <block> --no-parent' "$orc1"; then
+  echo "docs: the old worktree mapping row is still in $orc1"; exit 1
+fi
+want .env.reference 'ORCA_CLI_COMMAND'
+SH'''
+
+[[criteria]]
+id = "lint-env"
+expect = "pass"
+command = '''timeout -k 10 60 mise run lint:env'''
+
+[[criteria]]
+id = "lint-claude-md"
+expect = "pass"
+command = '''timeout -k 10 60 mise run lint:claude-md'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# ORC4 changes scripts, so rule G-4 applies: its candidate run is green on this tree.
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py ORC4'''
+
+[[criteria]]
+# The /simplify report and the review (light tier: the specification and this gate before the freeze, the code
+# after), each section with its verdict and reviewer.
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/ORC4/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/ORC4/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"ORC4 simplify-report: {miss}" if miss else 0)
+PY'''
