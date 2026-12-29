@@ -1,0 +1,588 @@
+# Acceptance for block TB1c1 (the clock-bound measurement harness on the CI image, Python runner first; first
+# sub-block of TB1c, brought before TB2b on 2026-12-29; plan docs/plans/2026-12-29-tb1c1-clock-harness.md).
+# Need: TB1's rule lets a test assert a clock bound only as a row of testdata/clock-bounds.json whose floor comes from
+# durations measured on the pinned CI image with a host factor measured on a CI run; the table is empty and the harness
+# does not exist, so no new test may carry a bound (the ledger only shrinks) and TB2b, TB2c, TB1c and TB1d all wait for
+# it. This gate requires the harness (scripts/clock_p99.py: run, measure in the image through scripts/ci-image.sh, host),
+# its Python runner (unittest's own durations, collectedDurations read in-process by the `drive` subcommand, alone and
+# with its file, what the process observed of its image recorded), the `py` host factor
+# measured by a step of the CI `checks` job, the Python census completed with each site's enclosing test and test:py cap,
+# `py` among the lint's runners, and one Python row declared end to end (py-qpush-stub-run).
+#
+# Tier: standard (tooling, no shared state, no protocol, no Go package: no gremlins). No formal model: the harness
+# is a loop over a command and a parser of its report, pinned by its unit tests and mutants; the statistics are the
+# lint's (`clock_lint.upper`, TB1's gate).
+#
+# Split by role: the plan, this gate, gates/TB1c1/FREEZE.md, the two mutant catalogues (scripts/clock_p99.mutants.toml,
+# scripts/clock_bounds_py_outer.mutants.toml) and the filing (PROGRESS.md, the TB1 plan, objectif-en-cours.md, the
+# decisions log) are frozen; the harness, scripts/ci-image.sh, scripts/wc1-ci-image.sh, the census and lint changes,
+# their tests, mise.toml (test:py caps), .github/workflows/ci.yml (the host step), the table, the ledger, the evidence
+# files under testdata/clock-bounds/ and the two markers in scripts/metrics_hooks_test.py are the implementation, so the witness
+# never changes a freeze-delta file (G-5). Red on the freeze tree for the right reason (each `red_because`, rehearsed):
+# harness-tests and harness-mutants (no scripts/clock_p99.py), census-py-fields (Python sites without `test`),
+# census-mutants (the catalogue's anchors are not in the base census), lint-spec-py (`py` not a runner), podman-measure
+# (no harness), structure (no scripts/ci-image.sh); plan and lint pass on both trees; host-factor and first-row after the candidate
+# run (the `py` host factor's CI series is the `clock-host-py` artifact of the block's first candidate run: the witness
+# commit carries the harness without the row, the evidence commit adds the host factor, the row, its markers and the
+# ledger, and the second candidate run is the `github` criterion's), with inventory, github and simplify-report.
+#
+# Caps (G-1), each >= 1.5 x the longest of three measured runs (FR1, § 4.6), measured in gates/TB1c1/FREEZE.md, as
+# gate.py's criterion_caps counts them (every cap word of a command; the fixtures' cap words are spelled TMO for it):
+# plan 20 + harness-tests 110 + harness-mutants 180 + census-py-fields 60 + census-mutants 60 + lint-spec-py 60
+# + host-factor 50 + first-row 60 + podman-measure 560 + structure 20 + lint 600 + inventory 60 + github 180
+# + simplify-report 20 = 2 040 s <= 2 160 s (max_minutes 36).
+raw_results = ["docs/plans/2026-12-29-tb1c1-clock-harness.md", "gates/TB1c1/*"]
+max_minutes = 36
+
+[[criteria]]
+# The plan holds the need, the cause, the harness's three subcommands, the image wrapper, the census fields, the lint's
+# runner, the CI step, the first row, what the gate measures, the approaches, the completeness criteria, the rejected
+# alternatives and the sources.
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2026-12-29-tb1c1-clock-harness.md")
+t = p.read_text() if p.is_file() else ""
+bad = [h for h in ("## Need", "## Cause", "## Design", "### `scripts/clock_p99.py`, three subcommands",
+                   "### `scripts/ci-image.sh`", "### The Python census: the enclosing test and the enclosing cap",
+                   "### The runner `py` in the lint", "### The CI step", "### The first row, end to end",
+                   "### What the gate measures itself", "## Approaches considered", "## Completeness",
+                   "## Rejected alternatives", "## Sources") if h not in t]
+bad += [f"term {k}" for k in ("--durations", "collectedDurations", "`run`", "`measure`", "`host`", "host-merge",
+                              "py-qpush-stub-run", "clock-host-py", "`outer_ms`", "`test`", "--cpus 4",
+                              "clock_lint.upper", "clock_p99.mutants.toml", "clock_bounds_py_outer.mutants.toml") if k not in t]
+sys.exit(f"TB1c1 plan: missing {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The harness's unit tests (scripts/clock_p99_test.py, in test:py): the driver's report (unittest's durations in ms,
+# the skipped and expected-failure tests named), a failed, skipped or expected-failure subject refused, both contexts
+# with N entries each from its own report, U by the lint's rule, the evidence the lint reads with what the process
+# observed, a contradicting quota refused, host --ci (alone series only) and host-merge (h >= 1, same quota), the
+# podman command through the real scripts/ci-image.sh and a stub `podman`.
+id = "harness-tests"
+expect = "red"
+red_because = "TB1c1 harness-tests: scripts/clock_p99.py is missing"
+command = '''set -eu
+for f in scripts/clock_p99.py scripts/clock_p99_test.py; do
+  [ -f "$f" ] || { echo "TB1c1 harness-tests: $f is missing"; exit 1; }
+done
+grep -q 'scripts/clock_p99_test.py' mise.toml || { echo "TB1c1 harness-tests: mise.toml test:py does not run scripts/clock_p99_test.py"; exit 1; }
+n=$(timeout -k 5 20 python3 -I -c 'import sys, unittest; sys.path.insert(0, "scripts"); import clock_p99_test as t; print(sum(len(unittest.defaultTestLoader.getTestCaseNames(getattr(t, c))) for c in dir(t) if isinstance(getattr(t, c), type) and issubclass(getattr(t, c), unittest.TestCase)))')
+[ "$n" -ge 10 ] || { echo "TB1c1 harness-tests: $n tests, want >= 10"; exit 1; }
+(cd scripts && ../scripts/heavy.sh --timeout -k 5 90 python3 -m unittest clock_p99_test)'''
+
+[[criteria]]
+# The harness's mutants (scripts/clock_p99.mutants.toml, at least eight), each killed by the named test alone: the
+# unmutated control passes, then one mutant at a time fails its test (an assertion, or the harness refusing where it had
+# to accept), never a mutant that does not load (an error named at the start of a traceback's last line). Each work tree holds the mutated harness, its test, the lint and
+# census modules it imports and scripts/ci-image.sh (the stub-podman test runs it); the driver the test runs is the
+# mutated copy (the module's own path).
+id = "harness-mutants"
+expect = "red"
+red_because = "TB1c1 harness-mutants: scripts/clock_p99.py is missing"
+command = '''set -eu
+mkdir -p .task/tb1c1-gate
+timeout -k 5 180 python3 -I - <<'PY'
+import pathlib, re, shutil, subprocess, sys, tempfile, tomllib
+catalogue = pathlib.Path("scripts/clock_p99.mutants.toml")
+module = pathlib.Path("scripts/clock_p99.py")
+for f in (module, catalogue):
+    if not f.is_file():
+        sys.exit(f"TB1c1 harness-mutants: {f} is missing")
+cat = tomllib.loads(catalogue.read_text())["mutant"]
+src = module.read_text()
+def run(w, target=None):
+    argv = ['x', '-q'] + ([target] if target else [])
+    code = (f"import sys; sys.path.insert(0, {str(w)!r}); import unittest; "
+            f"unittest.main(module='clock_p99_test', argv={argv!r})")
+    r = subprocess.run([sys.executable, "-I", "-c", code], cwd=w, capture_output=True, text=True, timeout=90)
+    return r.returncode, r.stdout + r.stderr
+def copy_support(w):
+    for name in ("clock_p99_test.py", "clock_lint.py", "clock_bounds.py", "ci-image.sh"):
+        p = pathlib.Path("scripts") / name
+        if p.is_file():
+            shutil.copy(p, w / name)
+bad = []
+with tempfile.TemporaryDirectory(dir=".task/tb1c1-gate") as d:
+    ctl = pathlib.Path(d) / "control"
+    ctl.mkdir()
+    (ctl / "clock_p99.py").write_text(src)
+    copy_support(ctl)
+    rc, out = run(ctl)
+    if rc != 0 or not out.rstrip().endswith("OK") or "Ran " not in out:
+        sys.exit(f"TB1c1 harness-mutants: the unmutated control did not pass: {out.strip()[-300:]!r}")
+    print("control: " + " / ".join(l.strip() for l in out.strip().splitlines()[-3:] if l.strip()))
+    for m in cat:
+        if m["file"] != "scripts/clock_p99.py" or src.count(m["anchor"]) != 1:
+            bad.append(f'{m["id"]}: anchor found {src.count(m["anchor"])} times in {m["file"]}, want exactly once')
+            continue
+        if m["anchor"] == m["replacement"] or "." not in m["test"]:
+            bad.append(f'{m["id"]}: replacement equals the anchor or test not named Class.method')
+            continue
+        w = pathlib.Path(d) / m["id"]
+        w.mkdir()
+        (w / "clock_p99.py").write_text(src.replace(m["anchor"], m["replacement"]))
+        copy_support(w)
+        rc, out = run(w, m["test"])
+        if re.search(r"^(ModuleNotFoundError|ImportError|SyntaxError|IndentationError|AttributeError|NameError)\b", out, re.M):
+            bad.append(f'{m["id"]}: not viable or misnamed ({out.strip().splitlines()[-1][:100]})')
+        elif rc == 0 or "Ran 1 test" not in out or "FAILED (" not in out:
+            bad.append(f'{m["id"]} survived: {m["test"]} did not fail')
+        else:
+            print(f'{m["id"]} killed by {m["test"]}: {out.strip().splitlines()[-1][:60]}')
+if len(cat) < 8:
+    bad.append(f"{len(cat)} mutants, want at least 8")
+print(f"TB1c1 harness-mutants: {len(cat) - len(bad)}/{len(cat)} killed")
+sys.exit("TB1c1 harness-mutants: " + " | ".join(bad) if bad else 0)
+PY'''
+
+[[criteria]]
+# The Python census names each site's enclosing test (`test`: `Class.method` of a `test*` method of a module-level
+# TestCase, unittest.TestCase, a bare TestCase or a module-level class deriving from one: what unittest's loader runs
+# and the harness measures; None in a helper, in setUp, in a module-level or nested function, in a method under an
+# `if`, in a class nested in a class or a function, in a class the loader never collects, or at module level) and its
+# enclosing cap (`outer_ms`: the test:py entry's `heavy.sh --timeout N` or `timeout N` before the interpreter, for the
+# files it names; None under an uncapped entry or no entry), with the nesting flag, on a fixture tree.
+id = "census-py-fields"
+expect = "red"
+red_because = "TB1c1 census-py-fields: fields \\["
+command = '''timeout -k 5 60 python3 -I - <<'PY'
+import pathlib, sys, tempfile, textwrap
+sys.path.insert(0, "scripts")
+import clock_bounds as cb
+# TMO stands for the cap word of the fixture's entries: written out, the gate's own cap census (gate.py criterion_caps)
+# would count these fixture caps as this criterion's.
+MISE = textwrap.dedent("""
+    [tasks."test:py"]
+    run = ["./scripts/heavy.sh --TMO -k 5 600 python3 -m unittest scripts/a_test.py scripts/b_test.py", "./scripts/heavy.sh TMO 300 python3 scripts/gate-selftest.py", "cd scripts/perf && ../heavy.sh python3 -m unittest $(ls *_test.py | grep -v -e '^skip_test\\\\.py$' | sed 's/\\\\.py$//')", "./scripts/heavy.sh --TMO 120 python3 scripts/gate-guard.py --self-test", "./scripts/heavy.sh python3 scripts/v_test.py --TMO 30", "cd scripts/w && ../heavy.sh --TMO 60 python3 -m unittest $(ls *_test.py | grep -v skip_test | sed 's/\\\\.py$//')"]
+    """).replace("TMO", "timeout")
+A = textwrap.dedent("""
+    import subprocess
+    import unittest
+    from unittest import TestCase
+
+
+    def test_free():
+        subprocess.run(["x"], timeout=5)
+
+
+    def helper():
+        subprocess.run(["x"], timeout=6)
+
+
+    class T(unittest.TestCase):
+        def setUp(self):
+            subprocess.run(["x"], timeout=7)
+
+        def test_a(self):
+            subprocess.run(["x"], timeout=8)
+
+        def run_it(self):
+            subprocess.run(["x"], timeout=9)
+
+        def testLegacy(self):
+            subprocess.run(["x"], timeout=10)
+
+        def test_nested(self):
+            def inner():
+                subprocess.run(["x"], timeout=12)
+            inner()
+
+        if True:
+            def test_under_if(self):
+                subprocess.run(["x"], timeout=13)
+
+        class Inner(unittest.TestCase):
+            def test_inner(self):
+                subprocess.run(["x"], timeout=14)
+
+
+    class Base(TestCase):
+        pass
+
+
+    class Derived(Base):
+        def test_d(self):
+            subprocess.run(["x"], timeout=15)
+
+
+    class Plain(dict):
+        def test_p(self):
+            subprocess.run(["x"], timeout=16)
+
+
+    def make():
+        class Local(unittest.TestCase):
+            def test_l(self):
+                subprocess.run(["x"], timeout=17)
+        return Local
+
+    subprocess.run(["x"], timeout=11)
+    """)
+B = "import subprocess\nimport unittest\n\n\nclass T(unittest.TestCase):\n    def test_b(self):\n        subprocess.run([\"x\"], timeout=700)\n"
+U = "import subprocess\nimport unittest\n\n\nclass T(unittest.TestCase):\n    def test_u(self):\n        subprocess.run([\"x\"], timeout=12)\n"
+S = "import subprocess\nsubprocess.run([\"x\"], timeout=13)\n"
+want = {
+    ("scripts/a_test.py", 7): (None, 600000, False), ("scripts/a_test.py", 11): (None, 600000, False),
+    ("scripts/a_test.py", 16): (None, 600000, False), ("scripts/a_test.py", 19): ("T.test_a", 600000, False),
+    ("scripts/a_test.py", 22): (None, 600000, False), ("scripts/a_test.py", 25): ("T.testLegacy", 600000, False),
+    ("scripts/a_test.py", 29): (None, 600000, False), ("scripts/a_test.py", 34): (None, 600000, False),
+    ("scripts/a_test.py", 38): (None, 600000, False), ("scripts/a_test.py", 47): ("Derived.test_d", 600000, False),
+    ("scripts/a_test.py", 52): (None, 600000, False), ("scripts/a_test.py", 58): (None, 600000, False),
+    ("scripts/a_test.py", 61): (None, 600000, False), ("scripts/v_test.py", 7): ("T.test_u", None, False), ("scripts/w/w_test.py", 7): ("T.test_u", None, False),
+    ("scripts/b_test.py", 7): ("T.test_b", 600000, True),
+    ("scripts/perf/u_test.py", 7): ("T.test_u", None, False), ("scripts/perf/skip_test.py", 7): ("T.test_u", None, False),
+    ("scripts/gate-selftest.py", 2): (None, 300000, False), ("scripts/c_test.py", 7): ("T.test_u", None, False),
+}
+with tempfile.TemporaryDirectory() as d:
+    root = pathlib.Path(d)
+    for name, text in {"mise.toml": MISE, "scripts/a_test.py": A, "scripts/b_test.py": B, "scripts/perf/u_test.py": U,
+                       "scripts/perf/skip_test.py": U, "scripts/gate-selftest.py": S, "scripts/c_test.py": U,
+                       "scripts/v_test.py": U, "scripts/w/w_test.py": U}.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text.lstrip("\n"))
+    got = {(s["file"], s["line"]): (s.get("test"), s.get("outer_ms"), s.get("nesting")) for s in cb.census(root) if s["lang"] == "py"}
+bad = [f"{f}:{n}: {got.get((f, n))}, want {w}" for (f, n), w in sorted(want.items()) if got.get((f, n)) != w]
+bad += [f"{f}:{n}: unexpected site {v}" for (f, n), v in sorted(got.items()) if (f, n) not in want]
+print(f"TB1c1 census-py-fields: {len(got)} Python sites, {len(want)} expected")
+sys.exit(f"TB1c1 census-py-fields: fields {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The mutants of the census additions (scripts/clock_bounds_py_outer.mutants.toml, at least four), each killed by the
+# named PyCensus test by an assertion (every catalogue's anchors, the TB2a one included, are checked by lint:mutants).
+# Red on the freeze tree because the catalogue (frozen) anchors code the base census does not have.
+id = "census-mutants"
+expect = "red"
+red_because = "TB1c1 census-mutants: C1: anchor found 0 times"
+command = '''set -eu
+mkdir -p .task/tb1c1-gate
+timeout -k 5 60 python3 -I - <<'PY'
+import pathlib, re, shutil, subprocess, sys, tempfile, tomllib
+catalogue = pathlib.Path("scripts/clock_bounds_py_outer.mutants.toml")
+if not catalogue.is_file():
+    sys.exit(f"TB1c1 census-mutants: {catalogue} is missing")
+cat = tomllib.loads(catalogue.read_text())["mutant"]
+src = pathlib.Path("scripts/clock_bounds.py").read_text()
+def run(w, target):
+    code = (f"import sys; sys.path.insert(0, {str(w)!r}); import unittest; "
+            f"unittest.main(module='clock_bounds_test', argv=['x', '-q', {target!r}])")
+    r = subprocess.run([sys.executable, "-I", "-c", code], cwd=w, capture_output=True, text=True, timeout=60)
+    return r.returncode, r.stdout + r.stderr
+bad = []
+with tempfile.TemporaryDirectory(dir=".task/tb1c1-gate") as d:
+    for m in cat:
+        if m["file"] != "scripts/clock_bounds.py" or src.count(m["anchor"]) != 1:
+            bad.append(f'{m["id"]}: anchor found {src.count(m["anchor"])} times in {m["file"]}, want exactly once')
+            continue
+        if m["anchor"] == m["replacement"] or not m["test"].startswith("PyCensus."):
+            bad.append(f'{m["id"]}: replacement equals the anchor or test outside PyCensus')
+            continue
+        w = pathlib.Path(d) / m["id"]
+        w.mkdir()
+        (w / "clock_bounds.py").write_text(src.replace(m["anchor"], m["replacement"]))
+        shutil.copy("scripts/clock_bounds_test.py", w / "clock_bounds_test.py")
+        rc, out = run(w, m["test"])
+        if re.search(r"^(ModuleNotFoundError|ImportError|SyntaxError|IndentationError|AttributeError)\b", out, re.M):
+            bad.append(f'{m["id"]}: not viable or misnamed ({out.strip().splitlines()[-1][:100]})')
+        elif rc == 0 or "Ran 1 test" not in out or "FAILED (failures=" not in out or "errors=" in out:
+            bad.append(f'{m["id"]} survived: {m["test"]} did not fail')
+        else:
+            print(f'{m["id"]} killed by {m["test"]}')
+if len(cat) < 4:
+    bad.append(f"{len(cat)} mutants, want at least 4")
+print(f"TB1c1 census-mutants: {len(cat) - len(bad)}/{len(cat)} killed")
+sys.exit("TB1c1 census-mutants: " + " | ".join(bad) if bad else 0)
+PY'''
+
+[[criteria]]
+# The lint on Python rows, case by case on a fixture tree: a `py` host factor with its evidence passes; a `py` row
+# declared on a test under a capped test:py entry passes; the same marker in a helper is « outside a test »; under an
+# uncapped entry the nesting is unproven; a `py` site on a row the `go` runner measured is refused; the `py` factor
+# without its evidence file is refused; a row's floor is the evidence's with the `py` factor.
+id = "lint-spec-py"
+expect = "red"
+red_because = "TB1c1 lint-spec-py: \\d+ of 7 cases wrong"
+command = '''timeout -k 5 60 python3 -I - <<'PY'
+import copy, json, pathlib, sys, tempfile, textwrap
+sys.path.insert(0, "scripts")
+import clock_lint as cl
+IMG = "ghcr.io/oioio-space/inkwell-ci@sha256:" + "a" * 64
+def series(ms, n=100):
+    return [ms] * n
+PY_TEST = textwrap.dedent("""
+    import subprocess
+    import unittest
+
+
+    class T(unittest.TestCase):
+        def test_a(self):
+            subprocess.run(["x"], timeout=30)  # clock-bound: py-row
+
+        def helper(self):
+            subprocess.run(["x"], timeout=31)
+    """).lstrip("\n")
+HELPER_MARKED = PY_TEST.replace('timeout=31)', 'timeout=30)  # clock-bound: py-row')
+# TMO: the cap word, replaced below (the gate's cap census would count a written-out fixture cap as this criterion's).
+MISE = ('[tasks."test:py"]\nrun = ["./scripts/heavy.sh --TMO -k 5 600 python3 -m unittest scripts/a_test.py", '
+        '"cd scripts/perf && ../heavy.sh python3 -m unittest $(ls *_test.py | sed \'s/\\\\.py$//\')"]\n').replace("TMO", "timeout")
+def evidence(runner, file, test, ms=1000):
+    return {"schema": 1, "image": IMG, "cpus": 4, "runner": runner,
+            "subjects": [{"file": file, "test": test, "command": "c", "alone": series(ms), "package": series(ms)}]}
+def host(runner):
+    return {"runner": runner, "subject": "x", "local": series(1000, 21), "ci": series(1500, 21), "run": 1}
+ROW = {"id": "py-row", "what": "a stub run", "value_ms": 30000, "floor_ms": 3000, "runs": 100,
+       "subjects": [{"file": "scripts/a_test.py", "test": "T.test_a"}],
+       "measured": {"image": IMG, "cpus": 4, "memory_gb": 8, "date": "2026-12-29", "evidence": "ev/py-row.json"}}
+TABLE = {"schema": 1, "factors": {"contention": 2, "host": {"py": {"value": 1.5, "evidence": "ev/host-py.json"}}}, "bounds": [ROW]}
+BASE = {".github/ci-image-pin.env": f"CI_IMAGE={IMG}\n", "mise.toml": MISE, "scripts/a_test.py": PY_TEST,
+        "ev/host-py.json": host("py"), "ev/py-row.json": evidence("py", "scripts/a_test.py", "T.test_a"),
+        "testdata/clock-bounds.json": TABLE,
+        "testdata/clock-bounds-legacy.json": {"schema": 1, "census": cl.tool_digest(), "sites": [
+            {"file": "scripts/a_test.py", "lang": "py", "class": "liveness", "kind": "timeout-arg", "expr": "31", "count": 1, "block": "TB2c"}]}}
+def with_(**files):
+    t = copy.deepcopy(BASE)
+    t.update(files)
+    return t
+def check(tree):
+    with tempfile.TemporaryDirectory() as d:
+        for f, body in tree.items():
+            p = pathlib.Path(d) / f
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps(body) if isinstance(body, (dict, list)) else body)
+        return cl.check(pathlib.Path(d), [])
+def has(problems, *needles):
+    return any(all(n in p for n in needles) for p in problems)
+no_factor = copy.deepcopy(TABLE); no_factor["factors"]["host"] = {}
+low_factor = copy.deepcopy(TABLE); low_factor["factors"]["host"]["py"]["value"] = 1.0
+uncapped = with_(**{"scripts/perf/u_test.py": PY_TEST, "ev/py-row.json": evidence("py", "scripts/perf/u_test.py", "T.test_a")})
+uncapped["testdata/clock-bounds.json"]["bounds"][0]["subjects"] = [{"file": "scripts/perf/u_test.py", "test": "T.test_a"}]
+del uncapped["scripts/a_test.py"]
+uncapped["testdata/clock-bounds-legacy.json"]["sites"][0]["file"] = "scripts/perf/u_test.py"
+cases = [
+    ("py-factor-and-row-pass", with_(), lambda p: p == []),
+    ("py-marker-in-helper-is-outside-a-test", with_(**{"scripts/a_test.py": HELPER_MARKED}), lambda p: has(p, "a_test.py:10", "outside a test")),
+    ("py-uncapped-entry-nesting-unproven", uncapped, lambda p: has(p, "u_test.py:7", "nesting unproven")),
+    ("py-site-on-a-go-row", with_(**{"ev/py-row.json": evidence("go", "scripts/a_test.py", "T.test_a"), "ev/host-go.json": host("go")}),
+     lambda p: has(p, "py-row", "go runner")),
+    ("py-factor-without-evidence", with_(**{"testdata/clock-bounds.json": no_factor}), lambda p: has(p, "py-row", "host", "py")),
+    ("py-factor-under-its-ratio", with_(**{"testdata/clock-bounds.json": low_factor}), lambda p: has(p, "host py", "1.50")),
+    ("py-floor-is-the-evidence-with-the-factor", with_(**{"ev/py-row.json": evidence("py", "scripts/a_test.py", "T.test_a", ms=2000)}),
+     lambda p: has(p, "py-row", "floor_ms", "6000")),
+]
+wrong = []
+for name, tree, ok in cases:
+    p = check(tree)
+    print(("ok   " if ok(p) else "WRONG") + f" {name}: {p[:3]}")
+    if not ok(p):
+        wrong.append(name)
+sys.exit(f"TB1c1 lint-spec-py: {len(wrong)} of {len(cases)} cases wrong: {wrong}" if wrong else 0)
+PY'''
+
+[[criteria]]
+# The measured `py` host factor: testdata/clock-bounds/host-py.json (21 local and 21 CI durations of the one subject, the CI
+# run's id, the subject named, the pinned image under a 4-cpu quota, both processes observing Python 3.12 on Ubuntu
+# 24.04 with 4 CPUs: the quota in the image, the runner's 4 vCPU without a quota in the CI job's container),
+# `factors.host.py` of the table at or above the ratio it gives, and the lint green on
+# the tree. After the candidate: the CI series is the `clock-host-py` artifact of the block's own first candidate run
+# (the step of the `checks` job), merged by `clock_p99.py host-merge`; the row below follows, in the evidence commit.
+id = "host-factor"
+expect = "after-candidate"
+command = '''set -eu
+[ -f testdata/clock-bounds/host-py.json ] || { echo "TB1c1 host-factor: testdata/clock-bounds/host-py.json is missing"; exit 1; }
+timeout -k 5 20 python3 -I - <<'PY'
+import json, math, pathlib, re, statistics, sys
+ev = json.load(open("testdata/clock-bounds/host-py.json"))
+table = json.load(open("testdata/clock-bounds.json"))
+bad = []
+if ev.get("runner") != "py" or not isinstance(ev.get("run"), int) or ev["run"] <= 0:
+    bad.append("runner py and a positive CI run id")
+for k in ("local", "ci"):
+    s = ev.get(k)
+    if not isinstance(s, list) or len(s) < 21 or not all(isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0 for x in s):
+        bad.append(f"{k}: want >= 21 durations in ms, each > 0")
+if not str(ev.get("subject", "")).startswith("scripts/") or "::" not in str(ev.get("subject", "")):
+    bad.append("subject: want scripts/<file>::<Class.test>")
+pin = re.search(r"^CI_IMAGE=(\S+)", pathlib.Path(".github/ci-image-pin.env").read_text(), re.M).group(1)
+if ev.get("image") != pin or ev.get("cpus") != 4:
+    bad.append("image: the pinned digest, cpus 4")
+for side in ("local", "ci"):
+    o = (ev.get("observed") or {}).get(side) or {}
+    # the local side runs in the image under scripts/ci-image.sh's quota of 4; the CI job's container has no quota
+    # (Docker sets none) and the runner's 4 vCPU are its affinity mask
+    four = o.get("cpu_quota") == 4 if side == "local" else (o.get("cpu_quota") == 4 or (o.get("cpu_quota") is None and o.get("cpus") == 4))
+    if not str(o.get("python", "")).startswith("3.12.") or o.get("os") != "ubuntu 24.04" or not four:
+        bad.append(f"observed.{side}: want Python 3.12 on ubuntu 24.04 with 4 CPUs (a quota of 4; in CI, no quota and 4 CPUs), got {o}")
+h = table.get("factors", {}).get("host", {}).get("py")
+if not isinstance(h, dict) or h.get("evidence") != "testdata/clock-bounds/host-py.json":
+    bad.append("factors.host.py of the table names this evidence")
+elif not bad:
+    ratio = max(1.0, statistics.median(ev["ci"]) / statistics.median(ev["local"]))
+    if h.get("value", 0) < math.ceil(ratio * 100) / 100:
+        bad.append(f"factors.host.py.value {h.get('value')} under the ratio {ratio:.2f}")
+    print(f"TB1c1 host-factor: medians local {statistics.median(ev['local']):.1f} ms, ci {statistics.median(ev['ci']):.1f} ms, ratio {ratio:.2f}, value {h['value']}, run {ev['run']}")
+sys.exit(f"TB1c1 host-factor: {bad}" if bad else 0)
+PY
+timeout -k 5 30 python3 -I scripts/clock_lint.py --check'''
+
+[[criteria]]
+# The first row, end to end: py-qpush-stub-run in the table with its evidence (99 runs or more in both contexts on the
+# pinned image under its 4-cpu quota, the process observing Python 3.12 on Ubuntu 24.04, runner py, the subject test Hooks.test_qpush_event_records_attempt_outcome_and_failing_task of
+# scripts/metrics_hooks_test.py), the marker on each of the two
+# `timeout=30` lines of that test, the ledger's `timeout-arg 30` group of that file at count 2, the lint green. After
+# the candidate, with the host factor (the lint accepts a row only with its runner's factor).
+id = "first-row"
+expect = "after-candidate"
+command = '''set -eu
+timeout -k 5 30 python3 -I - <<'PY'
+import json, pathlib, re, sys
+table = json.load(open("testdata/clock-bounds.json"))
+row = next((r for r in table.get("bounds", []) if r.get("id") == "py-qpush-stub-run"), None)
+if row is None:
+    sys.exit("TB1c1 first-row: no row py-qpush-stub-run in testdata/clock-bounds.json")
+bad = []
+pin = re.search(r"^CI_IMAGE=(\S+)", pathlib.Path(".github/ci-image-pin.env").read_text(), re.M).group(1)
+if row.get("value_ms") != 30000 or row.get("subjects") != [{"file": "scripts/metrics_hooks_test.py", "test": "Hooks.test_qpush_event_records_attempt_outcome_and_failing_task"}]:
+    bad.append("value 30000 and the one subject test")
+if row.get("measured", {}).get("image") != pin or row["measured"].get("evidence") != "testdata/clock-bounds/py-qpush-stub-run.json":
+    bad.append("measured on the pinned image, evidence testdata/clock-bounds/py-qpush-stub-run.json")
+ev = json.load(open("testdata/clock-bounds/py-qpush-stub-run.json")) if pathlib.Path("testdata/clock-bounds/py-qpush-stub-run.json").is_file() else {}
+if ev.get("runner") != "py" or ev.get("image") != pin or ev.get("cpus") != 4 or not ev.get("subjects") or \
+        any(len(s.get(c, [])) < 99 for s in ev["subjects"] for c in ("alone", "package")):
+    bad.append("evidence: runner py, the pinned image, cpus 4, >= 99 durations in both contexts")
+o = ev.get("observed") or {}
+if not str(o.get("python", "")).startswith("3.12.") or o.get("os") != "ubuntu 24.04" or o.get("cpu_quota") != 4:
+    bad.append(f"evidence observed: want Python 3.12 on ubuntu 24.04 under a 4-cpu quota, got {o}")
+if row.get("runs", 0) < 99 or row.get("floor_ms", 0) <= 0 or row["value_ms"] < row.get("floor_ms", 10**9):
+    bad.append("runs >= 99 and a floor the value is above")
+text = pathlib.Path("scripts/metrics_hooks_test.py").read_text()
+marked = [l for l in text.splitlines() if "timeout=30" in l and "clock-bound: py-qpush-stub-run" in l]
+if len(marked) != 2:
+    bad.append(f"{len(marked)} marked `timeout=30` lines in scripts/metrics_hooks_test.py, want 2")
+ledger = json.load(open("testdata/clock-bounds-legacy.json"))
+group = [e for e in ledger["sites"] if e["file"] == "scripts/metrics_hooks_test.py" and e["kind"] == "timeout-arg" and e["expr"] == "30"]
+if len(group) != 1 or group[0]["count"] != 2:
+    bad.append(f"ledger group metrics_hooks_test.py timeout-arg 30: {[g['count'] for g in group]}, want [2]")
+print(f"TB1c1 first-row: value {row.get('value_ms')} floor {row.get('floor_ms')} runs {row.get('runs')}")
+sys.exit(f"TB1c1 first-row: {bad}" if bad else 0)
+PY
+timeout -k 5 30 python3 -I scripts/clock_lint.py --check'''
+
+[[criteria]]
+# The podman path, on the machine: the harness measures the host subject's `local` series again (21 runs in the pinned
+# image, through scripts/ci-image.sh) and the result agrees with the committed evidence (same subject, image and quota,
+# the process observing Python 3.12 on Ubuntu 24.04 under the 4-cpu quota, each duration > 0, medians within a factor
+# of two).
+id = "podman-measure"
+expect = "red"
+red_because = "TB1c1 podman-measure: .*clock_p99"
+exclusive = true
+command = '''set -eu
+mkdir -p .task/tb1c1-gate
+# The existence check runs under the exclusive lock too: a measurement criterion's base run must hold it (FR1-4).
+scripts/heavy.sh --exclusive --timeout -k 10 540 bash -c '[ -f scripts/clock_p99.py ] || { echo "TB1c1 podman-measure: scripts/clock_p99.py is missing"; exit 1; }; exec python3 -I scripts/clock_p99.py host --runner py --subject scripts/clock_bounds_test.py::PyCensus.test_the_code_review_shapes_classify_without_a_crash --runs 21 --out .task/tb1c1-gate/host-local.json'
+timeout -k 5 20 python3 -I - <<'PY'
+import json, statistics, sys
+got = json.load(open(".task/tb1c1-gate/host-local.json"))
+ref = json.load(open("testdata/clock-bounds/host-py.json"))
+bad = []
+if got.get("runner") != "py" or got.get("subject") != ref.get("subject"):
+    bad.append(f"subject {got.get('subject')} / runner {got.get('runner')}, the committed evidence has {ref.get('subject')}")
+if got.get("image") != ref.get("image") or got.get("cpus") != ref.get("cpus"):
+    bad.append(f"image {got.get('image')} cpus {got.get('cpus')}, the committed evidence has {ref.get('image')} cpus {ref.get('cpus')}")
+o = got.get("observed") or {}
+if not str(o.get("python", "")).startswith("3.12.") or o.get("os") != "ubuntu 24.04" or o.get("cpu_quota") != 4:
+    bad.append(f"observed: want Python 3.12 on ubuntu 24.04 under a 4-cpu quota, got {o}")
+s = got.get("local", [])
+if len(s) < 21 or not all(isinstance(x, (int, float)) and x > 0 for x in s):
+    bad.append(f"local: {len(s)} durations, want >= 21 each > 0")
+elif not 0.5 <= statistics.median(s) / statistics.median(ref["local"]) <= 2.0:
+    bad.append(f"median {statistics.median(s):.1f} ms, committed {statistics.median(ref['local']):.1f} ms: not within a factor of two")
+else:
+    print(f"TB1c1 podman-measure: median {statistics.median(s):.1f} ms (committed {statistics.median(ref['local']):.1f} ms)")
+sys.exit(f"TB1c1 podman-measure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The shape of the tree: scripts/ci-image.sh is the one podman invocation (wc1-ci-image.sh calls it), the CI step and its
+# artifact, `py` among the lint's runners, every test:py entry capped, the harness's test in test:py.
+id = "structure"
+expect = "red"
+red_because = "TB1c1 structure: \\[.*ci-image"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys, tomllib
+bad = []
+def text(path):
+    p = pathlib.Path(path)
+    return p.read_text() if p.is_file() else ""
+if not pathlib.Path("scripts/ci-image.sh").is_file():
+    bad.append("scripts/ci-image.sh is missing")
+elif not re.search(r"^exec podman run ", text("scripts/ci-image.sh"), re.M):
+    bad.append("scripts/ci-image.sh does not exec podman run")
+if "scripts/ci-image.sh" not in text("scripts/wc1-ci-image.sh") or "podman run" in text("scripts/wc1-ci-image.sh"):
+    bad.append("scripts/wc1-ci-image.sh does not go through scripts/ci-image.sh")
+# The CI image runs through scripts/ci-image.sh alone; scripts/pkgtest/ runs distribution images, not the CI image, and
+# scripts/ci-image-smoke.sh smokes a candidate image through $CONTAINER_ENGINE before it is pinned. A `podman run` as
+# a command word or as an argument list counts.
+RUN = re.compile(r"""podman\s+run\b|["']podman["']\s*,\s*["']run["']""")
+others = [str(p) for p in pathlib.Path("scripts").rglob("*") if p.is_file() and p.suffix in (".sh", ".py")
+          and RUN.search(p.read_text(errors="replace")) and str(p) != "scripts/ci-image.sh"
+          and not str(p).startswith("scripts/pkgtest/")]
+if others:
+    bad.append(f"podman run outside scripts/ci-image.sh: {others}")
+ci = text(".github/workflows/ci.yml")
+if not re.search(r"clock_p99\.py host --ci --runner py --subject scripts/\S+::\S+ --runs 21 --out clock-host-py\.json", ci):
+    bad.append("ci.yml: no host --ci step for the py runner")
+if not re.search(r"name: clock-host-py\s*\n\s*path: clock-host-py\.json", ci):
+    bad.append("ci.yml: no clock-host-py artifact")
+if not re.search(r'^RUNNERS = \(.*"py".*\)', text("scripts/clock_lint.py"), re.M):
+    bad.append("clock_lint.py: py is not a runner")
+runs = tomllib.loads(text("mise.toml"))["tasks"]["test:py"]["run"]
+uncapped = [r[:60] for r in runs if not re.search(r"heavy\.sh (--exclusive )?(--timeout|timeout) ", r)]
+if uncapped:
+    bad.append(f"mise.toml test:py entries without a cap: {uncapped}")
+if "scripts/clock_p99_test.py" not in " ".join(runs):
+    bad.append("mise.toml test:py does not run scripts/clock_p99_test.py")
+sys.exit(f"TB1c1 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "lint"
+expect = "pass"
+command = '''timeout -k 10 600 mise run lint'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py TB1c1'''
+
+[[criteria]]
+# gates/TB1c1/SIMPLIFY.md (the /simplify review of the diff) and gates/TB1c1/REVIEW.md (the blind reviews of the
+# specification and of the code, each accepted).
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/TB1c1/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/TB1c1/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without `Verdict: ACCEPT`")
+    if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in sec.splitlines()):
+        miss.append(f"{r}: {part} without a Reviewer: line")
+sys.exit(f"TB1c1 simplify-report: {miss}" if miss else 0)
+PY'''

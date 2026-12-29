@@ -271,8 +271,8 @@ What it does **not** guarantee is a closed list; each item names why it is out a
   "factors": {
     "contention": 2,
     "host": {
-      "go": {"value": 1.0, "evidence": "gates/TB1c/host-go.json"},
-      "playwright": {"value": 1.31, "evidence": "gates/TB1d/host-playwright.json"}
+      "go": {"value": 1.0, "evidence": "testdata/clock-bounds/host-go.json"},
+      "playwright": {"value": 1.31, "evidence": "testdata/clock-bounds/host-playwright.json"}
     }
   },
   "bounds": [
@@ -291,7 +291,7 @@ What it does **not** guarantee is a closed list; each item names why it is out a
         "cpus": 4,
         "memory_gb": 8,
         "date": "2026-12-28",
-        "evidence": "gates/TB1d/e2e-sync-converge.json"
+        "evidence": "testdata/clock-bounds/e2e-sync-converge.json"
       }
     },
     {
@@ -510,7 +510,9 @@ Order: the open defect first, then the classes that flake, then the declarations
   `internal/transport/p2p` (250), `internal/sidecar` (95), `internal/invite` (49), `internal/app` (45),
   `internal/instance` (35) and the rest, relay helpers declared at their calls, the 125 Go liveness sites outside a
   test made parameters of their helper; the unattributed sites become sites
-  the census knows or `clock-data`; split TB1c1 (harness and first package), TB1c2…
+  the census knows or `clock-data`; split TB1c1 (the harness, with the **Python runner first**: the cheapest to
+  measure and the one TB2b and TB2c need before any Python test may carry a bound, 2026-12-29,
+  `docs/plans/2026-12-29-tb1c1-clock-harness.md`), TB1c2 (the Go runner and the first Go package)…
 - **TB1d** (TypeScript liveness and unattributed, 793 sites in 139 files: 752 liveness including the 5 runner
   defaults and the 180 waits on a runner's default, 41 unattributed): first the configs — Vitest's `testTimeout` and `hookTimeout`, Playwright's `timeout`
   and `expect.timeout` declared, MR3's cause — and the Playwright host factor; then shared bounds in one module per

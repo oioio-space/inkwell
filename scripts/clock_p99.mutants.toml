@@ -1,0 +1,205 @@
+# TB1c1 mutants of the clock-bound measurement harness (gates/TB1c1.toml, criterion « harness-mutants »): each is a
+# small change of scripts/clock_p99.py that the named test of scripts/clock_p99_test.py alone must catch: the test
+# fails by an assertion, or the harness refuses a measurement it had to accept (a Problem the test did not expect),
+# never a mutant that does not load (an import, syntax, attribute or name error). Each anchor is found exactly once.
+# Plan: docs/plans/2026-12-29-tb1c1-clock-harness.md, « scripts/clock_p99.py, three subcommands ».
+
+[[mutant]]
+id = "H1"
+file = "scripts/clock_p99.py"
+rule = "the driver reports unittest's seconds as milliseconds"
+test = "Driver.test_one_test_alone_and_the_listing"
+anchor = '''            "durations": {test_key(name.split("(")[-1].rstrip(")")): secs * 1000'''
+replacement = '''            "durations": {test_key(name.split("(")[-1].rstrip(")")): secs'''
+
+[[mutant]]
+id = "H2"
+file = "scripts/clock_p99.py"
+rule = "a duration is keyed by Class.test, the subject's form"
+test = "Driver.test_the_report_has_unittests_own_durations_in_ms_and_the_flagged_tests"
+anchor = '''    return ".".join(test_id.split(".")[-2:])'''
+replacement = '''    return ".".join(test_id.split(".")[-1:])'''
+
+[[mutant]]
+id = "H3"
+file = "scripts/clock_p99.py"
+rule = "the driver names the skipped tests, decorated or at runtime"
+test = "Driver.test_the_report_has_unittests_own_durations_in_ms_and_the_flagged_tests"
+anchor = '''            "skipped": sorted({test_key(getattr(t, "test_case", t).id()) for t, _ in result.skipped}),  # a subTest's skip is its test's'''
+replacement = '''            "skipped": [],'''
+
+[[mutant]]
+id = "H4"
+file = "scripts/clock_p99.py"
+rule = "a run that fails is a problem, never a duration"
+test = "Measure.test_a_failing_run_is_a_problem_never_a_duration"
+anchor = '''    if r.returncode != 0 or not report.get("ok"):'''
+replacement = '''    if r.returncode != 0 and not report.get("ok") and False:'''
+
+[[mutant]]
+id = "H5"
+file = "scripts/clock_p99.py"
+rule = "a subject that skipped, was an expected failure or an unexpected success in this run is not measured"
+test = "Measure.test_a_test_that_skips_in_its_body_is_a_problem"
+anchor = '''    for flag in FLAGS:'''
+replacement = '''    for flag in ():'''
+
+[[mutant]]
+id = "H6"
+file = "scripts/clock_p99.py"
+rule = "a subject the report has no duration for is a problem"
+test = "Measure.test_a_report_without_the_subject_is_a_problem"
+anchor = '''    missing = [t for t, v in found.items() if v is None]'''
+replacement = '''    missing = []'''
+
+[[mutant]]
+id = "H7"
+file = "scripts/clock_p99.py"
+rule = "an unknown test is refused by name before any run"
+test = "Measure.test_an_unknown_test_is_refused_by_name"
+anchor = '''        if test != "*" and test not in known:'''
+replacement = '''        if test == "*" and test not in known:'''
+
+[[mutant]]
+id = "H8"
+file = "scripts/clock_p99.py"
+rule = "the alone series is the targeted run's duration"
+test = "Measure.test_each_series_comes_from_its_own_report"
+anchor = '''                alone[t].append(py_measure_once(root, file, t, [t])[t])'''
+replacement = '''                alone[t].append(py_measure_once(root, file, None, [t])[t])'''
+
+[[mutant]]
+id = "H9"
+file = "scripts/clock_p99.py"
+rule = "the package series is the whole-file run's duration, never the alone one again"
+test = "Measure.test_each_series_comes_from_its_own_report"
+anchor = '''                got = py_measure_once(root, file, None, tests)'''
+replacement = '''                got = {t: alone[t][-1] for t in tests}'''
+
+[[mutant]]
+id = "H10"
+file = "scripts/clock_p99.py"
+rule = "a star subject measures every test of the file"
+test = "Measure.test_each_series_comes_from_its_own_report"
+anchor = '''        tests = known if test == "*" else [test]'''
+replacement = '''        tests = known[:1] if test == "*" else [test]'''
+
+[[mutant]]
+id = "H11"
+file = "scripts/clock_p99.py"
+rule = "the floor rounds up"
+test = "Evidence.test_the_floor_is_the_largest_u_of_both_contexts_with_the_factors"
+anchor = '''            line += f", floor {math.ceil(u * host * contention)} ms (h {host}, c {contention})"'''
+replacement = '''            line += f", floor {math.floor(u * host * contention)} ms (h {host}, c {contention})"'''
+
+[[mutant]]
+id = "H12"
+file = "scripts/clock_p99.py"
+rule = "U is the larger of both contexts"
+test = "Evidence.test_the_floor_is_the_largest_u_of_both_contexts_with_the_factors"
+anchor = '''        u = max(upper(s["alone"]), upper(s["package"])) if s["package"] else upper(s["alone"])'''
+replacement = '''        u = upper(s["alone"])'''
+
+[[mutant]]
+id = "H13"
+file = "scripts/clock_p99.py"
+rule = "the evidence carries the lint's schema"
+test = "Evidence.test_run_writes_the_evidence_the_lint_reads_with_what_it_observed"
+anchor = '''    return {"schema": SCHEMA, "image": image, "cpus": cpus, "runner": runner, "observed": observed, "subjects": subjects}'''
+replacement = '''    return {"schema": SCHEMA + 1, "image": image, "cpus": cpus, "runner": runner, "observed": observed, "subjects": subjects}'''
+
+[[mutant]]
+id = "H14"
+file = "scripts/clock_p99.py"
+rule = "the evidence records what the measuring process observed"
+test = "Evidence.test_run_writes_the_evidence_the_lint_reads_with_what_it_observed"
+anchor = '''    return {"schema": SCHEMA, "image": image, "cpus": cpus, "runner": runner, "observed": observed, "subjects": subjects}'''
+replacement = '''    return {"schema": SCHEMA, "image": image, "cpus": cpus, "runner": runner, "observed": {}, "subjects": subjects}'''
+
+[[mutant]]
+id = "H15"
+file = "scripts/clock_p99.py"
+rule = "a cgroup quota that contradicts --cpus is refused"
+test = "Evidence.test_a_quota_or_a_cpu_count_that_contradicts_cpus_is_refused"
+anchor = '''    if q is not None and abs(q - cpus) > 1e-9:'''
+replacement = '''    if q is not None and abs(q - cpus) > 10:'''
+
+[[mutant]]
+id = "H16"
+file = "scripts/clock_p99.py"
+rule = "the image command carries the runner's quota"
+test = "Image.test_measure_runs_in_the_pinned_image_through_ci_image_sh"
+anchor = '''    return [str(root / "scripts/ci-image.sh"), "--cpus", str(cpus), "--", "python3", "-I", "scripts/clock_p99.py", *inner]'''
+replacement = '''    return [str(root / "scripts/ci-image.sh"), "--", "python3", "-I", "scripts/clock_p99.py", *inner]'''
+
+[[mutant]]
+id = "H17"
+file = "scripts/clock_p99.py"
+rule = "measure really runs the image command (the container engine is asked)"
+test = "Image.test_the_podman_command_is_ci_image_sh_s_with_the_pin_and_the_runners_quota"
+anchor = '''    r = subprocess.run(cmd, cwd=root)'''
+replacement = '''    r = subprocess.CompletedProcess(cmd, 0)'''
+
+[[mutant]]
+id = "H18"
+file = "scripts/clock_p99.py"
+rule = "an output outside the tree cannot be written by the container"
+test = "Image.test_measure_refuses_an_output_outside_the_tree"
+anchor = '''    if out.is_absolute() or ".." in out.parts:'''
+replacement = '''    if ".." in out.parts:'''
+
+[[mutant]]
+id = "H19"
+file = "scripts/clock_p99.py"
+rule = "the host factor is at least one"
+test = "Host.test_a_ci_faster_than_the_host_gives_a_factor_of_one"
+anchor = '''    h = max(1.0, statistics.median(ci["ci"]) / statistics.median(local["local"]))'''
+replacement = '''    h = statistics.median(ci["ci"]) / statistics.median(local["local"])'''
+
+[[mutant]]
+id = "H20"
+file = "scripts/clock_p99.py"
+rule = "a merge joins one measurement: same runner, subject, image and quota"
+test = "Host.test_merge_refuses_two_different_measurements"
+anchor = '''    for k in ("runner", "subject", "image", "cpus"):'''
+replacement = '''    for k in ("runner", "subject", "image"):'''
+
+[[mutant]]
+id = "H21"
+file = "scripts/clock_p99.py"
+rule = "the host series is the alone series only (no whole-file run)"
+test = "Host.test_host_measures_the_alone_series_only"
+anchor = '''        (sub,) = py_subjects(root, [parse_subject(args.subject)], args.runs, log, package=False)'''
+replacement = '''        (sub,) = py_subjects(root, [parse_subject(args.subject)], args.runs, log, package=True)'''
+
+[[mutant]]
+id = "H22"
+file = "scripts/clock_p99.py"
+rule = "the report is the driver's sentinel line, never a line a test printed"
+test = "Report.test_the_report_is_the_sentinel_line_after_whatever_the_tests_printed"
+anchor = '''    lines = [l for l in output.splitlines() if l.startswith(SENTINEL)]'''
+replacement = '''    lines = [l if l.startswith(SENTINEL) else SENTINEL + l for l in output.splitlines() if l.strip()]'''
+
+[[mutant]]
+id = "H23"
+file = "scripts/clock_p99.py"
+rule = "a subject the report has no duration for is never a zero"
+test = "Measure.test_a_report_without_the_subject_is_a_problem"
+anchor = '''    found = {t: report["durations"].get(t) for t in wanted}'''
+replacement = '''    found = {t: report["durations"].get(t, 0.0) for t in wanted}'''
+
+[[mutant]]
+id = "H24"
+file = "scripts/clock_p99.py"
+rule = "a skip inside a subTest is the test's own skip (the _SubTest's test_case)"
+test = "Driver.test_the_report_has_unittests_own_durations_in_ms_and_the_flagged_tests"
+anchor = '''            "skipped": sorted({test_key(getattr(t, "test_case", t).id()) for t, _ in result.skipped}),'''
+replacement = '''            "skipped": sorted({test_key(t.id()) for t, _ in result.skipped}),'''
+
+[[mutant]]
+id = "H25"
+file = "scripts/clock_p99.py"
+rule = "without a quota, the CPUs of the affinity mask must be --cpus (the CI container's shape)"
+test = "Evidence.test_a_quota_or_a_cpu_count_that_contradicts_cpus_is_refused"
+anchor = '''    if q is None and n != cpus:'''
+replacement = '''    if q is None and n is None:'''

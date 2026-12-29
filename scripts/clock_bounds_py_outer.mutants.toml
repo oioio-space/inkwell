@@ -1,0 +1,101 @@
+# TB1c1 mutants of the census's Python additions (gates/TB1c1.toml, criterion « census-mutants »): each is a small
+# change of scripts/clock_bounds.py (the enclosing test `test` and the enclosing cap `outer_ms` of a Python site,
+# py_sites and py_test_caps) that the named PyCensus test of scripts/clock_bounds_test.py alone must catch by an
+# assertion (`FAILED (failures=`), never by an import, a syntax or a runtime error. Each anchor is found exactly once.
+# Plan: docs/plans/2026-12-29-tb1c1-clock-harness.md, « The Python census: the enclosing test and the enclosing cap ».
+
+[[mutant]]
+id = "C1"
+file = "scripts/clock_bounds.py"
+rule = "a test is any method unittest's prefix names: `test*`, so testLegacy too"
+test = "PyCensus.test_each_site_names_its_enclosing_test_or_none"
+anchor = '''                    and fn.name.startswith("test") else None'''
+replacement = '''                    and fn.name.startswith("test_") else None'''
+
+[[mutant]]
+id = "C2"
+file = "scripts/clock_bounds.py"
+rule = "a module-level `test_*` function is outside a test: unittest runs methods of a TestCase only"
+test = "PyCensus.test_each_site_names_its_enclosing_test_or_none"
+anchor = '''                s["test"] = f"{owner.name}.{fn.name}" if isinstance(owner, ast.ClassDef) and owner.name in cases \'''
+replacement = '''                s["test"] = (f"{owner.name}.{fn.name}" if isinstance(owner, ast.ClassDef) else fn.name) if fn and (not isinstance(owner, ast.ClassDef) or owner.name in cases) \'''
+
+[[mutant]]
+id = "C3"
+file = "scripts/clock_bounds.py"
+rule = "a file two entries run keeps the smaller cap"
+test = "PyCensus.test_each_site_takes_the_cap_of_the_test_py_entry_that_runs_its_file"
+anchor = '''            caps[f] = None if ms is None or seen is None else min(ms, seen)'''
+replacement = '''            caps[f] = None if ms is None or seen is None else max(ms, seen)'''
+
+[[mutant]]
+id = "C4"
+file = "scripts/clock_bounds.py"
+rule = "an entry without a cap gives its files no enclosing timeout"
+test = "PyCensus.test_each_site_takes_the_cap_of_the_test_py_entry_that_runs_its_file"
+anchor = '''        ms = int(float(cap.group(1)) * UNIT_MS[cap.group(2)]) if cap else None'''
+replacement = '''        ms = int(float(cap.group(1)) * UNIT_MS[cap.group(2)]) if cap else 600_000'''
+
+[[mutant]]
+id = "C5"
+file = "scripts/clock_bounds.py"
+rule = "a bound at its cap nests wrongly (the cap fires first)"
+test = "PyCensus.test_each_site_takes_the_cap_of_the_test_py_entry_that_runs_its_file"
+anchor = '''                and s["value_ms"] >= s["outer_ms"]'''
+replacement = '''                and s["value_ms"] > s["outer_ms"]'''
+
+[[mutant]]
+id = "C6"
+file = "scripts/clock_bounds.py"
+rule = "a file the listing excludes (grep -v) is not run by that entry"
+test = "PyCensus.test_each_site_takes_the_cap_of_the_test_py_entry_that_runs_its_file"
+anchor = '''                      if not any(re.fullmatch(x, q.name) for x in excluded)]'''
+replacement = '''                      if not any(re.fullmatch(x, q.stem) for x in excluded)]'''
+
+[[mutant]]
+id = "C7"
+file = "scripts/clock_bounds.py"
+rule = "a file no entry runs has no enclosing timeout, whatever the other entries' caps"
+test = "PyCensus.test_each_site_takes_the_cap_of_the_test_py_entry_that_runs_its_file"
+anchor = '''            s["outer_ms"] = caps.get(f)'''
+replacement = '''            s["outer_ms"] = caps.get(f, min((c for c in caps.values() if c), default=None))'''
+
+[[mutant]]
+id = "C8"
+file = "scripts/clock_bounds.py"
+rule = "a class the loader never collects (no TestCase among its bases, directly or through a module-level class) runs no test"
+test = "PyCensus.test_each_site_names_its_enclosing_test_or_none"
+anchor = '''            if name not in cases and any(b == "TestCase" or b in cases for b in bs):'''
+replacement = '''            if name not in cases and any(b == "TestCase" or b in cases or b for b in bs):'''
+
+[[mutant]]
+id = "C9"
+file = "scripts/clock_bounds.py"
+rule = "a TestCase derived through a module-level class is collected too (the tooling tests' Base and Fixture classes)"
+test = "PyCensus.test_each_site_names_its_enclosing_test_or_none"
+anchor = '''            if name not in cases and any(b == "TestCase" or b in cases for b in bs):'''
+replacement = '''            if name not in cases and any(b == "TestCase" for b in bs):'''
+
+[[mutant]]
+id = "C10"
+file = "scripts/clock_bounds.py"
+rule = "only a module-level class is collected: one nested in a function or a class is not"
+test = "PyCensus.test_each_site_names_its_enclosing_test_or_none"
+anchor = '''    classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}'''
+replacement = '''    classes = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)}'''
+
+[[mutant]]
+id = "C11"
+file = "scripts/clock_bounds.py"
+rule = "an entry's cap is the one before the interpreter; a `--timeout` among the script's arguments is not it"
+test = "PyCensus.test_each_site_takes_the_cap_of_the_test_py_entry_that_runs_its_file"
+anchor = '''        cap = CAP.search(cmd.split("python3")[0] + " ")'''
+replacement = '''        cap = CAP.search(cmd + " ")'''
+
+[[mutant]]
+id = "C12"
+file = "scripts/clock_bounds.py"
+rule = "an exclusion the census cannot read as `-e '^…$'` makes the entry cap nothing (fails closed)"
+test = "PyCensus.test_each_site_takes_the_cap_of_the_test_py_entry_that_runs_its_file"
+anchor = '''                if len(patterns) != len(re.findall(r"-e\s+'\^.+?\$'", g)):'''
+replacement = '''                if len(patterns) < len(re.findall(r"-e\s+'\^.+?\$'", g)):'''

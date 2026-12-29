@@ -1466,3 +1466,64 @@ answered in choice 2 and in the gate.
   naming the fixtures outside `scripts/` (the census scans `scripts/*_test.py` only: the fixtures must live there).
 - Retrospective: the freeze check list (lint --staged, gate-guard --base main, rehearsal) did not include the
   guard's own self-test; `mise run test:py` (≈ 2 min) joins the pre-freeze checks (memory, 2026-12-29).
+
+
+## 2026-12-29 — TB1c1 (the measurement harness, Python runner first) before TB2b
+
+- Choice: block TB1c1 is built before TB2b: `scripts/clock_p99.py` (the harness the TB1 plan specifies, « Measuring on
+  the CI image »), with the `py` runner first, `scripts/ci-image.sh` extracted from `scripts/wc1-ci-image.sh`, the `py`
+  host factor measured by a step of the `checks` job, the Python census completed with each site's enclosing test and
+  `test:py` cap, `py` among the lint's runners, and one Python row declared end to end. TB2b keeps its conversions
+  (ready in its worktree, archived) and resumes with its wait module's tests declared in the table. The Go runner and
+  the first Go package move to TB1c2.
+- Why: TB2b's wait module needs unit tests; they are a new file with twenty `timeout=` sites; the census classes a
+  `timeout=` as liveness whatever its value (`None` and `0` included, probed on a sketch), the ledger only shrinks
+  (T1 needs a shrink in the same file, T2 an unchanged file, T3 an unattributed group), and the table demands a floor
+  measured on the pinned image with a host factor from a CI run: without the harness, no Python test may be written
+  under TB1's rule, and TB2c (63 sites in 44 ledger groups), TB1c (364) and TB1d (752) wait for the same tool. The Python census also
+  lacks the fields the lint needs to accept a declared Python site (`test`, `outer_ms`): found while reading the
+  lint's rules, not by a failure.
+- Alternatives set aside: declaring from local measurements or relaxing the lint (a guarantee withdrawn, the owner's
+  call); a transfer rule for new files (the ledger would grow forever); a wait module without its own tests (its rules
+  are not what the converted tests exercise); a differently named test file outside the census's scope (evasion).
+- Retrospective: the TB2b plan assumed T1 covered a new file's bounds; a plan that adds a test file now states where
+  each of its bounds will be declared (memory, 2026-12-29).
+- Implementation choices (2026-12-29, step 2): (1) a Python site's `test` is `Class.method`, the unit `unittest`'s
+  loader runs and the harness measures (`--subject FILE::Class.test`); a module-level `test_*` function, which
+  `unittest` never runs, is outside a test (the plan first said « method or module function »). (2) Program
+  improvement at the root of « nesting unproven »: the two `test:py` entries of `mise.toml` without a cap (the perf
+  tests, the scripts tests) get one, 120 s and 600 s, each over three times the longest of the entry's runs measured
+  on this machine (5 s and 130 s on 2026-12-29), so every Python bound has an enclosing timeout. (3)
+  `scripts/pkgtest/run.sh` keeps its own `podman run`: it runs distribution images (Ubuntu, Fedora), not the CI image
+  `scripts/ci-image.sh` wraps; the gate's structure criterion says so. (4) `scripts/ci-image.sh` passes
+  `--security-opt label=disable`: on this SELinux host the mounted tree is otherwise unreadable in the container
+  (`ModuleNotFoundError` on the first try), and the CI job has no SELinux; WC1's walk inherits it through the wrapper.
+- The host factor's CI series (2026-12-29, 11:25): a probe commit pushed before the freeze was tried and dropped (the
+  pre-push hook rehearses every gate of the tree, and the evidence would have named a run that is not the block's);
+  `host-factor` and `first-row` are `after-candidate` criteria, the row and factor come in an evidence commit after
+  the first candidate run (plan, « The order of the commits »; FREEZE.md).
+- The specification review, round 1 (2026-12-29, blind Opus worker, REJECT: 4 must-fix, 8 should, 10 notes), all
+  taken: the `py` runner reads `TestResult.collectedDurations` in-process through a `drive` subcommand (JSON report;
+  the `--durations=0` text report rounds to the millisecond and hides sub-millisecond times) and refuses a subject
+  skipped, expected-failure or unexpected-success in the run; the evidence records what the process observed
+  (interpreter, OS release, cgroup CPU quota, a contradicting `--cpus` refused) and the gate's `host-factor`,
+  `first-row` and `podman-measure` require Python 3.12 on Ubuntu 24.04 under the 4-cpu quota; `host` measures the
+  alone series only; `host-merge` compares `cpus` too; a harness test runs `measure` through the real
+  `scripts/ci-image.sh` with a stub `podman` and reads the engine's arguments; the census's `test` requires a
+  module-level TestCase (through module-level bases: the tooling tests' `Base`/`Fixture`), the entry's cap is read
+  before the `python3` token; the three `red_because` that named the wrong reason (the catalogues are in D) are fixed;
+  TB2c gets a second host subject that spawns a process. One catalogue mutant was equivalent and dropped
+  (`durations=None`: unittest keeps `collectedDurations` whatever the runner prints). Why: a review confirms or it
+  reopens the design; each finding was a real hole (an unparseable report, a quota the evidence could lie about, a
+  mutant the gate would have accepted as killed by a crash) or a wrong rehearsal reason.
+- The specification review, round 2 (2026-12-29, blind Opus worker, REJECT: 3 must-fix, all local): the evidence
+  files move from `gates/TB1c1/` (which `gate.py` empties before the criteria: the gate would have deleted what it
+  requires, and the witness rehearsal the uncommitted 99-run evidence) to `testdata/clock-bounds/`, the TB1 plan's
+  examples with them; `podman-measure` checks the harness's presence inside the exclusive lock (a measurement
+  criterion's base run must hold it); the CI side of the host factor is accepted without a cgroup quota when the
+  affinity mask has 4 CPUs (`observed.cpus`; Docker sets no quota on the `checks` job's container), the harness
+  refusing a CPU count that contradicts `--cpus` when no quota is set. The SHOULD items too: the stub-podman test
+  asserts the engine's own argument pairs; a skip inside a subTest is the test's skip; the plan names the three
+  test classes with imported bases and the file no `test:py` entry runs (both for TB2c); the lint message names
+  both causes. Round 2 was the last blind round (method v2, rule 3): the same reviewer verifies the three fixes on
+  the final files before the freeze, as a check of the fixes, not a third round.
