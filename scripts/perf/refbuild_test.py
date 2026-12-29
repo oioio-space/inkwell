@@ -11,14 +11,15 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 import tomllib
 import unittest
 import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import refbuild  # noqa: E402
+import testwait  # noqa: E402
 
 TOOLS = dict(go="go1.27", node="v24", pnpm="11", platform="test")
 STUB = (dict(name="stub", argv=["sh", "-c", 'cat VERSION > "$1"', "sh", "{out}"]),)
@@ -26,6 +27,7 @@ ENV = {}
 ROOT = Path(__file__).resolve().parents[2]
 MISE = (ROOT / "mise.toml").read_text()  # the checkout's own pin: installed wherever the tests run
 PIN = tomllib.loads(MISE)["tools"]["go"]
+BASE = 1_000_000_000  # an instant in 2001: the tests write every cache entry's mtime (os.utime), never wait for one
 
 
 def git(repo, *args):
@@ -72,13 +74,15 @@ class Fixture(unittest.TestCase):
         kw.setdefault("env", ENV)
         return refbuild.ensure_reference(self.repo, self.cache, **kw)
 
-    def counting_run(self, delay=0.0, active=None):
+    def counting_run(self, block=None, active=None):
+        """A runner that counts the builds; with `block`, a threading.Event, each build waits for it (bounded)."""
         def run(argv, **kw):
             self.builds.append(argv)
             if active is not None:
                 active.append(1)
                 self.max_active = max(self.max_active, len(active))
-            time.sleep(delay)
+            if block is not None:
+                testwait.wait_event(block, timeout=10, what="the other builders to reach the lock")
             result = subprocess.run(argv, **kw)
             if active is not None:
                 active.pop()
@@ -217,18 +221,30 @@ class Reference(Fixture):
         self.assertEqual(fetched, [tree])
 
     def test_concurrent_builds_are_serialised(self):
+        """Three builders reach the cache lock while the first build is still running (it waits for the third
+        arrival at the lock, TB2b): one build, the two others wait for the lock, then hit."""
         self.max_active = 0
-        active = []
-        results = []
+        active, results, arrivals = [], [], []
+        block, counting = threading.Event(), threading.Lock()
+        real_flock = refbuild.fcntl.flock
+
+        def flock(fd, operation):
+            with counting:
+                arrivals.append(1)
+                if len(arrivals) == 3:
+                    block.set()
+            real_flock(fd, operation)
 
         def go():
-            results.append(self.ensure(run=self.counting_run(delay=0.3, active=active)))
+            results.append(self.ensure(run=self.counting_run(block=block, active=active)))
 
         threads = [threading.Thread(target=go) for _ in range(3)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
+        with unittest.mock.patch.object(refbuild.fcntl, "flock", flock):
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        self.assertEqual(len(arrivals), 3)  # the three builders reached the lock: the event was set by the third
         self.assertEqual(self.max_active, 1)
         self.assertEqual(len(self.builds), 1)  # the others waited for the lock, then hit
         self.assertEqual(sorted(r["cache_hit"] for r in results), [False, True, True])
@@ -238,7 +254,7 @@ class Reference(Fixture):
         for i in range(8):
             commit(self.repo, f"v{i + 2}")
             keys.append(self.ensure()["cache_digest"])
-            time.sleep(0.02)
+            os.utime(self.cache / keys[-1] / "build.json", (BASE + i, BASE + i))  # the order is written, not waited for
         present = {p.name for p in self.cache.iterdir()}
         self.assertEqual(present, set(keys[-6:]))
         # A hit refreshes the entry: the oldest kept entry survives the next build.
@@ -255,7 +271,8 @@ class Reference(Fixture):
             with self.assertRaises(refbuild.ReferenceBuildError) as cm:
                 self.ensure(vector=dirty)
             self.assertIn("dirtied", str(cm.exception))
-            time.sleep(0.02)
+            newest = max(self.cache.iterdir(), key=lambda p: p.stat().st_mtime)  # the tree just kept
+            os.utime(newest, (BASE + i, BASE + i))
         names = sorted(p.name for p in self.cache.iterdir())
         self.assertEqual(len(names), 2, names)
         self.assertTrue(all(n.startswith("kept-") for n in names), names)  # no entry, no work left

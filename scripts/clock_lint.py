@@ -607,8 +607,9 @@ def default_bases(root: pathlib.Path, notes: list[str]):
     return out
 
 
-def write_ledger(root: pathlib.Path) -> None:
-    """The ledger from the census; a surviving group keeps its reason and its numbered sub-block of the right slice."""
+def write_ledger(root: pathlib.Path, reason: str = "") -> None:
+    """The ledger from the census; a surviving group keeps its reason and its numbered sub-block of the right slice;
+    a group the rewrite adds takes `reason` (a transfer rule's, « T1: … », block TB2b), the surviving ones never."""
     old, why = read_json(root / LEDGER)
     kept = {group(e): e for e in (ledger_entries(old, LEDGER)[0] if not why else [])}
     rows = table_problems(root, set(tree_files(root)))[1]
@@ -621,8 +622,9 @@ def write_ledger(root: pathlib.Path) -> None:
         prev = kept.get(g, {})
         e = {"file": f, "lang": lang, "class": cls, "kind": kind, "expr": expr, "count": n,
              "block": prev["block"] if in_slice(prev.get("block"), cls, lang) else SLICE[(cls, lang)]}
-        if prev.get("reason", "").strip():
-            e["reason"] = prev["reason"]
+        chosen = prev.get("reason", "") if g in kept else reason  # a survivor keeps its own (or none), a new group takes the option
+        if chosen.strip():
+            e["reason"] = chosen
         out.append(e)
     (root / LEDGER).parent.mkdir(parents=True, exist_ok=True)
     (root / LEDGER).write_text(json.dumps({"schema": SCHEMA, "census": tool_digest(), "sites": out}, indent=1,
@@ -637,10 +639,11 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--root", default=str(pathlib.Path(__file__).resolve().parent.parent))
     ap.add_argument("--base-ledger", help="a base ledger file instead of git's bases, or none (fixtures)")
     ap.add_argument("--changed", help="the base diff's file names, whitespace-separated (fixtures)")
+    ap.add_argument("--reason", default="", help="with --write-ledger: the reason of the groups the rewrite adds (T1: …)")
     a = ap.parse_args(argv)
     root = pathlib.Path(a.root)
     if a.write_ledger:
-        write_ledger(root)
+        write_ledger(root, a.reason)
         return 0
     notes = []
     if a.base_ledger == "none":

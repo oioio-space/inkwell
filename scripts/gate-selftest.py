@@ -9,7 +9,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 
 
 def load(name, path):
@@ -31,6 +30,7 @@ def without_g4(source):
     assert patched != source, "gate.py has no `def main(argv):` to patch before"
     return patched
 gate = load("gate", HERE / "gate.py")
+testwait = load("testwait", HERE / "testwait.py")
 # Rule G-4 reads the project's history (CANDIDATE_RULE_BASE), absent from this fixture; gate_candidate_rule_test.py tests it.
 gate.candidate_problem = lambda lot, config, root: None
 # Rule G-5 too (FREEZE_RULE_BASE, the same history); gate_rehearse_test.py tests it.
@@ -232,16 +232,38 @@ with tempfile.TemporaryDirectory() as tmp:
     env = dict(base_env, XDG_RUNTIME_DIR=tmp, INKWELL_HEAVY_SLOTS="2", INKWELL_PERF_MAX_LOAD="100000",
                INKWELL_PERF_OUT=tmp + "/out", INKWELL_GATE_CRITERION="probe")
 
+    def signalled(fd, proc, what):
+        """One line on the FIFO fd, or ChildProcessError at once when proc exited first (the file's one bound: TB2b)."""
+        pfd = testwait.pidfd(proc.pid)
+        try:
+            return testwait.wait_fifo(fd, timeout=10, also=pfd, what=what)
+        finally:
+            os.close(pfd)  # proc is not reaped yet (a zombie at worst), so pidfd never returned None
+
     def overlap(mode):
+        # No duration decides the race (TB2b): the holder says when it holds its slots (`started`), holds until told
+        # (`release`), and the other job's own heavy.sh says when it queues (`queued`, its wait file).
         marks = Path(tmp) / mode
         marks.mkdir()
+        started = testwait.open_fifo(marks / "started")
+        release = testwait.open_fifo(marks / "release")
+        queued = testwait.open_fifo(marks / "queued")
         holder = subprocess.Popen([HEAVY, *mode.split("+")[1:], "sh", "-c",
-                                   'touch "$0/started"; sleep 2; date +%s.%N > "$0/end"', str(marks)], env=env)
-        while not (marks / "started").exists():
-            assert holder.poll() is None, "holder exited before starting"
-            time.sleep(0.05)
-        subprocess.run([HEAVY, "sh", "-c", 'date +%s.%N > "$0/other"', str(marks)], env=env, check=True)
-        assert holder.wait() == 0
+                                   'echo > "$0/started"; read -r _ < "$0/release"; date +%s.%N > "$0/end"', str(marks)], env=env)
+        try:
+            signalled(started, holder, "the holder to start")
+            other = subprocess.Popen([HEAVY, "sh", "-c", 'date +%s.%N > "$0/other"', str(marks)],
+                                     env=dict(env, INKWELL_HEAVY_WAIT_FILE=str(marks / "queued")))
+            if mode == "shared":
+                assert other.wait() == 0, "control: the other job must run while the holder holds one slot"
+            else:
+                signalled(queued, other, "the other job to queue behind the exclusive measurement")
+            os.write(release, b"go\n")
+            assert other.wait() == 0 and holder.wait() == 0
+        finally:
+            os.write(release, b"go\n")  # a holder left waiting (an assertion above) is released before the folder goes
+            for fd in (started, release, queued):
+                os.close(fd)
         return float((marks / "other").read_text()) < float((marks / "end").read_text())
 
     assert overlap("shared"), "control: a shared job must leave a slot free"

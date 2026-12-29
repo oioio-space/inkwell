@@ -46,6 +46,7 @@ import posixpath
 import statistics
 import subprocess
 import sys
+import time
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -55,6 +56,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DRIVER = pathlib.Path(__file__).resolve()
 RUNNERS = ("py",)
 FLAGS = ("skipped", "expected_failures")  # unittest passes a run that has these; an unexpected success fails it
+HELD_MS = 5000  # a driver process that outlives its tests' durations by more: a grandchild holds the captured pipes (TB2b)
 SENTINEL = "CLOCK_P99_REPORT "  # the driver's report is its last stdout line, after whatever the tests printed
 
 
@@ -166,11 +168,18 @@ def py_tests(root: pathlib.Path, file: str) -> list[str]:
 
 def py_measure_once(root: pathlib.Path, file: str, target: str | None, wanted: list[str]) -> dict[str, float]:
     """One run of the file (target None) or of one test, the wanted tests' durations from its report."""
+    t = time.monotonic()
     r, report = py_drive(root, file, target)
+    wall = (time.monotonic() - t) * 1000  # the process's wall time, against its tests' durations below
     where = f"{file}::{target or '*'}"
     if r.returncode != 0 or not report.get("ok"):
         raise Problem(f"{where}: the run did not pass (failures {report.get('failures')}, errors {report.get('errors')}, "
                       f"unexpected successes {len(report.get('unexpected_successes', []))})")
+    held = wall - sum(report.get("durations", {}).values())
+    if held > HELD_MS:
+        raise Problem(f"{where}: the process outlived its tests by {held / 1000:.1f} s: a helper process the tests started "
+                      "still held their stdout or stderr (exec the long command, or send its output to /dev/null), or the "
+                      "file's imports and setUpModule/setUpClass, which the durations leave out, take that long")
     for flag in FLAGS:
         hit = [t for t in wanted if t in report.get(flag, [])]
         if hit:

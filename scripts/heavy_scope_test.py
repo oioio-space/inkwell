@@ -10,11 +10,17 @@ import os
 import pathlib
 import signal
 import subprocess
+import sys
+import tempfile
 import time
 import unittest
 import uuid
 
-HEAVY = pathlib.Path(__file__).resolve().parent / "heavy.sh"
+SCRIPTS = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS))
+import testwait  # noqa: E402
+
+HEAVY = SCRIPTS / "heavy.sh"
 
 
 def have_user_systemd():
@@ -27,9 +33,14 @@ def default_signals():
         signal.signal(sig, signal.SIG_DFL)
 
 
+def pids(marker):
+    """The processes whose argv is `sleep <marker>` (argv[0] is sleep, so pgrep -x and the full match agree)."""
+    found = subprocess.run(["pgrep", "-fx", f"sleep {marker}"], capture_output=True, text=True)
+    return [int(pid) for pid in found.stdout.split()]
+
+
 def alive(marker):
-    """True when a process whose argv holds marker exists (argv[0] is sleep, so pgrep -x and the full match agree)."""
-    return subprocess.run(["pgrep", "-fx", f"sleep {marker}"], capture_output=True).returncode == 0
+    return bool(pids(marker))
 
 
 @unittest.skipUnless(have_user_systemd() and not os.environ.get("CI"), "needs a user systemd")
@@ -40,16 +51,24 @@ class JobScope(unittest.TestCase):
         self.addCleanup(lambda: subprocess.run(["pkill", "-fx", f"sleep {self.marker}"]))
         self.env = {k: v for k, v in os.environ.items() if k not in ("CI", "INKWELL_HEAVY_HELD", "INKWELL_HEAVY_SLOT")}  # mise runs this inside a held slot
         self.env["INKWELL_HEAVY_SLOTS"] = "8"  # never wait behind a real job
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.pidfile = pathlib.Path(tmp.name) / "pids"  # the detached sleeps' pids, written by the job's script
 
     def run_heavy(self, script, *, prefix=(), timeout=60):
         return subprocess.run([str(HEAVY), *prefix, "bash", "-c", script], env=self.env, capture_output=True, text=True,
                               timeout=timeout)
 
     def detached(self):
-        return f"setsid sleep {self.marker} </dev/null >/dev/null 2>&1 &"
+        # The sleep's pid goes to a file (no job control: the background child is no group leader, so setsid execs in
+        # place and $! is the sleep's pid): settled() waits on it even before the child has exec'd into `sleep`.
+        return f"setsid sleep {self.marker} </dev/null >/dev/null 2>&1 & echo $! >> {self.pidfile};"
 
     def settled(self):
-        time.sleep(0.5)
+        """True once no process of this test's sleep is left; its exit is the signal (a pidfd, TB2b), not a delay."""
+        recorded = [int(x) for x in self.pidfile.read_text().split()] if self.pidfile.exists() else []
+        for pid in sorted({*recorded, *pids(self.marker)}):
+            testwait.wait_exit(pid, timeout=10, what=f"sleep {self.marker} to be stopped")
         return not alive(self.marker)
 
     def test_detached_child_dies_when_the_command_exits(self):

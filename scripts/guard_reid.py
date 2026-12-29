@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""Move a block's gate-guard overrides to the ids the guard computes now (block TB1c1's retrospective, 2026-12-29).
+"""Cover a block's gate-guard findings with the ids the guard computes now (block TB1c1's retrospective, 2026-12-29;
+TB2b: one override per base).
 
 An override's id is sha256(finding + old + new) of the file it covers: every later edit of that file (a /simplify
 pass, a review fix, a marker) stales it, and the stale id is only found when a guard run fails — in the worktree
 (`scripts/gate.py --base-guard`, base = the merge-base with main), in the pre-push pregate, or in the gate
 rehearsal's witness half and on the merged main, whose base is the block's freeze commit (there the block's gate
-exists, so the block's NEW scripts are gate dependencies too). This script runs the guard on each base, and for
-each failing finding whose (file, finding kind) already has an override naming `decision`, moves that override to
-the new id; a finding with no such override is printed and left (write its override by hand: the reason is a
-human's). The verdict is the guard's exit code after the moves, on every base; nothing is filtered.
+exists, so the block's NEW scripts are gate dependencies too, and a dependency finding names other tasks: the two
+bases give one file two ids). This script runs the guard on each base, and for each failing finding whose (file,
+finding kind) already has an override naming `decision`, ADDS an override with the new id and the same reason (never
+moves one: the other base's id stays valid) — for a whole-file kind only (`gate dependency changed`, `gate machinery
+changed`); a line-level kind (a timeout, a threshold) names a line the reason's author may never have seen, so it is
+printed and left, like any finding with no override (write its override by hand: the reason is a human's). The verdict is the guard's exit code after the additions, on every
+base; nothing is filtered.
 
 Usage: python3 -I scripts/guard_reid.py <decision> [--freeze COMMIT] [--check]
   <decision>  the decision document the block's overrides name (gates/guard-overrides.json, `decision`)
   --freeze    the block's freeze commit: the guard also runs with it as base
-  --check     move nothing, report only
+  --check     add nothing, report only
 """
 import argparse
 import json
@@ -25,6 +29,7 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OVERRIDES = "gates/guard-overrides.json"
 FINDING = re.compile(r"^([0-9a-f]{64}): (\S+): (.+)$", re.M)
+WHOLE_FILE = ("gate dependency changed", "gate machinery changed")  # kinds about the file, not one of its lines
 
 
 def kind(text: str) -> str:
@@ -39,23 +44,30 @@ def findings(output: str) -> list[tuple[str, str, str]]:
     return FINDING.findall(output)
 
 
-def reassign(overrides: list[dict], found: list[tuple[str, str, str]], decision: str) -> tuple[list[str], list[str]]:
-    """Moves each override of `decision` whose (file, kind) matches a finding to the finding's id; returns the moves
-    and the findings no override of `decision` covers."""
-    by_key = {}
+def cover(overrides: list[dict], found: list[tuple[str, str, str]], decision: str) -> tuple[list[str], list[str]]:
+    """Adds, for each whole-file finding no override covers, a copy of an override of `decision` with the same (file,
+    kind) at the finding's id; returns the additions and the findings left (no override of `decision`, or a line-level
+    kind). Nothing is moved or removed: an id valid for another base (main, the freeze commit) keeps covering it."""
+    by_key: dict[tuple[str, str], dict] = {}
     for o in overrides:
         if o.get("decision") == decision:
             file, _, rest = str(o.get("reason", "")).partition(": ")
-            by_key[(file, kind(rest))] = o
-    moves, uncovered = [], []
+            by_key.setdefault((file, kind(rest)), o)
+    ids = {o["id"] for o in overrides}
+    added, uncovered = [], []
     for ident, file, finding in found:
+        if ident in ids:
+            continue
         o = by_key.get((file, kind(finding)))
-        if o is None:
+        # A whole-file kind says the file changed, which the human's reason already explains; a line-level kind (a
+        # timeout, a threshold) names a line the human may never have seen: left for a reason of its own.
+        if o is None or kind(finding) not in WHOLE_FILE:
             uncovered.append(f"{file}: {finding}")
-        elif o["id"] != ident:
-            moves.append(f"{file} ({kind(finding)}): {o['id'][:12]} -> {ident[:12]}")
-            o["id"] = ident
-    return moves, uncovered
+            continue
+        overrides.append({"id": ident, "reason": o["reason"], "decision": decision})
+        ids.add(ident)
+        added.append(f"{file} ({kind(finding)}): + {ident[:12]}")
+    return added, uncovered
 
 
 def guard(args: list[str], root: pathlib.Path) -> tuple[int, str]:
@@ -67,25 +79,27 @@ def main(argv: list[str], root: pathlib.Path = ROOT) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("decision")
     ap.add_argument("--freeze", help="the block's freeze commit, a second base for the guard")
-    ap.add_argument("--check", action="store_true", help="report only, move nothing")
+    ap.add_argument("--check", action="store_true", help="report only, add nothing")
     a = ap.parse_args(argv)
     bases = [("main", ["scripts/gate.py", "--base-guard"])]
     if a.freeze:
         bases.append((f"freeze {a.freeze}", ["scripts/gate-guard.py", "--base", a.freeze]))
     path = root / OVERRIDES
+    runs, written = {}, False
     for label, cmd in bases:
         data = json.loads(path.read_text())
-        _, out = guard(cmd, root)
-        moves, uncovered = reassign(data["overrides"], findings(out), a.decision)
-        for line in moves:
-            print(f"{label}: {'would move' if a.check else 'moved'} {line}")
+        runs[label] = guard(cmd, root)
+        added, uncovered = cover(data["overrides"], findings(runs[label][1]), a.decision)
+        for line in added:
+            print(f"{label}: {'would add' if a.check else 'added'} {line}")
         for line in uncovered:
             print(f"{label}: no override of {a.decision} for {line[:160]}")
-        if moves and not a.check:
+        if added and not a.check:
             path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+            written = True
     worst = 0
     for label, cmd in bases:
-        code, out = guard(cmd, root)
+        code, out = guard(cmd, root) if written else runs[label]  # the verdict is a run on the written file
         print(f"guard, base {label}: {'pass' if code == 0 else 'FAIL'}")
         if code:
             print("\n".join(l for l in out.splitlines() if not l.startswith("OVERRIDE "))[-2000:])

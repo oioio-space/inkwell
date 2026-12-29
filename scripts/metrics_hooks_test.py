@@ -1,14 +1,14 @@
 """Tests of the event hooks of block TM1 (scripts/metrics-lib.sh, heavy.sh, qpush.sh, block_done.py).
 
 What they prove: each script appends one JSON line per event with the fields the report reads; a store that cannot be
-written changes neither the exit code nor the output of the command the hook wraps; the Python emit costs under 5 ms;
-qpush starts the collection detached and does not wait for it. heavy.sh runs with CI=1 (no scratch folders, no cgroup)
+written changes neither the exit code nor the output of the command the hook wraps; the Python emit opens the store
+once per event and never retries; qpush starts the collection detached and does not wait for it. Every wait is on a
+signal (scripts/testwait.py, TB2b): the only durations asserted are ones a sleep guarantees. heavy.sh runs with CI=1 (no scratch folders, no cgroup)
 and its own slot folder, so the tests never touch the machine's slots; they clear the slot the test run itself holds.
 """
 import json
 import os
 import shutil
-import statistics
 import subprocess
 import sys
 import tempfile
@@ -21,6 +21,7 @@ SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
 import block_done  # noqa: E402
 import metrics  # noqa: E402
+import testwait  # noqa: E402
 
 
 class Hooks(unittest.TestCase):
@@ -58,23 +59,50 @@ class Hooks(unittest.TestCase):
             (bin_dir / name).chmod(0o755)
         return scripts / "qpush.sh", dict(self.env, PATH=f"{bin_dir}:{os.environ['PATH']}")
 
+    def before(self):
+        """A recorded instant just before a launch (a file's mtime, TB2b): the job's own instants (its `queued` line,
+        its event's `ts`) come after it, so a wait heavy.sh measured from a stale start is caught without a literal."""
+        mark = self.tmp / "before"
+        mark.touch()
+        return mark.stat().st_mtime
+
     def test_heavy_event_records_wait_run_and_exit_code(self):
-        p = self.heavy("sh", "-c", "echo hello; sleep 0.2; exit 3")
+        wait = self.tmp / "wait"
+        before = self.before()
+        p = self.heavy("sh", "-c", "echo hello; sleep 0.2; exit 3", env=dict(self.env, INKWELL_HEAVY_WAIT_FILE=str(wait)))
         self.assertEqual((p.returncode, p.stdout), (3, "hello\n"))
         (e,) = self.events("heavy")
         self.assertEqual((e["exit"], e["exclusive"]), (3, False))
-        self.assertGreaterEqual(e["run_s"], 0.2)
-        self.assertLess(e["wait_s"], 1.0)
+        self.assertGreaterEqual(e["run_s"], 0.2)  # the run holds a `sleep 0.2`, which never returns early
+        self.assertLessEqual(e["wait_s"] + e["run_s"], e["ts"] - before, "the wait and the run fit between the launch and the event")
+        self.assertFalse(wait.exists(), "the slot was free: the job never queued")
 
     def test_heavy_exclusive_wait_is_recorded(self):
-        holder = subprocess.Popen([str(SCRIPTS / "heavy.sh"), "sleep", "1.5"], env=self.env, stderr=subprocess.DEVNULL)
+        held = testwait.open_fifo(self.tmp / "held")  # the holder says when it holds the only slot (TB2b)
+        self.addCleanup(os.close, held)
+        holder = subprocess.Popen([str(SCRIPTS / "heavy.sh"), "sh", "-c", 'echo > "$0/held"; sleep 1.5; date +%s.%N > "$0/end"',
+                                   str(self.tmp)], env=self.env, stderr=subprocess.DEVNULL)
         self.addCleanup(holder.wait)
-        time.sleep(0.4)  # the holder has the only slot
-        p = self.heavy("--exclusive", "true")
+        holder_fd = testwait.pidfd(holder.pid)
+        self.addCleanup(os.close, holder_fd)
+        testwait.wait_fifo(held, timeout=10, also=holder_fd, what="the holder to take the slot")
+        wait = self.tmp / "wait"
+        before = self.before()
+        p = self.heavy("--exclusive", "sh", "-c", 'date +%s.%N > "$0/start"', str(self.tmp),
+                       env=dict(self.env, INKWELL_HEAVY_WAIT_FILE=str(wait)))
         self.assertEqual(p.returncode, 0, p.stderr)
+        start, end = (float((self.tmp / name).read_text()) for name in ("start", "end"))
+        self.assertGreater(start, end, "the exclusive job ran only once the holder let go")
         (excl,) = [e for e in self.events("heavy") if e["exclusive"]]
-        self.assertGreaterEqual(excl["wait_s"], 0.8)
         self.assertEqual(excl["exit"], 0)
+        # The recorded wait is heavy.sh's own measure, bounded by recorded instants (TB2b): from its `queued` line
+        # (q) to after the holder let go (end) and before the command ran (start); the event carries the file's value.
+        queued, closing = wait.read_text().splitlines()
+        q, seconds = int(queued.split()[2]) / 1e6, float(closing.split()[1])
+        self.assertGreaterEqual(q, before, "the wait began after the launch: q and seconds share heavy.sh's start, so this pins it")
+        self.assertLessEqual(end - q, excl["wait_s"])
+        self.assertLessEqual(excl["wait_s"], start - q)
+        self.assertEqual(excl["wait_s"], seconds)
 
     def test_qpush_event_records_attempt_outcome_and_failing_task(self):
         qpush, env = self.fake_scripts(mise_rc=1)
@@ -103,14 +131,18 @@ class Hooks(unittest.TestCase):
 
     def test_qpush_starts_detached_collect_without_waiting(self):
         marker = self.tmp / "collect-done"
-        fake = f"import sys, time, pathlib\nassert sys.argv[1:] == ['collect']\ntime.sleep(3)\npathlib.Path({str(marker)!r}).write_text('x')\n"
+        # The fake collection holds until the test releases it (one byte on a FIFO the test keeps open, TB2b): at
+        # qpush's return the marker is absent by construction, and a qpush that waited for the collection would block
+        # on the release until its own bound.
+        release = testwait.open_fifo(self.tmp / "release")
+        self.addCleanup(os.close, release)
+        fake = (f"import os, sys, pathlib\nassert sys.argv[1:] == ['collect']\n"
+                f"os.read(os.open({str(self.tmp / 'release')!r}, os.O_RDONLY), 1)\npathlib.Path({str(marker)!r}).write_text('x')\n")
         qpush, env = self.fake_scripts(mise_rc=0, metrics_py=fake)
-        began = time.monotonic()
         p = subprocess.run([str(qpush)], capture_output=True, text=True, env=env, timeout=30)
-        took = time.monotonic() - began
         self.assertEqual((p.returncode, p.stdout), (0, "push ok\n"))
-        self.assertLess(took, 2.0)  # the fake collect sleeps 3 s
         self.assertFalse(marker.exists())
+        os.write(release, b"go")
         deadline = time.monotonic() + 15
         while not marker.exists() and time.monotonic() < deadline:
             time.sleep(0.2)
@@ -137,17 +169,20 @@ class Hooks(unittest.TestCase):
                 self.assertIsNone(metrics.emit("done", block="TM1"))
         self.assertFalse((self.tmp / "ro" / "store").exists())
 
-    def test_python_emit_median_under_5ms_over_50_calls(self):
+    def test_python_emit_opens_the_store_once_per_event_and_never_retries(self):
+        """The cost of emit is one open of the store per event, whether the store can be written or not (the first
+        event on a missing store opens twice: once to learn it is missing, once after creating it); no probe, no
+        retry. A count, where a median of measured durations stood (TB2b)."""
         unwritable = self.tmp / "file"
         unwritable.write_text("")
-        for store in (self.store, unwritable / "store"):
-            with mock.patch.dict(os.environ, {"INKWELL_METRICS_DIR": str(store)}):
-                took = []
-                for i in range(50):
-                    began = time.perf_counter()
+        events = 50
+        for store, opens in ((self.store, events + 1), (unwritable / "store", events)):
+            with mock.patch.dict(os.environ, {"INKWELL_METRICS_DIR": str(store)}), \
+                    mock.patch.object(metrics, "open", create=True, side_effect=open) as opened:
+                for i in range(events):
                     metrics.emit("probe", n=i)
-                    took.append(time.perf_counter() - began)
-            self.assertLess(statistics.median(took), 0.005, store)
+            self.assertEqual(opened.call_count, opens, store)
+        self.assertEqual(len(self.events("probe")), events)
 
 
 if __name__ == "__main__":

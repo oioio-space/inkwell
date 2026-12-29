@@ -10,11 +10,15 @@ import os
 import pathlib
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(SCRIPTS))
+import testwait  # noqa: E402
+
 SCRATCH = SCRIPTS / "scratch.sh"
 USAGE = SCRIPTS / "tmp-usage.sh"
 SHOW = 'printf "%s\\n" "$INKWELL_SCRATCH"'
@@ -74,7 +78,9 @@ class Scratch(unittest.TestCase):
         self.run_scratch("true")
         self.assertTrue(folder.exists(), "its child still holds the lock: the folder is in use")
         os.killpg(proc.pid, signal.SIGKILL)
-        time.sleep(0.2)
+        group = subprocess.run(["pgrep", "-g", str(proc.pid)], capture_output=True, text=True).stdout.split()
+        for pid in group:  # the child's exit is the signal (a pidfd, TB2b), not a delay
+            testwait.wait_exit(int(pid), timeout=10, what="the killed command to be gone")
         self.run_scratch("true")
         self.assertFalse(folder.exists(), "nobody holds it any more: the next run removes it")
 

@@ -29,6 +29,78 @@
         "date": "2026-12-29",
         "evidence": "testdata/clock-bounds/py-qpush-stub-run.json"
       }
+    },
+    {
+      "id": "py-testwait-signal",
+      "what": "a wait of scripts/testwait.py (pidfd, FIFO, event) returns on a signal that is already there or arrives at once; its expiry path is proved through a fake select, never waited out",
+      "value_ms": 10000,
+      "floor_ms": 43,
+      "runs": 99,
+      "subjects": [
+        {
+          "file": "scripts/testwait_test.py",
+          "test": "WaitExit.test_returns_when_the_child_exits"
+        },
+        {
+          "file": "scripts/testwait_test.py",
+          "test": "WaitExit.test_a_process_already_gone_returns_at_once"
+        },
+        {
+          "file": "scripts/testwait_test.py",
+          "test": "WaitExit.test_an_invalid_pid_is_an_error_not_a_gone_process"
+        },
+        {
+          "file": "scripts/testwait_test.py",
+          "test": "WaitExit.test_names_the_process_it_timed_out_on"
+        },
+        {
+          "file": "scripts/testwait_test.py",
+          "test": "WaitExit.test_works_on_a_process_that_is_not_a_child"
+        },
+        {
+          "file": "scripts/testwait_test.py",
+          "test": "WaitFifo.test_a_fresh_fifo_has_nothing_to_read"
+        },
+        {
+          "file": "scripts/testwait_test.py",
+          "test": "WaitFifo.test_returns_what_the_command_writes"
+        },
+        {
+          "file": "scripts/testwait_test.py",
+          "test": "WaitFifo.test_times_out_when_nobody_writes"
+        },
+        {
+          "file": "scripts/testwait_test.py",
+          "test": "WaitFifo.test_a_writer_that_dies_first_fails_at_once"
+        },
+        {
+          "file": "scripts/testwait_test.py",
+          "test": "WaitFifo.test_a_writer_that_wrote_then_left_is_a_signal"
+        },
+        {
+          "file": "scripts/testwait_test.py",
+          "test": "WaitFifo.test_a_signal_sent_before_the_wait_is_not_lost"
+        },
+        {
+          "file": "scripts/testwait_test.py",
+          "test": "WaitFifo.test_a_wait_after_the_writer_left_still_waits"
+        },
+        {
+          "file": "scripts/testwait_test.py",
+          "test": "WaitEvent.test_returns_when_set"
+        },
+        {
+          "file": "scripts/testwait_test.py",
+          "test": "WaitEvent.test_times_out_naming_what_it_waited_for"
+        }
+      ],
+      "measured": {
+        "image": "ghcr.io/oioio-space/inkwell-ci@sha256:aa7c769e8042677f21a6b1faec4cb3f89cff78c1e869811b99896039ee7a687c",
+        "cpus": 4,
+        "memory_gb": 8,
+        "date": "2026-12-29",
+        "evidence": "testdata/clock-bounds/py-testwait-signal.json"
+      }
     }
   ]
 }

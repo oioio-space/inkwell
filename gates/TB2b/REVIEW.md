@@ -37,4 +37,28 @@ Verdict: ACCEPT
 
 ## Code
 
-(after the implementation, before the merge)
+Reviewer: dispatched Orca worker, Claude Opus (`model=opus effort=medium`), blind, reading only (brief and reports in
+the integrator's scratchpad, `tb2b/code-review-brief.md`, `code-review-report.md`, `code-review-report2.md`), on the
+implementation diff after the /simplify pass, with the tools under test read alongside (`heavy.sh`, `metrics-lib.sh`,
+`gate.py`, `refbuild.py`, `scratch.sh`, `qpush.sh`, `metrics.py`).
+
+- round 1 (REJECT: 1 must-fix, 4 should, 4 notes). F1 (must-fix): the bounds `end − q ≤ wait_s ≤ start − q` and
+  `wait_s == seconds` cancel heavy.sh's own start out (`q` and `seconds` share `t_start`), so a wait recorded from a
+  stale start passed, where the dropped `wait_s < 1.0` had failed → a recorded instant before each launch (a file's
+  mtime) pins it: `q ≥ before` in the exclusive test and in `heavy_cap_test.test_wait_file`, `wait_s + run_s ≤ ts −
+  before` in the unqueued test. F2 (should): `settled()` could run `pgrep` between the shell's fork and the sleep's
+  exec → the job's script records `$!`, `settled()` waits on it too. F3 (should): `guard_reid.py` copied a human's
+  reason to line-level findings that human never saw → copies for whole-file kinds only, or for a text already
+  covered on another base. F4 (should): three override reasons contradicted the diff → rewritten. F5 (should,
+  pre-existing): `test_wait_file`'s holder window of 1 s → set aside for TB2c (the `hold_slot(1, end=end)` shape is
+  frozen). Notes: N1 (`overlap`'s `finally` on an already failing run: set aside), N2 (the harness's held-pipes
+  message also fits a long `setUpModule`: the message names it), N3 (the `ledger` criterion's comment said `*`
+  subject: fixed before the freeze), N4 (`testwait.py` edited after the measurement: noted in SIMPLIFY.md).
+- round 2 (ACCEPT, 2 should): F1, F2 and F4 fixed — `q ≥ before` pins the start of the wait from below in both
+  tests; F3's line-level exception was dead code (the guard never lists a covered finding among its failing lines)
+  → removed, whole-file kinds only; and F5 had been set aside for a frozen shape the gate does not hold → applied
+  (the holder of `test_wait_file` holds until the probe's own `queued` line is read from the wait FIFO, then is
+  released). The `guard_reid_test.py` override reason refreshed; the two `heavy_cap_test.py` line-level overrides
+  rewritten by hand at each edit (as the tool now requires).
+
+Verdict: ACCEPT

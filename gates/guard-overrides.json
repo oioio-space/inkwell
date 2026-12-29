@@ -4899,6 +4899,256 @@
       "id": "832d7d427bcea41bfdb6e08ef1047dd9a749d4e0fa89c0ca548d3f4e2ff186e0",
       "reason": "mise.toml: timeout expression removed or rewritten: the test:py run list (TB1c1 retrospective, 2026-12-29: one test file added to the scripts entry, its cap of 1800 s unchanged; the guard keys the list by its text)",
       "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "61b87576c7bbb9785b9022cc77fb0897ef2692a21ed90260f7f8e4b252c10b88",
+      "reason": "mise.toml: gate dependency changed: mise task test:py (TB2b: the scripts entry runs scripts/testwait_test.py; no entry removed)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "ce31abf5d40eef248a75ef38f2b52e25fd8d49543d8c8acbce7c0ca4502201b2",
+      "reason": "mise.toml: timeout expression removed or rewritten: the test:py scripts entry gains scripts/testwait_test.py in its list (TB2b); its cap `--timeout -k 5 1800` is unchanged",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "47761ca9c0f37444e69ef187e2cad8dcafd828816907551bdf09481dbdb13ad0",
+      "reason": "scripts/candidate_run_test.py: gate dependency changed (TB2b: CR-7's `< 15` elapsed cost becomes one literal `timeout=15` on every `check()`; every assertion kept)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "e3ff4819dac44decc4ab6fd169ac8e0ee7370c4d0af1c3093bc2ff3b8609faed",
+      "reason": "scripts/clock_lint.py: gate dependency changed (TB2b: `--reason` for the groups `--write-ledger` adds; the check is untouched)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "ace6ab9b28c6b65e5b2d552984764b05318c46c9473541382b65a2efa394feb5",
+      "reason": "scripts/clock_lint_test.py: gate dependency changed (TB2b: one Ledger case added for --reason, none changed)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "719a22b43b3fc0b91663574bb1a544651ebaa93719dce22e8e93fb7817533944",
+      "reason": "scripts/clock_p99.py: gate dependency changed (TB2b: a driver process that outlives its tests' durations by more than HELD_MS is a Problem; the measurement itself unchanged)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "38d73c18a862d4554fa8ec7376bef47b3f05e75f3ba709cb2c861ac992cba836",
+      "reason": "scripts/clock_p99_test.py: gate dependency changed (TB2b: one Measure case added for the held pipes, none changed)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "ce3a50f9cd58cf7e14d23e84752f0975614ac171adb2c653b4f6894e113c5a80",
+      "reason": "scripts/gate-selftest.py: gate dependency changed (TB2b: overlap() decides the race by three FIFOs and the other job's wait file, no 2 s window nor 50 ms poll; the same two verdicts asserted)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "ca0f50e123c636d2dcc0507d653a639158d82ec7ffaf890df61756240aea8c44",
+      "reason": "scripts/gate-selftest.py: gate machinery changed (TB2b: the self-test's overlap() waits on signals; no gate rule, fixture or expected verdict changed)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "f9ae882b2cfef194553347a4a3aaa7b1d4407ee5238d78cf0ee728e43aee7fd6",
+      "reason": "scripts/gate_deadline_test.py: gate dependency changed (TB2b: the deadline test reads `sentinel/slept` instead of a shifted real clock; the stopped group and the absent `after` are still asserted)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "f77d123dc3c8128f82bc5c503f243304bc4ee216ca4207464d55adfbe31cb515",
+      "reason": "scripts/gate_deadline_test.py: gate machinery changed (TB2b: a test of gate.py's deadline, not gate.py; the new `slept` sentinel proves the criterion was cut short)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "cc9c9b5a9718aab06858ba4bf7f2f249a47082a1e771858004da68b396b515f0",
+      "reason": "scripts/heavy_cap_test.py: gate dependency changed (TB2b: check_cap and test_wait_file compare recorded instants instead of `time.monotonic()` elapsed; the two caps 2 s and 1 s are still asserted with exit 0 and 124)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "6d88f8e4918adf2a297f7f35a2f9b41baa69235f728bbb573a3ad8b348533d5b",
+      "reason": "scripts/heavy_cap_test.py: timeout expression removed or rewritten: the `--timeout 2 true` and `--timeout 1 sleep 3` probes become `--timeout 2 sh -c 'date > start'` and `--timeout 1 sh -c 'sleep 3; touch done'` (TB2b); the same caps, the verdicts read from the files",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "1b549179d60a6899392023acc3acf3d212e68f79deb9fb12bb591bbcf32f2e42",
+      "reason": "scripts/heavy_cap_test.py: timeout expression removed or rewritten: the `--timeout 2 true` and `--timeout 1 sleep 3` probes become `--timeout 2 sh -c 'date > start'` and `--timeout 1 sh -c 'sleep 3; touch done'` (TB2b); the same caps, the verdicts read from the files",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "9d099c44785f6efb1b3604a7b464624777ecac612d955655d459254222bfb15f",
+      "reason": "scripts/heavy_scope_test.py: gate dependency changed (TB2b: settled() waits on the pidfd of each detached sleep, found by pgrep or recorded by the job's script, under a `timeout=10` bound instead of `time.sleep(0.5)`; the assertion unchanged)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "579c8de6de318d978f6814632714b75fb2eb98cbe61521ee308cfbca3b29ecab",
+      "reason": "scripts/metrics_hooks_test.py: gate dependency changed (TB2b: the exclusive wait, the unqueued wait, the detached collect and the emit cost are proved by recorded instants (a launch mark, heavy.sh's queued line, the event's ts), a release FIFO and a count; the `wait_s < 1.0` literal becomes `wait_s + run_s <= ts - before`)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "5954fb230ff58dfb9a040574def061eb54751963d3f19075113028aa62a0f77e",
+      "reason": "scripts/perf/refbuild_test.py: gate dependency changed (TB2b: the three builders arrive on an Event set by the third, `len(arrivals) == 3`, no sleep; max_active == 1 and one build kept)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "cc5e5717b0683e18b015706df60cbb7aa8037c7f3ed409082206e7b2e32866c9",
+      "reason": "scripts/perf/refbuild_test.py: gate machinery changed (TB2b: a test of refbuild.py's lock, not refbuild.py)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "02984a7d5cee6afec58da8615258f6a86a31814c1545ba507f2f93de4075ccf2",
+      "reason": "scripts/scratch_test.py: gate dependency changed (TB2b: after killpg the test waits on the pidfd of each remaining member of the group (`pgrep -g`) under `timeout=10` instead of `time.sleep(0.2)`)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "988c5c9b8087f1f1002e1d6e474dc025bae6dec14385bef2e91fb692b7d65c1c",
+      "reason": "testdata/clock-bounds-legacy.json: timeout increased: the ledger rewritten by `clock_lint.py --write-ledger --reason` (TB2b): its Python cost and misuse entries leave, the converted files' `timeout-arg` liveness groups enter with their T1 reason; the guard reads a changed count as a raised timeout; `clock_lint.py --check` proves the ratchet",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "18da69f3a22fe942a6d8209f05c5175ccee8d3a3cef334531e2a49293d08ce5e",
+      "reason": "scripts/testwait.py: gate dependency changed (TB2b: new; the wait module the gate specifies: pidfd, wait_exit, open_fifo, wait_fifo, wait_event)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "971ec6715f93366b50fc5968fae7f4de51636438ee143a290394d30d8ee6a00b",
+      "reason": "scripts/testwait_test.py: gate dependency changed (TB2b: new; the module's tests, 14 cases, run by py-tests and the row py-testwait-signal's subjects)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "0c914b8a20dd3894eb79d0f1614e7b5b2607d138e95b2bdad9ff045b7ba0d22c",
+      "reason": "scripts/guard_reid_test.py: gate dependency changed (TB2b: the Reassign class becomes Cover: three cases rewritten for the add-per-base, whole-file-only semantics, one added)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "42daa5c54f1aea682e94e6d6013533c6ca93edeaf4e54804a1f6a4dbc8a96418",
+      "reason": "mise.toml: gate dependency changed: mise task test:py (TB2b: the scripts entry runs scripts/testwait_test.py; no entry removed)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "bfaf2dd501d10af60efaba38c8c873dbedc3b0af9912e642fa1044e5fdca8200",
+      "reason": "mise.toml: timeout expression removed or rewritten: the test:py scripts entry gains scripts/testwait_test.py in its list (TB2b); its cap `--timeout -k 5 1800` is unchanged",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "eea30daa60d8537b930c9433f83be56068b8c727792c52bc5090e5a874cd6981",
+      "reason": "scripts/guard_reid.py: gate dependency changed (TB2b retrospective: the tool adds one override per base instead of moving one, so main's and the freeze commit's ids both stay covered)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "eb69928f4fd002356e32f8f34d86235e459dac63d5f9290736985f75bb1a315a",
+      "reason": "scripts/guard_reid_test.py: gate dependency changed (TB2b: the Reassign class becomes Cover: three cases rewritten for the add-per-base, whole-file-only semantics, one added)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "2562dd281ce65a3f3032343bb66e61f23670da4ad47e19a6703b39a3c9cff6f0",
+      "reason": "scripts/clock_lint.py: gate dependency changed (TB2b: `--reason` for the groups `--write-ledger` adds; the check is untouched)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "c4934e8fc5b3a423a28cecb82ae538f2c05a553114e2e072dd71b5a897fdba84",
+      "reason": "scripts/clock_p99.py: gate dependency changed (TB2b: a driver process that outlives its tests' durations by more than HELD_MS is a Problem; the measurement itself unchanged)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "8b42df07418624fab0b8072760413f2933a3ffe8ac148ed970f952fd78eb72e3",
+      "reason": "scripts/clock_p99_test.py: gate dependency changed (TB2b: one Measure case added for the held pipes, none changed)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "45090981f63247484ed647cd2e1065a5de61c3d14943332e22b01bc347b4abaf",
+      "reason": "scripts/gate-selftest.py: gate dependency changed (TB2b: overlap() decides the race by three FIFOs and the other job's wait file, no 2 s window nor 50 ms poll; the same two verdicts asserted)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "b7e743badcf09739fd1c424588ccd63c60ad52cd85e992795abe10a1977b4805",
+      "reason": "scripts/gate-selftest.py: gate machinery changed (TB2b: the self-test's overlap() waits on signals; no gate rule, fixture or expected verdict changed)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "eaa996277ce8db1a816a559de35788f07117f8ee00029601759ba24d725bca1a",
+      "reason": "scripts/heavy_cap_test.py: gate dependency changed (TB2b: check_cap and test_wait_file compare recorded instants instead of `time.monotonic()` elapsed; the two caps 2 s and 1 s are still asserted with exit 0 and 124)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "6ba7f1626de0a6344261ea8c17b7f92c10a1ab36af4315ee9177baffb5ca8fcf",
+      "reason": "scripts/heavy_cap_test.py: timeout expression removed or rewritten: the `--timeout 2 true` and `--timeout 1 sleep 3` probes become `--timeout 2 sh -c 'date > start'` and `--timeout 1 sh -c 'sleep 3; touch done'` (TB2b); the same caps, the verdicts read from the files",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "5f6153a478ecb0d67fdb7936a869be8ecfcb9d9b00d961bc5dc158233414329b",
+      "reason": "scripts/heavy_cap_test.py: timeout expression removed or rewritten: the `--timeout 2 true` and `--timeout 1 sleep 3` probes become `--timeout 2 sh -c 'date > start'` and `--timeout 1 sh -c 'sleep 3; touch done'` (TB2b); the same caps, the verdicts read from the files",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "f513be1a6c27986cf67ffca6ddc946f41c3ec68644e019c840abd90d7c842921",
+      "reason": "scripts/metrics_hooks_test.py: gate dependency changed (TB2b: the exclusive wait, the unqueued wait, the detached collect and the emit cost are proved by recorded instants (a launch mark, heavy.sh's queued line, the event's ts), a release FIFO and a count; the `wait_s < 1.0` literal becomes `wait_s + run_s <= ts - before`)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "3c115d97d8cb82767ec031976359f2cb57701e49b831f0154f691f8381b7e9bb",
+      "reason": "scripts/guard_reid.py: gate dependency changed (TB2b retrospective: the tool adds one override per base instead of moving one, so main's and the freeze commit's ids both stay covered)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "9d2cb4b4dc09bc4a637bd05f372f2d57e14db27df15532dd16098c655893a2bf",
+      "reason": "scripts/guard_reid_test.py: gate dependency changed (TB2b: the Reassign class becomes Cover: three cases rewritten for the add-per-base, whole-file-only semantics, one added)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "ef21bdd45670543e764f595b6623ce56338fa46a35eae985c2de7a050c758e44",
+      "reason": "scripts/testwait.py: gate dependency changed (TB2b: new; the wait module the gate specifies: pidfd, wait_exit, open_fifo, wait_fifo, wait_event)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "64066a550f562b5968363c9638a2d5e707855e042f05bedbaf8810539e6404f7",
+      "reason": "scripts/clock_p99.py: gate dependency changed (TB2b: a driver process that outlives its tests' durations by more than HELD_MS is a Problem; the measurement itself unchanged)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "53ee4ad92c67dbc5bb2d9d7b31cf2e279d9bdba106d1fa20abecc024be3e3ec0",
+      "reason": "scripts/heavy_cap_test.py: gate dependency changed (TB2b: check_cap and test_wait_file compare recorded instants instead of `time.monotonic()` elapsed; the two caps 2 s and 1 s are still asserted with exit 0 and 124)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "c5628c4db9020f071b783064aaebadd0b8c1461d6af41fbb04b7d145568bf45e",
+      "reason": "scripts/heavy_scope_test.py: gate dependency changed (TB2b: settled() waits on the pidfd of each detached sleep, found by pgrep or recorded by the job's script, under a `timeout=10` bound instead of `time.sleep(0.5)`; the assertion unchanged)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "c00462d0eac37e7e6dc1df9e3aa77c76b0758d78eb9d3c210afa59b8ca38313f",
+      "reason": "scripts/metrics_hooks_test.py: gate dependency changed (TB2b: the exclusive wait, the unqueued wait, the detached collect and the emit cost are proved by recorded instants (a launch mark, heavy.sh's queued line, the event's ts), a release FIFO and a count; the `wait_s < 1.0` literal becomes `wait_s + run_s <= ts - before`)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "35384f48040658e43068c4d5f8cc6ed86a26e1f24466a0d39bca3e44d798860d",
+      "reason": "scripts/guard_reid.py: gate dependency changed (TB2b retrospective: the tool adds one override per base instead of moving one, so main's and the freeze commit's ids both stay covered)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "78ec3d74b68e792a09dcfb4e5af7e469e2252ed6a804bb6f2cc21eaf7a76f007",
+      "reason": "scripts/guard_reid_test.py: gate dependency changed (TB2b: the Reassign class becomes Cover: three cases rewritten for the add-per-base, whole-file-only semantics, one added)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "0913236dad6b6101265d4e05e1eab460ff82e9c557363787e682f5e511abe7d6",
+      "reason": "scripts/heavy_cap_test.py: timeout expression removed or rewritten: the `--timeout 2 true` probe becomes `--timeout 2 sh -c 'date > start'` (TB2b; re-covered after the code review's `before` instant and FIFO-released holder): the same cap, the verdict read from the files",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "253ce41d3277112cd52e56237f6546e3a9b272464fd4a5050d37a27403f3bc02",
+      "reason": "scripts/heavy_cap_test.py: timeout expression removed or rewritten: the `--timeout 1 sleep 3` probe becomes `--timeout 1 sh -c 'sleep 3; touch done'` (TB2b; re-covered after the code review's `before` instant and FIFO-released holder): the same cap, exit 124 and `done` absent",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "71109af991bf487a855f6b5cae90378d74346ebe81fb24c4c00417c5be8f9f21",
+      "reason": "scripts/heavy_cap_test.py: gate dependency changed (TB2b: check_cap and test_wait_file compare recorded instants instead of `time.monotonic()` elapsed; the two caps 2 s and 1 s are still asserted with exit 0 and 124)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "2f65f98ae84a54a21c6b2f751285cb0c4cec099212c7b3076405f4596d427f78",
+      "reason": "scripts/guard_reid.py: gate dependency changed (TB2b retrospective: the tool adds one override per base instead of moving one, so main's and the freeze commit's ids both stay covered)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "18b793f2d5f1f95e69bff7dfc111d5e2564a3e7dea74444ddd86cb370ad42d29",
+      "reason": "scripts/guard_reid_test.py: gate dependency changed (TB2b: the Reassign class becomes Cover: three cases rewritten for the add-per-base, whole-file-only semantics, one added)",
+      "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
     }
   ]
 }

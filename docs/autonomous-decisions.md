@@ -1601,3 +1601,20 @@ mutants and tests green at the question); TB2c has no block depending on it and 
 rule of 2026-12-22 (serial blocks) says the same.
 **Alternatives.** Keeping TB2c first (the TB2 series closed in one go): nothing in the product gains from it now;
 dropping TB2c: its registry residue stays, the lint keeps refusing new undeclared Python bounds either way.
+
+## 2026-12-29 — ORC4 (the Orca alignment) lands right after TB2b, before the product blocks
+
+- Decision: the seven measured gaps between the ORC1 method and the real use of Orca (no Run per block since
+  2026-12-13, block worktrees invisible to Orca, board status never set, a second review worker instead of a
+  `send` follow-up, the read-only « main CI red » automation off since 2026-12-12, settled workers never released,
+  an ORC1 verdict never measured) form one light block, ORC4, placed right after TB2b and bounded to one day; items
+  that need a measurement (where `orca worktree create` puts a tree) get a gate criterion, the others are process
+  edits (`scripts/worktree.sh`, `scripts/candidate.sh`, `docs/executors.md`, the ORC1 document).
+- Why: the user asked twice (W113 on 2026-12-20, W118 on 2026-12-29); the W113 remainder « alignement Orca » had
+  no block identifier, which is exactly the slip the inventory rule forbids, and each item is small and proven
+  (the CLI's own output on 2026-12-29). The « product before new tooling » rule of 2026-12-22 yields here to a
+  repeated request on process already decided (W98: Orca at 100 %), with a hard time box.
+- Alternatives set aside: folding the items into TB2b's retrospective (they touch scripts and an automation, so
+  they need their own diff and review); deferring behind MB4, LOB2 and QT1 (a third reminder would follow; the items
+  do not block those blocks either way); re-enabling « resources high » too (the 2026-12-12 incident was that
+  agent's; `heavy.sh` cgroups already bound memory).

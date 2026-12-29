@@ -10,7 +10,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 
 SCRIPT = pathlib.Path(__file__).resolve().parent / "candidate_run.py"
@@ -75,8 +74,9 @@ class CandidateRun(unittest.TestCase):
         write_run(self.api, rid, self.sha, jobs, total, **run)
 
     def check(self, lot="L"):
+        # Every check is bounded (TB2b): a script that ignored its own budget (CR-7) fails here instead of hanging.
         return subprocess.run([sys.executable, "-I", str(SCRIPT), lot], cwd=self.root, env=self.env,
-                              capture_output=True, text=True)
+                              capture_output=True, text=True, timeout=15)
 
     def assert_refused(self, pattern):
         out = self.check()
@@ -261,21 +261,18 @@ class CandidateRun(unittest.TestCase):
         self.assertNotRegex(self.check().stderr, r"run 7:")
 
     def test_cr7_a_call_past_the_deadline_is_a_reported_problem(self):
-        """CR-7 a `gh api` call, then a `git fetch`, that outlives the budget is reported naming the run, within it."""
+        """CR-7 a `gh api` call, then a `git fetch`, that outlives the budget is reported naming the run, within it:
+        `check()` is bounded (a liveness bound, TB2b), so a script that ignored its budget fails there."""
         self.env["INKWELL_CANDIDATE_RUN_BUDGET"] = "2"
         base = f"repos_{REPO.replace('/', '_')}_actions_runs_7"
         (self.api / f"{base}.json.hang").write_text("")
-        start = time.monotonic()
         self.assert_refused(r"run 7: gh api .*out of the 2 s budget")
-        self.assertLess(time.monotonic() - start, 15)
         (self.api / f"{base}.json.hang").unlink()
         # A head missing locally is fetched from origin; an origin that never answers runs out of the budget too.
         self.answer(7, head_sha="0" * 40)
         git(self.root, "remote", "add", "origin", "ssh://hang.invalid/repo")
         self.env["GIT_SSH_COMMAND"] = "exec sleep 30 #"  # git appends host and command: commented out
-        start = time.monotonic()
         self.assert_refused(r"run 7: git fetch origin 000000000000: out of the 2 s budget")
-        self.assertLess(time.monotonic() - start, 15)
 
     def test_invalid_lot_name_is_refused(self):
         out = self.check("../L")

@@ -9,9 +9,13 @@ XDG_RUNTIME_DIR holds the slot locks, INKWELL_HEAVY_SLOTS is 1, and a sleeper ho
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import testwait  # noqa: E402
 
 HEAVY = pathlib.Path(__file__).resolve().parent / "heavy.sh"
 
@@ -29,9 +33,14 @@ class HeavyTimeout(unittest.TestCase):
     def heavy(self, *args, **kw):
         return subprocess.run([str(HEAVY), *args], env=self.env, capture_output=True, text=True, timeout=60, **kw)
 
-    def hold_slot(self, seconds, *flags):
-        """A heavy job that holds the only slot (every slot with --exclusive) for `seconds`."""
-        p = subprocess.Popen([str(HEAVY), *flags, "sleep", str(seconds)], env=self.env,
+    def hold_slot(self, seconds, *flags, end=None, release=None):
+        """A heavy job that holds the only slot (every slot with --exclusive) for `seconds`, or, with `release` (a FIFO
+        path), until a line arrives there; with `end`, a path, it records the instant it lets go there."""
+        if release is not None:
+            command = ["sh", "-c", 'read -r _ < "$1"; date +%s.%N > "$0"', str(end), str(release)]
+        else:
+            command = ["sleep", str(seconds)] if end is None else ["sh", "-c", f'sleep {seconds}; date +%s.%N > "$0"', str(end)]
+        p = subprocess.Popen([str(HEAVY), *flags, *command], env=self.env,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: (p.kill(), p.wait()))
         lock = self.runtime / "inkwell-heavy" / "slot-0.lock"
@@ -42,16 +51,16 @@ class HeavyTimeout(unittest.TestCase):
         self.fail("the sleeper never took the slot")
 
     def check_cap(self, *flags):
-        # The queue wait (about 6 s: heavy.sh polls every 5 s) is longer than the 2 s cap and must not count.
-        self.hold_slot(3 if flags else 1, *flags)  # shared: heavy.sh polls every 5 s; exclusive: blocks on the lock
-        t = time.monotonic()
-        r = self.heavy(*flags, "--timeout", "2", "true")
+        # The queue wait (3 s held, about 6 s shared since heavy.sh polls every 5 s) is longer than the 2 s cap and must
+        # not count: the job starts after the holder let go (two recorded instants, TB2b) and still exits 0.
+        end, start, done = (self.runtime / name for name in ("end", "start", "done"))
+        self.hold_slot(3, *flags, end=end)
+        r = self.heavy(*flags, "--timeout", "2", "sh", "-c", 'date +%s.%N > "$0"', str(start))
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertGreater(time.monotonic() - t, 2, "the test did not wait for the slot")
-        t = time.monotonic()
-        r = self.heavy(*flags, "--timeout", "1", "sleep", "3")
+        self.assertGreater(float(start.read_text()), float(end.read_text()), "the job ran only once the holder let go")
+        r = self.heavy(*flags, "--timeout", "1", "sh", "-c", 'sleep 3; touch "$0"', str(done))
         self.assertEqual(r.returncode, 124, r.stderr)
-        self.assertLess(time.monotonic() - t, 3, "stopped at the cap, not at the end of the command")
+        self.assertFalse(done.exists(), "stopped at the cap, before the command's own end")
         r = self.heavy(*flags, "--timeout", "-k", "1", "5", "bash", "-c", "exit 7")
         self.assertEqual(r.returncode, 7, "the command's status is kept; -k K N is accepted")
 
@@ -66,7 +75,7 @@ class HeavyTimeout(unittest.TestCase):
         self.assertEqual(r.returncode, 124)
 
     def waits(self, wait):
-        """The wait file as {pid: [line, …]}; each job writes `queued <pid> <epoch µs>`, then `<pid> <seconds>`."""
+        """The wait file as {pid: (queued at, seconds)}; each job writes `queued <pid> <epoch µs>`, then `<pid> <seconds>`."""
         jobs = {}
         for line in wait.read_text().splitlines():
             pid = line.split()[-2]
@@ -75,20 +84,44 @@ class HeavyTimeout(unittest.TestCase):
             self.assertEqual(len(lines), 2, lines)
             self.assertRegex(lines[0], rf"^queued {pid} \d{{16,}}$")
             self.assertRegex(lines[1], rf"^{pid} \d+(\.\d+)?$")
-        return {pid: float(lines[1].split()[1]) for pid, lines in jobs.items()}
+        return {pid: (int(lines[0].split()[2]) / 1e6, float(lines[1].split()[1])) for pid, lines in jobs.items()}
 
     def test_wait_file(self):
         """Block FR1: with INKWELL_HEAVY_WAIT_FILE set, the outermost job appends `queued <pid> <epoch µs>`, then
         `<pid> <seconds waited>` when it queued, nothing when it did not, and --exclusive always reports; no command and
         no nested call inherits the variable."""
-        wait = self.runtime / "wait"
-        probe = ("sh", "-c", 'echo "${INKWELL_HEAVY_WAIT_FILE-unset}"')
-        self.hold_slot(1)  # started without the variable: the sleeper writes nothing
+        wait, end, start = (self.runtime / name for name in ("wait", "end", "start"))
+        probe = ("sh", "-c", 'echo "${INKWELL_HEAVY_WAIT_FILE-unset}"; date +%s.%N > "$0"', str(start))
+        # The wait file is a FIFO the test holds open: heavy.sh appends its two lines there, and the test reads the
+        # probe's own `queued` line before releasing the holder (no window a slow preamble could miss, TB2b).
+        wait_fd = testwait.open_fifo(wait)
+        release = testwait.open_fifo(self.runtime / "release")
+        self.addCleanup(os.close, release)
+        self.hold_slot(0, end=end, release=self.runtime / "release")  # started without the variable: the holder writes nothing
         self.env["INKWELL_HEAVY_WAIT_FILE"] = str(wait)
-        r = self.heavy(*probe)
-        self.assertEqual((r.returncode, r.stdout.strip()), (0, "unset"), r.stderr)
-        [seconds] = self.waits(wait).values()
-        self.assertGreater(seconds, 1, "the job queued behind the sleeper")
+        before = (self.runtime / "before")
+        before.touch()
+        before = before.stat().st_mtime  # a recorded instant before the launch: the queue began after it (TB2b)
+        job = subprocess.Popen([str(HEAVY), *probe], env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        job_fd = testwait.pidfd(job.pid)
+        try:
+            queued = testwait.wait_fifo(wait_fd, timeout=10, also=job_fd, what="the probe to queue behind the holder")
+        finally:
+            os.close(job_fd)
+        os.write(release, b"go\n")
+        out, err = job.communicate(timeout=60)
+        self.assertEqual((job.returncode, out.strip()), (0, "unset"), err)
+        closing = os.read(wait_fd, 4096)  # written when the slot was taken, before the command ran: there already
+        os.close(wait_fd)
+        self.assertRegex(queued, rb"^queued \d+ \d{16,}\n$")
+        self.assertRegex(closing, rb"^\d+ \d+(\.\d+)?\n$")
+        q, seconds = int(queued.split()[2]) / 1e6, float(closing.split()[1])
+        # The recorded wait is bounded by recorded instants (TB2b): it began at q (heavy.sh's own queued line, after
+        # the launch mark) and ended after the holder let go (end) and before the command ran (start).
+        end, start = (float(p.read_text()) for p in (end, start))
+        self.assertGreaterEqual(q, before, "the wait began after the launch (q and seconds share heavy.sh's start)")
+        self.assertLessEqual(end - q, seconds, "the wait outlasted the holder")
+        self.assertLessEqual(seconds, start - q)
         wait.unlink()
         r = self.heavy(*probe)
         self.assertEqual((r.returncode, r.stdout.strip()), (0, "unset"), r.stderr)

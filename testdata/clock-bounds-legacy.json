@@ -8717,12 +8717,12 @@
   {
    "file": "scripts/candidate_run_test.py",
    "lang": "py",
-   "class": "cost",
-   "kind": "upper-elapsed",
+   "class": "liveness",
+   "kind": "timeout-arg",
    "expr": "15",
-   "count": 2,
-   "block": "TB2b",
-   "reason": "T2: the census scans the Python tooling tests since TB2a"
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T1: TB2b converted a sleep/elapsed into a wait on a signal under a bound"
   },
   {
    "file": "scripts/candidate_test.py",
@@ -8827,22 +8827,12 @@
   {
    "file": "scripts/gate-selftest.py",
    "lang": "py",
-   "class": "misuse",
-   "kind": "sleep",
-   "expr": "0.05",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "10",
    "count": 1,
-   "block": "TB2b",
-   "reason": "T2: the census scans the Python tooling tests since TB2a"
-  },
-  {
-   "file": "scripts/gate_deadline_test.py",
-   "lang": "py",
-   "class": "cost",
-   "kind": "upper-elapsed",
-   "expr": "20",
-   "count": 1,
-   "block": "TB2b",
-   "reason": "T2: the census scans the Python tooling tests since TB2a"
+   "block": "TB2c",
+   "reason": "T1: TB2b converted a sleep/elapsed into a wait on a signal under a bound"
   },
   {
    "file": "scripts/gate_deadline_test.py",
@@ -8887,32 +8877,22 @@
   {
    "file": "scripts/heavy_cap_test.py",
    "lang": "py",
-   "class": "cost",
-   "kind": "lower-elapsed",
-   "expr": "2",
-   "count": 1,
-   "block": "TB2b",
-   "reason": "T2: the census scans the Python tooling tests since TB2a"
-  },
-  {
-   "file": "scripts/heavy_cap_test.py",
-   "lang": "py",
-   "class": "cost",
-   "kind": "upper-elapsed",
-   "expr": "3",
-   "count": 1,
-   "block": "TB2b",
-   "reason": "T2: the census scans the Python tooling tests since TB2a"
-  },
-  {
-   "file": "scripts/heavy_cap_test.py",
-   "lang": "py",
    "class": "liveness",
    "kind": "count-poll",
    "expr": "range(100) * (0.1)",
    "count": 2,
    "block": "TB2c",
    "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/heavy_cap_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "10",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T1: TB2b converted a sleep/elapsed into a wait on a signal under a bound"
   },
   {
    "file": "scripts/heavy_cap_test.py",
@@ -8930,7 +8910,7 @@
    "class": "liveness",
    "kind": "timeout-arg",
    "expr": "60",
-   "count": 2,
+   "count": 3,
    "block": "TB2c",
    "reason": "T2: the census scans the Python tooling tests since TB2a"
   },
@@ -8979,6 +8959,16 @@
    "lang": "py",
    "class": "liveness",
    "kind": "timeout-arg",
+   "expr": "10",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T1: TB2b converted a sleep/elapsed into a wait on a signal under a bound"
+  },
+  {
+   "file": "scripts/heavy_scope_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
    "expr": "30",
    "count": 1,
    "block": "TB2c",
@@ -8992,16 +8982,6 @@
    "expr": "timeout",
    "count": 1,
    "block": "TB2c",
-   "reason": "T2: the census scans the Python tooling tests since TB2a"
-  },
-  {
-   "file": "scripts/heavy_scope_test.py",
-   "lang": "py",
-   "class": "misuse",
-   "kind": "sleep",
-   "expr": "0.5",
-   "count": 1,
-   "block": "TB2b",
    "reason": "T2: the census scans the Python tooling tests since TB2a"
   },
   {
@@ -9037,32 +9017,22 @@
   {
    "file": "scripts/metrics_hooks_test.py",
    "lang": "py",
-   "class": "cost",
-   "kind": "elapsed-use",
-   "expr": "",
-   "count": 1,
-   "block": "TB2b",
-   "reason": "T2: the census scans the Python tooling tests since TB2a"
-  },
-  {
-   "file": "scripts/metrics_hooks_test.py",
-   "lang": "py",
-   "class": "cost",
-   "kind": "upper-elapsed",
-   "expr": "2.0",
-   "count": 1,
-   "block": "TB2b",
-   "reason": "T2: the census scans the Python tooling tests since TB2a"
-  },
-  {
-   "file": "scripts/metrics_hooks_test.py",
-   "lang": "py",
    "class": "liveness",
    "kind": "deadline",
    "expr": "15",
    "count": 1,
    "block": "TB2c",
    "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/metrics_hooks_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "10",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T1: TB2b converted a sleep/elapsed into a wait on a signal under a bound"
   },
   {
    "file": "scripts/metrics_hooks_test.py",
@@ -9082,16 +9052,6 @@
    "expr": "60",
    "count": 1,
    "block": "TB2c",
-   "reason": "T2: the census scans the Python tooling tests since TB2a"
-  },
-  {
-   "file": "scripts/metrics_hooks_test.py",
-   "lang": "py",
-   "class": "misuse",
-   "kind": "sleep",
-   "expr": "0.4",
-   "count": 1,
-   "block": "TB2b",
    "reason": "T2: the census scans the Python tooling tests since TB2a"
   },
   {
@@ -9157,22 +9117,12 @@
   {
    "file": "scripts/perf/refbuild_test.py",
    "lang": "py",
-   "class": "misuse",
-   "kind": "sleep",
-   "expr": "0.02",
-   "count": 2,
-   "block": "TB2b",
-   "reason": "T2: the census scans the Python tooling tests since TB2a"
-  },
-  {
-   "file": "scripts/perf/refbuild_test.py",
-   "lang": "py",
-   "class": "misuse",
-   "kind": "sleep",
-   "expr": "delay",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "10",
    "count": 1,
-   "block": "TB2b",
-   "reason": "T2: the census scans the Python tooling tests since TB2a"
+   "block": "TB2c",
+   "reason": "T1: TB2b converted a sleep/elapsed into a wait on a signal under a bound"
   },
   {
    "file": "scripts/pre_push_hook_test.py",
@@ -9219,6 +9169,16 @@
    "lang": "py",
    "class": "liveness",
    "kind": "timeout-arg",
+   "expr": "10",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T1: TB2b converted a sleep/elapsed into a wait on a signal under a bound"
+  },
+  {
+   "file": "scripts/scratch_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
    "expr": "20",
    "count": 2,
    "block": "TB2c",
@@ -9232,16 +9192,6 @@
    "expr": "60",
    "count": 4,
    "block": "TB2c",
-   "reason": "T2: the census scans the Python tooling tests since TB2a"
-  },
-  {
-   "file": "scripts/scratch_test.py",
-   "lang": "py",
-   "class": "misuse",
-   "kind": "sleep",
-   "expr": "0.2",
-   "count": 1,
-   "block": "TB2b",
    "reason": "T2: the census scans the Python tooling tests since TB2a"
   },
   {

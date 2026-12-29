@@ -135,11 +135,13 @@ class Deadline(unittest.TestCase):
         # criterion does, a `timeout` in a group of its own (coreutils timeout calls setpgid unless --foreground).
         inner = "timeout 50 sh -c 'echo $$ > sentinel/inner; sleep 50'"
         self.write("max_minutes = 1\n", ("first", "true"),
-                   ("sleeper", f"trap '' TERM; echo $$ > sentinel/pgid; sleep 50 & {inner} & wait; wait"),
+                   ("sleeper", f"trap '' TERM; echo $$ > sentinel/pgid; sleep 50 & {inner} & wait; wait; touch sentinel/slept"),
                    ("after", "touch sentinel/after"))
-        begin = real()
+        # The deadline stops the run, not the criterion's own end: the sleeper never reaches its last command
+        # (`slept` absent), `after` never runs and the sleeper's group is gone (asserted below); a runner that noticed
+        # the deadline after the criterion ended by itself leaves `slept` behind (TB2b, no clock read).
         self.assertEqual(self.run_gate(), 1)
-        self.assertLess(real() - begin, 20, "the deadline stops the run, not the criterion's own end")
+        self.assertFalse((self.root / "sentinel/slept").exists(), "the deadline stopped the criterion before its own end")
         pgid = int((self.root / "sentinel/pgid").read_text())
         inner_pid = int((self.root / "sentinel/inner").read_text())
         for _ in range(50):

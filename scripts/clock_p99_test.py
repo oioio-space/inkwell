@@ -246,6 +246,18 @@ class Measure(unittest.TestCase):
                 self.assertRaisesRegex(cp.Problem, "no duration for \\['T.test_fast'\\]"):
             cp.py_subjects(pathlib.Path(d), [("scripts/a_test.py", "T.test_fast")], 1, log=QUIET)
 
+    def test_a_run_that_outlives_its_tests_is_a_problem_naming_the_held_pipes(self):
+        # A helper the tests started and left behind holds the captured stdout and stderr: `subprocess.run` returns
+        # only when it exits (CPython issue 31935), long after the tests' own durations. The harness fails closed
+        # instead of measuring that wait (TB2b: one minute per run for a two-second file). Time comes from a fake
+        # clock: the driver's wall time is 6 s against 1 ms of tests.
+        def fake_run(cmd, **_):
+            return reply(cmd, tests=["T.test_fast"], ok=True, durations={"T.test_fast": 1.0})
+        with tree() as d, mock.patch.object(cp.subprocess, "run", fake_run), \
+                mock.patch.object(cp.time, "monotonic", side_effect=[10.0, 16.0]), \
+                self.assertRaisesRegex(cp.Problem, "T.test_fast: the process outlived its tests by 6.0 s: a helper process"):
+            cp.py_subjects(pathlib.Path(d), [("scripts/a_test.py", "T.test_fast")], 1, log=QUIET)
+
     def test_a_sibling_that_skips_does_not_spoil_the_subject_in_its_file(self):
         with tree(**{"scripts/s_test.py": S_TEST}) as d:
             (sub,) = cp.py_subjects(pathlib.Path(d), [("scripts/s_test.py", "T.test_fast")], 2, log=QUIET)

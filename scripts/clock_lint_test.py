@@ -321,6 +321,22 @@ class Ledger(unittest.TestCase):
             self.assertNotIn("reason", got["time.Second"])
             self.assertEqual(cl.check(root, []), [])
 
+    def test_write_ledger_reason_applies_to_the_groups_the_rewrite_adds(self):
+        """TB2b: `--reason` names the transfer rule of the new groups; a surviving group keeps its own reason, and a
+        surviving group without one stays without (the option never rewrites history)."""
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            write(root, with_(BASE, **{"p/b_test.go": SLEEPY + "\nfunc TestC(t *testing.T) {\n\ttime.Sleep(time.Second)\n}\n",
+                                       cl.LEDGER: ledger(dict(E_SLEEP, reason="kept on purpose", block="TB1e2"))}))
+            self.assertEqual(cl.main(["--write-ledger", "--root", d, "--reason", "T1: TB2b converted the file's sleeps"]), 0)
+            got = {e["expr"]: e for e in json.loads((root / cl.LEDGER).read_text())["sites"]}
+            self.assertEqual(got["50 * time.Millisecond"]["reason"], "kept on purpose")
+            self.assertEqual(got["time.Second"]["reason"], "T1: TB2b converted the file's sleeps")
+            write(root, {cl.LEDGER: ledger(dict(E_SLEEP, block="TB1e2"), dict(E_SLEEP, expr="time.Second", block="TB1e"))})
+            cl.write_ledger(root, "T1: a reason for new groups only")
+            got = {e["expr"]: e for e in json.loads((root / cl.LEDGER).read_text())["sites"]}
+            self.assertFalse(any("reason" in e for e in got.values()), got)
+
 
 class Bases(unittest.TestCase):
     """Finding: a git error read as « absent » started the ratchet over; a half-TB1 base granted T2; names split."""
