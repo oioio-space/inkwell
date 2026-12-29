@@ -1,0 +1,167 @@
+# Frozen acceptance for LOB1 (light, one constant and a test; filed on 2026-12-23 from a red main run; the mismatch
+# is P6 of the protocol audit of 2026-11-14): the node's resource manager bounds the lobby streams of one peer at 2
+# (private maxLobbyStreams, lobby.go) while the specification (§16.1, « salon 4 ») and protocol/limits.go
+# (LobbyStreams = 4) promise 4; a stream's place comes back once the node closed it (after the caller's close reached
+# it) and its handler returned, so back-to-back exchanges on a loaded runner can meet the bound of 2
+# (TestLobbyRoundTrip, run 51327829327: reset 0x1002 = StreamResourceLimitExceeded, no answer). The fix: node.go's
+# ProtocolLobbyV2 limits read wire.LobbyStreams (StreamsInbound, StreamsOutbound; Streams twice that, as the other
+# rows), maxLobbyStreams is gone; TestLobbyStreamBound (lobby_bound_test.go, no clock of its own) holds LobbyStreams
+# exchanges at once, sees the next one refused with the code, then holds LobbyStreams at once again once they ended. No gremlins (no
+# protocol/* code), no benchstat (no hot path), no interface. Plan: docs/plans/2026-12-29-lob1-lobby-stream-bound.md.
+#
+# Red on the base (main plus this freeze) for the right reason: named because TestLobbyStreamBound's third exchange is
+# reset on the base; structure because lobby.go still declares maxLobbyStreams and node.go does not read
+# wire.LobbyStreams; go-mutants because the catalogue's anchor (the fixed node.go line) is absent from the base. plan,
+# repeat and lint pass on the base (repeat names TestLobbyRoundTrip only: the new test is named's); inventory, github
+# and simplify-report run after the candidate.
+#
+# Caps (G-1): plan 20 + named 300 + repeat 300 + structure 20 + go-mutants 420 + lint 600 + inventory 60 + github 180
+# + simplify-report 20 = 1 920 s <= 1 980 s (max_minutes 33). Measured before the freeze: gates/LOB1/FREEZE.md.
+raw_results = ["docs/plans/2026-12-29-lob1-lobby-stream-bound.md", "gates/LOB1/*"]
+max_minutes = 33
+
+[[criteria]]
+# The need, the cause with its evidence, the fix, the rejected alternatives and the sources are written where the
+# next reader looks.
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2026-12-29-lob1-lobby-stream-bound.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Need", "## Cause, with evidence", "## Fix", "### Rejected alternatives", "## Mutants", "## Sources") if h not in t]
+sys.exit(f"LOB1 plan: {p} lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# The spec test and the test that failed on main pass under -race; a -run that matches nothing fails here; the go
+# test -json stream is kept as evidence. Red on the base: the third concurrent exchange is reset there.
+id = "named"
+expect = "red"
+red_because = "LOB1 named: exit 1, passed \\['TestLobbyRoundTrip'\\], failed \\['TestLobbyStreamBound'\\]"
+command = '''set -eu
+mkdir -p gates/LOB1
+rc=0
+./scripts/heavy.sh --timeout -k 10 300 go test -count=1 -race -timeout=260s -json -run '^(TestLobbyStreamBound|TestLobbyRoundTrip)$' ./internal/transport/p2p/ > gates/LOB1/named.json 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+passed, failed = set(), set()
+for line in pathlib.Path("gates/LOB1/named.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(e, dict) and e.get("Test"):
+        {"pass": passed, "fail": failed}.get(e.get("Action"), set()).add(e["Test"])
+want = {"TestLobbyStreamBound", "TestLobbyRoundTrip"}
+if passed != want or failed or sys.argv[1] != "0":
+    sys.exit(f"LOB1 named: exit {sys.argv[1]}, passed {sorted(passed)}, failed {sorted(failed)}")
+print("LOB1 named passed:", *sorted(passed))
+PY'''
+
+[[criteria]]
+# 30 runs of the test that failed on main under -race, on one package process; every run must pass. Under the bound
+# of 4 its fifth exchange is refused only if all four earlier places are still held. The proof that the bound is exact
+# is TestLobbyStreamBound's (named); this criterion samples schedules, and passes on the base too on an idle machine.
+id = "repeat"
+expect = "pass"
+command = '''set -eu
+mkdir -p gates/LOB1
+rc=0
+./scripts/heavy.sh --timeout -k 10 300 go test -count=30 -race -timeout=260s -json -run '^TestLobbyRoundTrip$' ./internal/transport/p2p/ > gates/LOB1/repeat.json 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+passes, fails = 0, 0
+for line in pathlib.Path("gates/LOB1/repeat.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(e, dict) and e.get("Test") == "TestLobbyRoundTrip":
+        passes += e.get("Action") == "pass"
+        fails += e.get("Action") == "fail"
+if passes != 30 or fails or sys.argv[1] != "0":
+    sys.exit(f"LOB1 repeat: exit {sys.argv[1]}, passes {passes}, failures {fails}")
+print("LOB1 repeat: 30 passes")
+PY'''
+
+[[criteria]]
+# One source of truth: the private bound is gone from lobby.go and node.go's ProtocolLobbyV2 row reads the protocol's
+# constant for both directions (Streams twice it, as the other rows; comments stripped before matching).
+id = "structure"
+expect = "red"
+red_because = "LOB1 structure: \\['lobby.go still declares maxLobbyStreams'"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+strip = lambda p: re.sub(r"//[^\n]*", "", pathlib.Path(p).read_text())
+lobby, node = strip("internal/transport/p2p/lobby.go"), strip("internal/transport/p2p/node.go")
+miss = []
+if "maxLobbyStreams" in lobby:
+    miss.append("lobby.go still declares maxLobbyStreams")
+if "maxLobbyStreams" in node:
+    miss.append("node.go still reads maxLobbyStreams")
+if not re.search(r"ProtocolLobbyV2: \{\s*Streams:\s*2 \* wire\.LobbyStreams,\s*StreamsInbound:\s*wire\.LobbyStreams,\s*StreamsOutbound:\s*wire\.LobbyStreams,\s*\},", node):
+    miss.append("node.go: the ProtocolLobbyV2 limits do not read wire.LobbyStreams (inbound, outbound, and twice for both)")
+sys.exit(f"LOB1 structure: {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# TestLobbyStreamBound pins the bound on both sides: L1 (one fewer place) and L2 (one more) are applied to the fixed
+# node.go line through go test -overlay (no -race) and the test must fail on each, in its own go test -json events.
+# Each run's cap counts the package's build and its wait for a heavy.sh slot. On the base the fixed line does not exist.
+id = "go-mutants"
+expect = "red"
+red_because = "L1: anchor found 0 times in internal/transport/p2p/node.go, want exactly once"
+command = '''set -eu
+timeout -k 10 420 python3 -I - <<'PY'
+import pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+run = {"pkg": "./internal/transport/p2p", "tests": ["TestLobbyStreamBound"], "cap": 180}
+want = {"L1": [run], "L2": [run]}
+catp = pathlib.Path("internal/transport/p2p/lob1.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+bad = [f"{m.get('id')}: file {m.get('file')}, expected internal/transport/p2p/node.go" for m in cat
+       if m.get("file") != "internal/transport/p2p/node.go"]
+bad += go_mutants.run(catp, want)
+sys.exit(f"LOB1 go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "lint"
+expect = "pass"
+command = '''timeout -k 10 600 mise run lint'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py LOB1'''
+
+[[criteria]]
+# The /simplify report, and the blind reviews: the plan and gate before the freeze, the code after, each section with
+# its verdict and reviewer.
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/LOB1/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/LOB1/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"LOB1 simplify-report: {miss}" if miss else 0)
+PY'''

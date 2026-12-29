@@ -1,0 +1,21 @@
+# LOB1 Go mutants (gates/LOB1.toml, criterion « go-mutants »): TestLobbyStreamBound must pin the lobby stream bound
+# of the specification (§16.1, salon 4 = protocol.LobbyStreams) on both sides, in the node's resource-manager limits
+# (plan docs/plans/2026-12-29-lob1-lobby-stream-bound.md, « Mutants »). The gate applies each through `go test -overlay`
+# (anchor found exactly once, replacement different) and requires the named test to fail in its own `go test -json`
+# events. The anchors exist only once the fix is in: on the base the catalogue cannot apply (anchor found 0 times).
+
+[[mutant]]
+id = "L1"
+file = "internal/transport/p2p/node.go"
+rule = "§16.1: the node serves LobbyStreams lobby exchanges of one peer at once (one fewer is refused too early)"
+test = "TestLobbyStreamBound"
+anchor = "StreamsInbound:  wire.LobbyStreams,"
+replacement = "StreamsInbound:  wire.LobbyStreams - 1,"
+
+[[mutant]]
+id = "L2"
+file = "internal/transport/p2p/node.go"
+rule = "§16.1: the node refuses the lobby exchange past LobbyStreams (one more is served, the bound is not held)"
+test = "TestLobbyStreamBound"
+anchor = "StreamsInbound:  wire.LobbyStreams,"
+replacement = "StreamsInbound:  wire.LobbyStreams + 1,"
