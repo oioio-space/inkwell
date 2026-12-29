@@ -1,0 +1,204 @@
+# Frozen acceptance for MB4 (light, test only; filed by MB3's code review, 2026-12-29): the two synctest tests of
+# internal/invite/mb1_test.go hold a goroutine of the bubble on a channel only the test body closes (Carol's signature
+# on `release`; the heldReply stream on `held.release`). A fatal check before the close leaves it blocked, and the
+# bubble ends in a deadlock panic that stops the package's other tests. The fix is in the tests only, MB3's shape: a
+# sync.OnceFunc release, deferred as soon as the channel is made, called where close() was. MB1's frozen criteria all
+# still hold (plan, « no r gate »), and its mutants F1-F5 are replayed here. No production line changes: no gremlins (no
+# protocol/* code), no benchstat, no interface. Plan: docs/plans/2026-12-29-mb4-release-on-every-exit.md.
+#
+# Red on the base (main plus this freeze) for the right reason: structure because neither site defers its release;
+# release because a failed check injected while the goroutine is held panics the test binary at both sites. plan, named,
+# go-mutants and lint pass on the base; inventory, github and simplify-report run after the candidate. No suite
+# criterion: nothing imports this external test package, and `github` runs the root module's suite on the exact tree.
+#
+# Caps (G-1): plan 20 + named 240 + structure 20 + release 300 + go-mutants 660 + lint 600 + inventory 60 + github 180
+# + simplify-report 20 = 2 100 s <= 2 100 s (max_minutes 35). Measured before the freeze: gates/MB4/FREEZE.md and
+# gates/MB4/REHEARSAL.md.
+raw_results = ["docs/plans/2026-12-29-mb4-release-on-every-exit.md", "gates/MB4/*"]
+max_minutes = 35
+
+[[criteria]]
+# The need, the cause with its evidence, the specification, the mutants, the residuals and the sources are written where
+# the next reader looks.
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2026-12-29-mb4-release-on-every-exit.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Need", "## Cause, with evidence", "## Specification", "### Rejected alternatives",
+                    "## Mutants", "## Gate", "## Residuals", "## Sources") if h not in t]
+sys.exit(f"MB4 plan: {p} lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# Both tests pass under -race; a -run that matches nothing fails here; the go test -json stream is kept as evidence.
+id = "named"
+expect = "pass"
+command = '''set -eu
+mkdir -p gates/MB4
+rc=0
+./scripts/heavy.sh --timeout -k 10 240 go test -count=1 -race -timeout=200s -json -run '^(TestMB1_1SupersededAskNotCharged|TestMB1_2StreamingWelcomeHoldsReservation)$' ./internal/invite/ > gates/MB4/named.json 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["TestMB1_1SupersededAskNotCharged", "TestMB1_2StreamingWelcomeHoldsReservation"]
+passed, failed = set(), set()
+for line in pathlib.Path("gates/MB4/named.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(e, dict) and e.get("Test"):
+        {"pass": passed, "fail": failed}.get(e.get("Action"), set()).add(e["Test"])
+bad = [n for n in need if n not in passed]
+if bad or failed or sys.argv[1] != "0":
+    sys.exit(f"MB4 named: exit {sys.argv[1]}, not passed {bad}, failed {sorted(failed)}")
+print("MB4 named passed:", ", ".join(need))
+PY'''
+
+[[criteria]]
+# Each site (the test's body, comments stripped): the channel is made, the next statement is the sync.OnceFunc that
+# closes it, the next one defers it (no check can come between); the release is still called in the body, and close()
+# of that channel appears nowhere else. Then: nothing but the release changed. Comments and blank lines dropped, each
+# deferred release undone (its two lines removed, the body's call turned back into close()), the file has the SHA-256
+# of main's under the same treatment: no assertion is lost and the release stays at the same point of the schedule.
+id = "structure"
+expect = "red"
+red_because = "MB4 structure: \\['TestMB1_1SupersededAskNotCharged: release is not deferred.*'TestMB1_2StreamingWelcomeHoldsReservation: held\\.release is not deferred"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import hashlib, pathlib, re, subprocess, sys
+src = pathlib.Path("internal/invite/mb1_test.go").read_text()
+def digest(text):
+    text = re.sub(r"[ \t]*//[^\n]*", "", text)
+    deferred = (r"\n[ \t]*(\w+) := sync\.OnceFunc\(func\(\) \{ close\(([\w.]+)\) \}\)\n[ \t]*defer \1\(\)"
+                r"(.*?)\n([ \t]*)\1\(\)(?=\n)")
+    n = 1
+    while n:
+        text, n = re.subn(deferred, r"\3\n\4close(\2)", text, count=1, flags=re.S)
+    return hashlib.sha256(re.sub(r"\n\s*\n", "\n", text).encode()).hexdigest()
+sites = [("TestMB1_1SupersededAskNotCharged", "release", r"\brelease := make\(chan struct\{\}\)"),
+         ("TestMB1_2StreamingWelcomeHoldsReservation", "held.release", r"\bheld := &heldReply\{[^\n]*\}")]
+bad = []
+for test, ch, made in sites:
+    m = re.search(rf"^func {test}\(t \*testing\.T\) \{{\n(.*?)^\}}\n", src, re.S | re.M)
+    code = re.sub(r"//[^\n]*", "", m.group(1) if m else "")
+    c = re.escape(ch)
+    shape = re.search(made + rf"\s*\n\s*(\w+) := sync\.OnceFunc\(func\(\) \{{ close\({c}\) \}}\)\s*\n\s*defer \1\(\)", code)
+    if not shape:
+        bad.append(f"{test}: {ch} is not deferred through sync.OnceFunc right after it is made")
+    elif not re.search(rf"^\s*{shape.group(1)}\(\)\s*$", code, re.M):
+        bad.append(f"{test}: {ch} is no longer released in the body")
+    if code.count(f"close({ch})") != 1:
+        bad.append(f"{test}: close({ch}) appears {code.count(f'close({ch})')} times, want once")
+base = subprocess.run(["git", "show", "main:internal/invite/mb1_test.go"], capture_output=True, text=True, check=True)
+if digest(src) != digest(base.stdout):
+    bad.append("mb1_test.go: more than the release changed (digest differs from main's)")
+sys.exit(f"MB4 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The behaviour: a check that fails while the goroutine is held (G1, G2 of the plan, injected through go test -overlay;
+# the tree is never written) fails its own test and does not panic the binary. 25 runs of each under -race: 25 fail
+# events of the named test, no panic, no data race.
+id = "release"
+expect = "red"
+red_because = "MB4 release: \\['G1: the test binary panicked.*'G2: the test binary panicked"
+command = '''set -eu
+timeout -k 10 300 python3 -I - <<'PY'
+import json, pathlib, subprocess, sys, tempfile
+src = pathlib.Path("internal/invite/mb1_test.go").resolve()
+text = src.read_text()
+cases = [("G1", "TestMB1_1SupersededAskNotCharged", "n != 4 {", "n != -1 {", "requests wait for the admission lock"),
+         ("G2", "TestMB1_2StreamingWelcomeHoldsReservation", "\t\tif !ask(&answerLog{}) {",
+          '\t\tt.Fatal("MB4 injected check")\n\t\tif !ask(&answerLog{}) {', "MB4 injected check")]
+pathlib.Path(".task").mkdir(exist_ok=True)
+bad = []
+for ident, test, anchor, repl, message in cases:
+    if text.count(anchor) != 1:
+        bad.append(f"{ident}: anchor found {text.count(anchor)} times, want once")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task") as tmp:
+        mfile = pathlib.Path(tmp).resolve() / "mb1_test.go"
+        mfile.write_text(text.replace(anchor, repl))
+        overlay = mfile.with_name("overlay.json")
+        overlay.write_text(json.dumps({"Replace": {str(src): str(mfile)}}))
+        out = subprocess.run(["./scripts/heavy.sh", "--timeout", "-k", "5", "120", "go", "test", "-race", "-json", "-count=25",
+                              "-overlay", str(overlay), "-run", f"^{test}$", "./internal/invite/"],
+                             capture_output=True, text=True).stdout
+    failed, output = 0, []
+    for line in out.splitlines():
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(e, dict):
+            output.append(e.get("Output", ""))
+            failed += e.get("Test") == test and e.get("Action") == "fail"
+    output = "".join(output)
+    if "panic:" in output:
+        bad.append(f"{ident}: the test binary panicked (" + output.split("panic: ", 1)[1].split("\n", 1)[0] + ")")
+    elif "DATA RACE" in output:
+        bad.append(f"{ident}: data race")
+    elif failed != 25 or message not in output:
+        bad.append(f"{ident}: {test} failed {failed} times on the injected check, want 25")
+    else:
+        print(f"{ident}: {test} failed on its check 25 times, no panic, no race")
+sys.exit(f"MB4 release: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The tests still prove what MB1 froze them to prove: every mutant of its catalogue (unchanged) is killed by its named
+# test. Each run's cap counts its wait for a heavy.sh slot.
+id = "go-mutants"
+expect = "pass"
+command = '''set -eu
+timeout -k 10 660 python3 -I - <<'PY'
+import pathlib, sys
+sys.path.insert(0, "scripts")
+import go_mutants
+t1 = {"pkg": "./internal/invite", "tests": ["TestMB1_1SupersededAskNotCharged"], "cap": 120}
+t2 = {"pkg": "./internal/invite", "tests": ["TestMB1_2StreamingWelcomeHoldsReservation"], "cap": 120}
+both = {"pkg": "./internal/invite", "tests": t1["tests"] + t2["tests"], "cap": 120}
+bad = go_mutants.run(pathlib.Path("internal/invite/mb1.mutants.toml"),
+                     {"F1": [t1], "F2": [t1], "F3": [t1], "F4": [t2], "F5": [both]})
+sys.exit(f"MB4 go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "lint"
+expect = "pass"
+command = '''timeout -k 10 600 mise run lint'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py MB4'''
+
+[[criteria]]
+# The /simplify report, and the blind reviews: the plan and gate before the freeze, the code after, each section with
+# its verdict and reviewer.
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/MB4/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/MB4/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"MB4 simplify-report: {miss}" if miss else 0)
+PY'''
