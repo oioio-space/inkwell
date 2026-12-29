@@ -1446,3 +1446,23 @@ answered in choice 2 and in the gate.
   sentence makes it a stop); reordering TB2b and TB2c after the product blocks (no demonstrated need: MB4 and LOB2
   are light test fixes, not product features, and TB2b/TB2c are test fixes themselves — rule 12 is about tooling).
 
+
+## 2026-12-29 — gate-guard: a criterion's fixture paths, written under its own temporary tree, are data
+
+- Choice: `scripts/gate-guard.py` no longer reads a path such as `scripts/a_test.py` as a repository script when
+  the criterion naming it builds its own temporary tree (`tempfile`) and names the path only inside strings
+  (`in_strings_only`); a bare mention (a call) or a mention in a command without a temporary tree still fails the
+  self-test (`absence_assertions_test`, four new cases), and `dependencies` leaves such a path out of the gate's
+  files. Two guard overrides (dependency and machinery changed) carry the change.
+- Why: TB2a's frozen `census-py` and `lint-spec-py` criteria write their Python fixtures under a temporary root
+  with the names the census scans (`scripts/*_test.py` is its scope); `mise run test:py` (the guard's self-test,
+  step 5 of « fini ») refused the gate (19 « script » problems) after the witness commit. The gate is frozen and
+  right; the guard's rule was written for Go and TypeScript fixtures, whose paths never match `scripts/*.py`. The
+  Python census blocks TB2b and TB2c will have the same shape.
+- Proof kept: a missing script actually called by a criterion is still caught (bare mention), and a called script
+  fails its criterion at run time in any case; the guard loses no weakening detection, only a false refusal.
+- Alternatives set aside: editing the frozen gate (never); generalizing « any quoted literal is data » (GG1 chose
+  the opposite for designed absences: « a call, another gate, or another script is not exempt », kept as is);
+  naming the fixtures outside `scripts/` (the census scans `scripts/*_test.py` only: the fixtures must live there).
+- Retrospective: the freeze check list (lint --staged, gate-guard --base main, rehearsal) did not include the
+  guard's own self-test; `mise run test:py` (≈ 2 min) joins the pre-freeze checks (memory, 2026-12-29).

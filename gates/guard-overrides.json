@@ -4820,5 +4820,16 @@
       "reason": "scripts/clock_bounds_test.py: gate dependency changed (TB2a adds the PyCensus class and its py() helper; no existing test changed)",
       "decision": "docs/plans/2026-12-29-tb2a-clock-census-python.md"
     }
+,
+    {
+      "id": "a5f9bfae114e6b78a17a5d8e59102bd93f8871e4850bb312664a37c26a2c0ba0",
+      "reason": "scripts/gate-guard.py: gate dependency changed: TB2a — a criterion that writes fixtures under its own temporary tree (`tempfile`) names them inside strings (census-py: scripts/a_test.py …); the guard read every such mention as a repository script and its self-test refused the frozen gate; now a string-only mention of a missing path in such a command is data (in_strings_only), a call or a mention without a temporary tree still fails (absence_assertions_test); no criterion weakened",
+      "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "8fe3be85b5cd79da1607e8d521f9973e88ffc6bd8c2f75dde67747481a617fe2",
+      "reason": "scripts/gate-guard.py: gate machinery changed: TB2a — a criterion that writes fixtures under its own temporary tree (`tempfile`) names them inside strings (census-py: scripts/a_test.py …); the guard read every such mention as a repository script and its self-test refused the frozen gate; now a string-only mention of a missing path in such a command is data (in_strings_only), a call or a mention without a temporary tree still fails (absence_assertions_test); no criterion weakened",
+      "decision": "docs/autonomous-decisions.md"
+    }
   ]
 }

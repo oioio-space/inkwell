@@ -164,10 +164,13 @@ def dependencies(read, gate_files):
             run = tasks[task].get("run", [])
             pending += [run] if isinstance(run, str) else list(run)
             pending += ["mise run " + d for d in tasks[task].get("depends", [])]
+        own_tree = "tempfile" in command  # a criterion writing fixtures under its own temporary tree (TB2a census-py)
         for script in SCRIPT_REF.findall(command):
             # A path only named in a script's text (a test fixture, a message) that is no file cannot
-            # change what a gate runs; a criterion naming a missing script is caught by the self-test.
-            if script not in files and (command in direct or (ROOT / script).is_file()):
+            # change what a gate runs; a criterion naming a missing script is caught by the self-test,
+            # unless the criterion names it inside a string as a fixture of its own temporary tree.
+            fixture = own_tree and not (ROOT / script).is_file() and in_strings_only(script, command)
+            if script not in files and not fixture and (command in direct or (ROOT / script).is_file()):
                 files.add(script)
                 # Comments name tasks and scripts that the script does not run.
                 pending.append("\n".join(line for line in (read(script) or "").splitlines()
@@ -327,6 +330,18 @@ def quoted_literal_only(script, command):
         for m in mentions)
 
 
+def in_strings_only(script, command):
+    """Every mention of script in command sits inside a quoted string of its line (an odd number of `"` or `'` before
+    it: `"scripts/a_test.py:5"`, `"!scripts/tool.py"`, `"CHANGED:scripts/x.py scripts/a_test.py"`), never bare as a
+    command word."""
+    mentions = [m for m in SCRIPT_REF.finditer(command) if m.group(1) == script]
+
+    def quoted(m):
+        prefix = command[command.rfind("\n", 0, m.start()) + 1:m.start()]
+        return prefix.count('"') % 2 == 1 or prefix.count("'") % 2 == 1
+    return bool(mentions) and all(quoted(m) for m in mentions)
+
+
 def designed_absences(gate_files, retired, read):
     """The (gate, script) pairs where a missing script is expected: the gate is the block that retired a lot (its name in
     gates/retired.txt), the script is one the retired lot's gate names, and the gate names it only as a quoted literal,
@@ -363,8 +378,14 @@ def unresolved(gate_files, retired, read, is_file, tasks, deps):
         for criterion in tomllib.loads(read(name) or "").get("criteria", []):
             command = criterion.get("command", "")
             problems += [f"{name} {criterion['id']}: task {t}" for t in TASK_REF.findall(command) if t not in tasks or t not in deps.tasks]
+            # A command that builds its own temporary tree (`tempfile`) names the fixtures it writes there as quoted
+            # strings (TB2a's census-py: scripts/a_test.py …): data of the command, not a script of the repository.
+            own_tree = "tempfile" in command
             for f in dict.fromkeys(SCRIPT_REF.findall(command)):
-                if (not is_file(f) and (name, f) not in absences) or (is_file(f) and f not in deps.files):
+                fixture = own_tree and in_strings_only(f, command)
+                if not is_file(f) and (fixture or (name, f) in absences):
+                    continue
+                if not is_file(f) or f not in deps.files:
                     problems.append(f"{name} {criterion['id']}: script {f}")
     return problems
 
@@ -435,6 +456,16 @@ def absence_assertions_test():
     assert check(B=prefixed) == ["gates/B.toml removed: script scripts/gone.sh"], "not the literal path"
     assert unresolved(sorted(files), {"X": ""}, lambda n: files.get(n, ""), none, {}, deps) == [
         "gates/B.toml removed: script scripts/gone.sh"], "a retired line that names no block exempts no gate"
+    # TB2a: a command writing fixtures under its own temporary tree names them as quoted literals: data, not scripts.
+    fixture = ('[[criteria]]\nid="census"\ncommand="""python3 - <<\'PY\'\nimport tempfile\nA = "scripts/a_test.py"\n'
+               'root = tempfile.mkdtemp(); open(f"{root}/{A}", "w")\nPY"""\n')
+    assert check(C=fixture) == [], "a fixture written under a temporary tree"
+    assert check(C=fixture.replace("tempfile", "os")) == ["gates/C.toml census: script scripts/a_test.py"], \
+        "a quoted missing script with no temporary tree"
+    assert check(C=fixture.replace('"w")', '"w"); import subprocess; subprocess.run(["python3", "scripts/a_test.py"])')) == [], \
+        "quoted twice is still data"
+    assert check(C=fixture.replace("PY\"\"\"", "python3 scripts/a_test.py\nPY\"\"\"")) == [
+        "gates/C.toml census: script scripts/a_test.py"], "a call beside the literal"
     print("absence assertions: pass")
 
 
@@ -512,6 +543,7 @@ def self_test():
     # A fixture path inside a dependency's text is not a dependency (scripts/netsim/affected_test.py names
     # scripts/perf/p.py as test data, 2026-11-11).
     assert "scripts/perf/p.py" not in deps.files
+    assert "scripts/a_test.py" not in deps.files, "TB2a's census-py fixture, written under a temporary tree"
     assert inspect(".golangci.yml", "a", "b", deps) == ["gate dependency changed"]
     assert inspect("scripts/lint.sh", "a", "b", deps) == ["gate dependency changed"]
     lint = '[tasks.lint]\nrun = "./scripts/lint.sh"\n'
