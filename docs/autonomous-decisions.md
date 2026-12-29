@@ -1681,3 +1681,26 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   - [GI1] `done` checks `docs/objectif-en-cours.md` in its preflight before the long steps; the log shows the preflight
     ran after the first refusal, so verify the log order before filing the change.
   - [TB2c] `guard_reid.py` prunes overrides whose file no longer exists (TB2c note N4).
+
+## 2026-12-29 — MB4 retrospective: the synctest release on every exit, durations, slips, what each one becomes
+
+- Decision: MB4's retrospective (rule « Amélioration continue ») records the slips and the artefact each one became; the
+  block closes with `gates/MB4.json` 9/9, freeze `62a2438a`, witness `14e37ea5`, candidate run `52587666538`. The light test
+  block ran from about 19:00 to 20:00 on 2026-12-29.
+- Specification review, two blind rounds (Opus): round 1 REJECT (1 must-fix, 5 should, 8 notes); round 2 ACCEPT with two
+  should-fix points applied without a new rehearsal. Round 1's must-fix: `structure` accepted a fix that also deleted two
+  assertions of the same tests, so it gained a digest sub-check on the normalised text (only the release form may
+  change). Its should-fix points: MB5 widened to a repository census, with `cmd/inkwell/shutdown_test.go` measured; `repeat`
+  dropped, and `release` runs the injected failures under `-race -count=25`; `tests` dropped (35 minutes instead of 55);
+  the objective row added to the freeze set; caps completed from the measured runs.
+- Rehearsal: one `--rehearse` run, 0 findings.
+- `/simplify`: 0 applied, 5 set aside with reasons (`gates/MB4/SIMPLIFY.md`). Blind code review (Opus, one pass on the
+  eight-line diff): ACCEPT.
+- `done`: green at the first run.
+- Candidate push: refused once by pregate. The inventory read the word « Nothing. » in `gates/MB4/SIMPLIFY.md` as a residual;
+  the check is filed as INV2 (`PROGRESS.md`), which tells the author the matched pattern and line.
+- Orca: the scribe worker of ORC4 had disappeared with its worktree; a new worker per block's Run, which is expected.
+- Lessons: the objective row was written before the push this time (the ORC4 lesson, applied). A light block costs about
+  one hour with two review rounds. The digest pin (a normalised SHA-256 of the file, with the change undone, equal to
+  `main`'s) is a reusable pattern for test-only changes; a candidate for the `new-gate` skill, stated here as a lesson and
+  not filed as an item.
