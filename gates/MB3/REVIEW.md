@@ -29,4 +29,11 @@ Reviewer: blind Orca worker (Claude Opus 5.6, effort high), rounds 1-2, 2026-12-
 
 ## Code
 
-(after the implementation)
+Blind review of the witness diff (`internal/invite/admission_test.go`, `testdata/clock-bounds-legacy.json`) against
+the frozen gate and plan, by an Orca worker (read-only; report `~/nc-scratch/mb3-code-review/report.md`): 300 runs
+under `-race`, the whole `internal/invite` package, mutants F1 and F3, failed-check variants (own message, no deadlock
+panic), the package lint and the ledger regeneration (byte-identical) replayed. 0 MUST-FIX, 1 SHOULD, applied: the
+`TestMB1_1` release weakness SIMPLIFY.md mentioned was not filed anywhere — now block MB4 in `PROGRESS.md`.
+
+Verdict: ACCEPT
+Reviewer: blind Orca worker (Claude Opus, effort medium), 2026-12-29

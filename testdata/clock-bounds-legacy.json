@@ -5009,15 +5009,6 @@
   {
    "file": "internal/invite/admission_test.go",
    "lang": "go",
-   "class": "liveness",
-   "kind": "deadline",
-   "expr": "10 * time.Second",
-   "count": 1,
-   "block": "TB1c"
-  },
-  {
-   "file": "internal/invite/admission_test.go",
-   "lang": "go",
    "class": "unattributed",
    "kind": "time.Millisecond",
    "expr": "",

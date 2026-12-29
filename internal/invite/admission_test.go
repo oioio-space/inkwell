@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -214,73 +215,76 @@ func TestDecisionDeadline(t *testing.T) {
 }
 
 // TestNewerRequestSupersedes: Bob's request that waits for the admission lock is superseded by his newer one, which
-// alone decides.
+// alone decides. In a synctest bubble: once Carol's signature holds the lock and Bob's requests wait for it, every
+// goroutine is durably blocked, so synctest.Wait observes « n requests wait » exactly, with no clock and no poll (MB3).
 func TestNewerRequestSupersedes(t *testing.T) {
-	p := newProject(t)
-	bob, carol := testDevice(t), testDevice(t)
-	forCarol, err := p.host.Invite(trust.RoleWriter, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	forBob, err := p.host.Invite(trust.RoleWriter, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	holding, release := make(chan struct{}), make(chan struct{})
-	bobSigned := 0
-	p.beforeIssue = func(op trust.Op) error {
-		if op.Subject.Equal(carol.Public()) {
-			close(holding)
-			<-release
-		} else {
-			bobSigned++
+	synctest.Test(t, func(t *testing.T) {
+		p := newProject(t)
+		bob, carol := testDevice(t), testDevice(t)
+		forCarol, err := p.host.Invite(trust.RoleWriter, nil)
+		if err != nil {
+			t.Fatal(err)
 		}
-		return nil
-	}
-	carolDone := make(chan bool, 1)
-	go func() {
-		_, ok := serveRaw(t.Context(), p, carol, redeemOf(forCarol))
-		carolDone <- ok
-	}()
-	<-holding
-	type result struct {
-		b  []byte
-		ok bool
-	}
-	send := func() chan result {
-		c := make(chan result, 1)
-		go func() { b, ok := serveRaw(t.Context(), p, bob, redeemOf(forBob)); c <- result{b, ok} }()
-		return c
-	}
-	waitFor := func(n int) {
-		t.Helper()
-		for deadline := time.Now().Add(10 * time.Second); invite.DecisionsWaiting(p.host) != n; {
-			if time.Now().After(deadline) {
-				t.Fatalf("%d requests never waited for the admission lock", n)
+		forBob, err := p.host.Invite(trust.RoleWriter, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release := make(chan struct{})
+		free := sync.OnceFunc(func() { close(release) })
+		defer free() // on a failed check, Carol is released, so the bubble does not end with a blocked goroutine
+		bobSigned := 0
+		p.beforeIssue = func(op trust.Op) error {
+			if op.Subject.Equal(carol.Public()) {
+				<-release
+			} else {
+				bobSigned++
 			}
-			time.Sleep(time.Millisecond)
+			return nil
 		}
-	}
-	older := send()
-	waitFor(1)
-	newer := send()
-	waitFor(2)
-	close(release)
-	if !<-carolDone {
-		t.Fatal("Carol's admission got no answer")
-	}
-	if r := <-older; r.ok {
-		t.Errorf("IV-3 supersede: the older request was answered (%d bytes), want no answer", len(r.b))
-	}
-	r := <-newer
-	project := forBob.Project
-	welcome, err := pinvite.ReadWelcomeV2(bytes.NewReader(r.b), pinvite.Joiner{Project: &project, Public: bob.Public(), Key: bob.MLDSAPublicKey()}, nil)
-	if !r.ok || err != nil || welcome.Role(bob.Public()) != trust.RoleWriter {
-		t.Errorf("IV-3 supersede: the newer request = %d bytes, answered %v, read %v; want the Welcome that admits Bob", len(r.b), r.ok, err)
-	}
-	if bobSigned != 1 || addsOf(p.list, bob.Public()) != 1 {
-		t.Errorf("IV-3 supersede: Bob signed %d times, %d Adds; want once", bobSigned, addsOf(p.list, bob.Public()))
-	}
+		carolDone := make(chan bool, 1)
+		go func() {
+			_, ok := serveRaw(t.Context(), p, carol, redeemOf(forCarol))
+			carolDone <- ok
+		}()
+		synctest.Wait() // Carol holds the admission lock
+		type result struct {
+			b  []byte
+			ok bool
+		}
+		send := func() chan result {
+			c := make(chan result, 1)
+			go func() { b, ok := serveRaw(t.Context(), p, bob, redeemOf(forBob)); c <- result{b, ok} }()
+			return c
+		}
+		// waiting: Bob's requests wait for the lock; once the bubble is quiescent, n is exact.
+		waiting := func(n int) {
+			t.Helper()
+			synctest.Wait()
+			if got := invite.DecisionsWaiting(p.host); got != n {
+				t.Fatalf("%d requests wait for the admission lock, want %d", got, n)
+			}
+		}
+		older := send()
+		waiting(1)
+		newer := send()
+		waiting(2)
+		free()
+		if !<-carolDone {
+			t.Fatal("Carol's admission got no answer")
+		}
+		if r := <-older; r.ok {
+			t.Errorf("IV-3 supersede: the older request was answered (%d bytes), want no answer", len(r.b))
+		}
+		r := <-newer
+		project := forBob.Project
+		welcome, err := pinvite.ReadWelcomeV2(bytes.NewReader(r.b), pinvite.Joiner{Project: &project, Public: bob.Public(), Key: bob.MLDSAPublicKey()}, nil)
+		if !r.ok || err != nil || welcome.Role(bob.Public()) != trust.RoleWriter {
+			t.Errorf("IV-3 supersede: the newer request = %d bytes, answered %v, read %v; want the Welcome that admits Bob", len(r.b), r.ok, err)
+		}
+		if bobSigned != 1 || addsOf(p.list, bob.Public()) != 1 {
+			t.Errorf("IV-3 supersede: Bob signed %d times, %d Adds; want once", bobSigned, addsOf(p.list, bob.Public()))
+		}
+	})
 }
 
 // TestAskEndsWithWindow: the window « visible » ending by itself ends the waiting Ask with NoAnswer (nobody decided), which is then gone.
