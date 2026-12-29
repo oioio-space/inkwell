@@ -31,6 +31,14 @@ The main loop (Opus), moved from `CLAUDE.md` « Boucle principale » (CMD1, 2026
 - it reads little: never a file already in context; logs through `rtk`; code through gopls; targeted `grep`, `head`
   or `tail` rather than a whole file;
 - agent briefs are short, reports at most 10 lines, independent tasks run in parallel;
+- a follow-up to a worker the session started (a second review round, a fix request) goes to that worker with
+  `orca-ide orchestration send --to dispatch:<id> --subject '…' --body-file <file>`: its context is kept, and Orca
+  reopens it as a follow-up Task that reports with `worker_done` (a follow-up gets a new Dispatch id; ORC4,
+  2026-12-29). A new session first runs `scripts/orca/run.sh <bloc>`, which binds the block's Run: `send` to a finished
+  worker is refused with `consumer_fenced` from a chat that does not coordinate its Run, and `run-use` unbinds the
+  other Runs. After creating another block's tree, commands without `--run` use the newest Run: pass `--run <id>` for the current block or run `scripts/orca/run.sh <bloc>` again. A second `worker-start` is for independent work only (a blind review by another family, parallel work);
+  a worker that must work in a block worktree is started with `--worktree id:<repo-id>::<path>` (ORC1 « Not used, and
+  why »);
 - it pushes with `scripts/qpush.sh` (verdict only);
 - never the git commit keyword in a command that is not a commit (the hooks would fire).
 
@@ -47,9 +55,9 @@ second family again; when it is out, method v2's « When Codex is absent » appl
 - Reads `AGENTS.md` at the repository root. Login: ChatGPT subscription (default). Profiles for other providers are
   separate files in `~/.codex/` (`chatgpt.config.toml`, `openrouter.config.toml`, `openrouter-cheap.config.toml`),
   selected with `--profile` on the `codex` CLI only.
-- From Orca: `orca agent launch --agent codex --model gpt-6-luna --effort <level> --prompt … --json`, then
-  `orca agent read <sessionId>` (checked 2026-12-07: it ran `mise run lint:claude-md` in an Orca worktree). Orca uses
-  `~/.codex` and the system account (`orca account list`).
+- From Orca: `orca-ide agent launch --agent codex --model gpt-6-luna --effort <level> --prompt … --json`, then
+  `orca-ide agent read <sessionId>` (checked 2026-12-07: it ran `mise run lint:claude-md` in an Orca worktree). Orca uses
+  `~/.codex` and the system account (`orca-ide account list`).
 - Codex is held to the project's guards by `.codex/hooks.json` → `.codex/hooks/codex-guard.sh` (2026-12-07):
   uncapped tests, writes to a frozen gate and an unattested commit are refused, an edited file is checked at once
   (tests: `scripts/codex_guard_test.py`). Codex reads that file from the main checkout, also when it runs in a
@@ -132,12 +140,12 @@ block or a decision that touches one only. Never Opus alone for a complete-tier 
 
 ## Orca (agent dashboard, trial since 2026-12-06)
 
-Orca (`orca` CLI, `orca agent installed`) launches Claude, Codex, Antigravity (`agy`) and opencode in its own
+Orca (`orca-ide` CLI, `orca-ide agent installed`) launches Claude, Codex, Antigravity (`agy`) and opencode in its own
 worktrees under `~/orca/workspaces/inkwell/`. Other families reach it through opencode:
 
 - `~/.local/bin/opencode` is a wrapper that runs `~/.local/opencode/…/opencode` under `mise exec`, so a trusted
   checkout's `mise.local.toml` keys are in its environment; no key is copied into opencode's files. Orca finds it on
-  `PATH` and lists every provider whose key is present (`orca agent models --agent opencode --worktree current`).
+  `PATH` and lists every provider whose key is present (`orca-ide agent models --agent opencode --worktree current`).
 - `~/.config/opencode/opencode.json` maps `provider.google.options.apiKey` to `{env:GEMINI_API_KEY}` and declares the
   current Gemini model ids opencode's catalogue lacks (`gemini-3.5-flash-lite`, `gemini-3.8-flash`, …); the dead
   `gortex` MCP entry is disabled (gortex removed 2026-11-13).
@@ -154,7 +162,7 @@ worktrees under `~/orca/workspaces/inkwell/`. Other families reach it through op
   its small model `openrouter/baidu/ernie-5.5-flash-preview:free`; the free models that passed two tool tasks on
   2026-12-07 are listed in `scripts/opencode-free.sh`. The account holds bought credit, so `:free` models get
   1,000 requests a day (50 otherwise).
-- `orca agent launch --agent opencode --model <provider/id> --prompt … --json`, then `orca agent read <sessionId>`.
+- `orca-ide agent launch --agent opencode --model <provider/id> --prompt … --json`, then `orca-ide agent read <sessionId>`.
   The rules above still hold (no commit or stash by a delegated agent, Opus re-reads, heavy work through `heavy.sh`).
 
 ## A new machine

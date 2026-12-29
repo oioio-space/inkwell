@@ -5149,6 +5149,121 @@
       "id": "18b793f2d5f1f95e69bff7dfc111d5e2564a3e7dea74444ddd86cb370ad42d29",
       "reason": "scripts/guard_reid_test.py: gate dependency changed (TB2b: the Reassign class becomes Cover: three cases rewritten for the add-per-base, whole-file-only semantics, one added)",
       "decision": "docs/plans/2026-12-29-tb2b-python-waits-on-signals.md"
+    },
+    {
+      "id": "0b25388c881ffca89a66440f1356e774fc5246e86264c26fb8bdfab3e68c097a",
+      "reason": "scripts/orca_tools_test.py: gate dependency changed: new test file of block ORC4 (ORC4-3, ORC4-7), a dependency of gates/ORC4.toml only, created with the block",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "40b689f2bf3bed2c122c20945170f20271ee1762a334309f9989dea81b297d3e",
+      "reason": "scripts/orca/run.sh: gate dependency changed: new script of block ORC4 (resume a block's Run, ORC4-3), a dependency of gates/ORC4.toml only",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "a1089ac81744272eaa5d95b9b3922ba0013bfb45d42caece99c0169172bfbd01",
+      "reason": "scripts/worktree.sh: gate dependency changed: block ORC4 adds the `orca_run` step (one Run per block, ORC4-1, ORC4-2) and the `orca_status` step (board status in-progress, ORC4-5) after the tree is prepared; the ORC2 behaviours it depends on are unchanged and ORC2's tests still run in the `py` criterion",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "b9f9e3074bf9117ae150beae3e05b1fa13e150de1d25e6fd4d3ff5fccf9d4753",
+      "reason": "scripts/worktree_test.py: gate dependency changed: block ORC4 appends the tests ORC4-1, ORC4-2 and ORC4-5, the fake orca and the foreign-orca case, and sets ORCA_CLI_COMMAND and a python3 link in setUp; the ORC2 tests are untouched",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "9e790a6b79d6d5cdd49be542ec8a1d90d15bacea9e9abb237bfe39c88a3ec437",
+      "reason": "scripts/worktree.sh: gate dependency changed: block ORC4 adds the `orca_run` step (one Run per block, ORC4-1, ORC4-2) and the `orca_status` step (board status in-progress, ORC4-5) after the tree is prepared; the ORC2 behaviours it depends on are unchanged and ORC2's tests still run in the `py` criterion",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "02d6b1e87dc9d4f4ecf354c11c73d18c51995f8a8a5c6679ff5aa440534a0cad",
+      "reason": "scripts/worktree_test.py: gate dependency changed: block ORC4 appends the tests ORC4-1, ORC4-2 and ORC4-5, the fake orca and the foreign-orca case, and sets ORCA_CLI_COMMAND and a python3 link in setUp; the ORC2 tests are untouched",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "6737c6211fe40556546947d54b451b1285f106368977acb44392b812bc4c521e",
+      "reason": "scripts/candidate.sh: gate dependency changed: block ORC4 (ORC4-6) sets the tree « in-review » on Orca's board after the push, through `${ORCA_CLI_COMMAND:-orca-ide}` under `timeout -k 5 60`; an absent or failing CLI is one warning line and the runs are dispatched all the same; the run id output and the push are unchanged",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "c2e64a955cca5abdd480eaec2d6971b0f0a50016d278f0033aee7e79c93bcb14",
+      "reason": "scripts/candidate_test.py: gate dependency changed: block ORC4 adds the fake `orca-ide` on the test PATH and the test ORC4-6 (status set after a successful push only, warning on an absent or failing CLI); the existing tests are untouched",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "8b023930c4209b7d6cf2e671356cdf306128cc0f2690fd5cd61e5fe7eac51009",
+      "reason": "mise.toml: gate dependency changed: mise task test:py (ORC4: the scripts entry runs scripts/orca_tools_test.py; no entry removed)",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "14d88cc9029d79faa27261a978d228f4d8ecde5f95a095b626de1388fe685f3e",
+      "reason": "mise.toml: timeout expression removed or rewritten: the test:py scripts entry gains scripts/orca_tools_test.py in its list (ORC4); its cap `--timeout -k 5 1800` is unchanged",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "d5c2d00696e1cc24d182911680f66befc1588a6e1118de004dc3ddcd23e87873",
+      "reason": "scripts/orca/run.sh: gate dependency changed: new script of block ORC4 (resume a block's Run, ORC4-3), a dependency of gates/ORC4.toml only",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "cb265d4c5e260fdee2dcb238a96bceeabdce5a9fe7fe3ea6f7527a442783f545",
+      "reason": "scripts/orca_tools_test.py: gate dependency changed: new test file of block ORC4 (ORC4-3, ORC4-7), a dependency of gates/ORC4.toml only, created with the block",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "474f20b9a4f48aff997523a8f98bb37218f97536182d7b46d848a0e8b153f2d5",
+      "reason": "scripts/candidate.sh: gate dependency changed: block ORC4 (ORC4-6) sets the tree « in-review » on Orca's board after the push, through `${ORCA_CLI_COMMAND:-orca-ide}` under `timeout -k 5 60`; an absent or failing CLI is one warning line and the runs are dispatched all the same; the run id output and the push are unchanged",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "ccdbb0ad9ba8a4c1dd848275402df4ba7696d4a86fd35da23375fc8526cee462",
+      "reason": "scripts/candidate_test.py: gate dependency changed: block ORC4 adds the fake `orca-ide` on the test PATH and the test ORC4-6 (status set after a successful push only, warning on an absent or failing CLI); the existing tests are untouched",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "6fe5166e9c015963d4fcb70ce38b031dd19a54d3b9952eb22b4a1b9aead395c5",
+      "reason": "scripts/orca/run.sh: gate dependency changed: new script of block ORC4 (resume a block's Run, ORC4-3), a dependency of gates/ORC4.toml only",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "8381e8a3ff9b4265aeb2f23fae82c8670bd77992e9f57064f164fd56dbfa3878",
+      "reason": "scripts/orca_tools_test.py: gate dependency changed: new test file of block ORC4 (ORC4-3, ORC4-7), a dependency of gates/ORC4.toml only, created with the block",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "a9127ee67b57f5762033cd115e63065c02c55c36f422864b74c5a55565db0cb2",
+      "reason": "scripts/worktree.sh: gate dependency changed: block ORC4 adds the `orca_run` step (one Run per block, ORC4-1, ORC4-2) and the `orca_status` step (board status in-progress, ORC4-5) after the tree is prepared; the ORC2 behaviours it depends on are unchanged and ORC2's tests still run in the `py` criterion",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "aa4b64aac046cdeaa01bf043daacd992ce557f86a4e7ee2c89e908ed497d8baa",
+      "reason": "scripts/worktree_test.py: gate dependency changed: block ORC4 appends the tests ORC4-1, ORC4-2 and ORC4-5, the fake orca and the foreign-orca case, and sets ORCA_CLI_COMMAND and a python3 link in setUp; the ORC2 tests are untouched",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "a6c66b7bee5c2cc15ad3ec93db3b138992de5b991dd1a3daa31cba2d2653ec62",
+      "reason": "scripts/orca_tools_test.py: gate dependency changed: new test file of block ORC4 (ORC4-3, ORC4-7), a dependency of gates/ORC4.toml only, created with the block",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "c63d1672d8a5214dcd5aff1baf507d195284d90cdc0603949d92eb8c291fc730",
+      "reason": "scripts/worktree.sh: gate dependency changed: block ORC4 adds the `orca_run` step (one Run per block, ORC4-1, ORC4-2) and the `orca_status` step (board status in-progress, ORC4-5) after the tree is prepared; the ORC2 behaviours it depends on are unchanged and ORC2's tests still run in the `py` criterion",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "abfbe38128fb920160f33be4907a4a9dcfcb8b7a67cde1578cd6fe195a80695e",
+      "reason": "scripts/worktree_test.py: gate dependency changed: block ORC4 appends the tests ORC4-1, ORC4-2 and ORC4-5, the fake orca and the foreign-orca case, and sets ORCA_CLI_COMMAND and a python3 link in setUp; the ORC2 tests are untouched",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "4e823c6c5d9743244461e6ba1721ca15035ed392850bd4b7014577dbc7943f53",
+      "reason": "scripts/orca/run.sh: gate dependency changed: new script of block ORC4 (resume a block's Run, ORC4-3), a dependency of gates/ORC4.toml only",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "781a061036984d0bf72e9da9d6cdd531064ed9b1bfe74c623cb58b926d34bf85",
+      "reason": "scripts/orca_tools_test.py: gate dependency changed: new test file of block ORC4 (ORC4-3, ORC4-7), a dependency of gates/ORC4.toml only, created with the block",
+      "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
     }
   ]
 }

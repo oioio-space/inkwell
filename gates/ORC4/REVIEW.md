@@ -44,3 +44,26 @@ Frozen: `gates/ORC4.toml` (criteria `py`, `mutants`, `automation`, `visibility`,
 `inventory`, `github`, `simplify-report`) and `gates/ORC4/REHEARSAL.md` (eighth rehearsal, 0 findings).
 
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: dispatched Orca worker, Claude Opus (`model=opus effort=medium`), blind, reading only (brief and report in the
+integrator's scratchpad, `orc4/code-review-brief.md`, `code-review-report.md`), on `git diff HEAD` over the freeze commit
+82ebcda2 plus `scripts/orca/run.sh`, `scripts/orca_tools_test.py` and `gates/ORC4/SIMPLIFY.md`, with the tools under test
+read alongside (`scripts/worktree.sh`, `scripts/candidate.sh`, the Orca CLI's own help output).
+
+- round 1 (ACCEPT: 0 must-fix, 4 should, 8 notes). S1 (should): `run.sh` derived the block's path from the caller's
+  position, so it failed from an Orca workspace; now the main tree's parent, as `worktree.sh` does, with a test from a
+  linked worktree outside the sibling folder. S2 (should): the error told the reader to run `worktree.sh` on a tree that
+  already exists (refused); the recovery now names `run-create` and writing its `runId` to the `orca-run` file. S3 (should):
+  a later `run-create` makes the newest Run the default for commands without `--run`; `docs/executors.md` says to pass
+  `--run <id>` or run `scripts/orca/run.sh <bloc>` again. S4 (should): `CLAUDE.md` named `orca.yaml` as the tree maker;
+  now `scripts/worktree.sh`. Applied: S1, S2 and N1 in the scripts and tests (34 tests, mutants A-J rerun, a dated note
+  in `gates/ORC4/SIMPLIFY.md`); S3, S4, N4 and N5 in the documents; N3 in the override reasons. Accepted with the
+  reviewer's reasons: N2 (an orphan Run after a timed-out `run-create` is an accepted cost of the bound), N6 (the figures
+  copied into the plan and the ORC1 document agree; the plan is frozen evidence), N7 (the foreign-`orca` tests fail safe
+  if a system package installs `orca-ide`), N8 (ORC4-7 is textual and covers every present call). Not verified live:
+  that `run-use` from a new chat lifts `consumer_fenced` for a worker an earlier chat started; deferred to the first real
+  resume.
+
+Verdict: ACCEPT

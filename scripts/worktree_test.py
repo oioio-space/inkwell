@@ -8,6 +8,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 import unittest.mock
@@ -19,6 +20,17 @@ FAKE_MISE = """#!/bin/sh
 printf '%s|%s\\n' "$PWD" "$*" >> "$FAKE_MISE_LOG"
 [ "$*" = "run sidecar:fetch" ] && [ -n "$FAKE_MISE_FAIL" ] && exit 7
 exit 0
+"""
+# Fake Orca CLIs (block ORC4); the one that works appends its arguments to $FAKE_ORCA_LOG.
+FAKE_ORCA_OK = """#!/bin/sh
+printf '%s\\n' "$*" >> "$FAKE_ORCA_LOG"
+echo '{"ok":true,"result":{"runId":"run_fake1"}}'
+"""
+FAKE_ORCA_FAIL = """#!/bin/sh
+exit 1
+"""
+FAKE_ORCA_GARBAGE = """#!/bin/sh
+echo 'not json'
 """
 
 
@@ -54,9 +66,13 @@ class Worktree(unittest.TestCase):
         self.bin.mkdir()
         (self.bin / "mise").write_text(FAKE_MISE)
         (self.bin / "mise").chmod(0o755)
+        # The real interpreter: a mise shim on PATH refuses to run under this throwaway HOME (untrusted config).
+        (self.bin / "python3").symlink_to(sys.executable)
         self.log = self.tmp / "mise.log"
         self.env = {"PATH": f"{self.bin}:{os.environ['PATH']}", "HOME": str(self.tmp), "FAKE_MISE_LOG": str(self.log),
-                    "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
+                    "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+                    # Never the real Orca: the default is a fake that exists only once a test writes it (ORC4).
+                    "ORCA_CLI_COMMAND": str(self.bin / "orca-ide"), "FAKE_ORCA_LOG": str(self.tmp / "orca.log")}
         self.path = self.tmp / "inkwell-B1"
 
     def run_script(self, *args, cwd=None, **env):
@@ -294,6 +310,74 @@ exec {shutil.which("git")} "$@"
         self.assertFalse((trap / ".git/worktrees").exists(), "the trap repository got a worktree")
         self.assertEqual(git(trap, "for-each-ref"), before)
         self.assertIn("T", self.branches())
+
+    # ---- ORC4: one orchestration Run per block ----
+
+    def fake_orca(self, body, name="orca-ide"):
+        (self.bin / name).write_text(body)
+        (self.bin / name).chmod(0o755)
+
+    def orca_calls(self):
+        log = self.tmp / "orca.log"
+        return log.read_text().splitlines() if log.exists() else []
+
+    def runfile(self):
+        return self.main / ".git" / "worktrees" / "inkwell-B1" / "orca-run"
+
+    def test_orc4_1_a_run_is_created_and_recorded(self):
+        """ORC4-1 with an Orca CLI on PATH, the worktree's creation calls `run-create` once with the objective
+        « inkwell block <bloc> », records the run id in the worktree's git metadata folder and prints it on stderr."""
+        self.fake_orca(FAKE_ORCA_OK)
+        r = self.run_script("B1")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, str(self.path)), r.stderr)
+        self.assertEqual([c for c in self.orca_calls() if c.startswith("orchestration")],
+                         ["orchestration run-create --environment local --objective inkwell block B1 --json"])
+        self.assertEqual(self.runfile().read_text() if self.runfile().is_file() else None, "run_fake1\n", r.stderr)
+        self.assertIn("orca run: run_fake1", r.stderr)
+
+    def test_orc4_2_without_orca_the_worktree_is_the_same(self):
+        """ORC4-2 no Orca CLI, or a failing `run-create`: the worktree is created and prepared the same (exit 0, path
+        printed, mise calls made), no run file, one warning line."""
+        for case, body in (("absent", None), ("failing", FAKE_ORCA_FAIL), ("garbage", FAKE_ORCA_GARBAGE)):
+            with self.subTest(case=case):
+                if body:
+                    self.fake_orca(body)
+                r = self.run_script("B1")
+                self.assertEqual((r.returncode, r.stdout.strip()), (0, str(self.path)), r.stderr)
+                self.assertTrue(self.path.is_dir())
+                self.assertIn("run sidecar:fetch", "\n".join(self.calls()))
+                self.assertFalse(self.runfile().exists())
+                self.assertEqual(r.stderr.count("no Orca run for B1"), 1, r.stderr)
+                self.assertNotIn("Traceback", r.stderr)
+                # A CLI that answers garbage with exit 0 has still set the status.
+                self.assertEqual(r.stderr.count("no Orca status for B1"), 0 if case == "garbage" else 1, r.stderr)
+                git(self.main, "worktree", "remove", "--force", "--force", str(self.path))
+                git(self.main, "branch", "-D", "B1")
+                self.log.unlink(missing_ok=True)
+
+    def test_orc4_2_a_foreign_orca_is_never_called(self):
+        """ORC4-2 with only a foreign `orca` on PATH (/usr/bin/orca is the GNOME screen reader) and no `orca-ide`,
+        that program is never run: the worktree is created and both warnings are printed."""
+        self.fake_orca(FAKE_ORCA_OK, name="orca")
+        del self.env["ORCA_CLI_COMMAND"]
+        self.env["PATH"] = f"{self.bin}:/usr/bin:/bin"
+        self.assertIsNone(shutil.which("orca-ide", path=self.env["PATH"]), "the test needs a PATH without the real CLI")
+        r = self.run_script("B1")
+        self.assertEqual(self.orca_calls(), [], "the foreign orca was run")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, str(self.path)), r.stderr)
+        self.assertEqual(r.stderr.count("no Orca run for B1"), 1, r.stderr)
+        self.assertEqual(r.stderr.count("no Orca status for B1"), 1, r.stderr)
+
+    def test_orc4_5_the_block_is_shown_in_progress(self):
+        """ORC4-5 the new worktree is set « in-progress » with the comment « inkwell block <bloc> » on Orca's board."""
+        self.fake_orca(FAKE_ORCA_OK)
+        r = self.run_script("B1")
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, str(self.path)), r.stderr)
+        self.assertEqual([c for c in self.orca_calls() if c.startswith("worktree")],
+                         [f"worktree set --environment local --worktree path:{self.path} "
+                          "--workspace-status in-progress --comment inkwell block B1"])
+        self.assertNotIn("no Orca status", r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

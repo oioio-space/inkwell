@@ -5,7 +5,8 @@
 # workflow_dispatch run and the ref otherwise (block CA1a): runs dispatched on ONE branch no longer cancel each other
 # (before, four of five were cancelled on candidate/sb2b1g-1, so each run had its own branch), while a push to the
 # branch still cancels the previous push's run. One `git push`, so the pre-push hook runs once (`ci:publish` since MQ2). Prints one « run: <id> » line per dispatched run (the format of the
-# gates' GITHUB.md files) on stdout; progress goes to stderr.
+# gates' GITHUB.md files) on stdout; progress goes to stderr. After that push, from a linked worktree, a reachable Orca
+# CLI shows the tree « in-review » on its board; without one, or if it fails, one warning line (block ORC4).
 #
 # Usage: scripts/candidate.sh --image <name> [commit]   (block CI4a: a commit that changes the CI image's inputs)
 # The image is built on GitHub by the push itself (.github/workflows/ci-image.yml), and ci.yml must then run on a tree
@@ -98,5 +99,15 @@ fi
 
 echo "candidate: pushing $b at ${sha:0:12} (one pre-push hook: ci:publish)" >&2
 "${CANDIDATE_PUSH:-scripts/qpush.sh}" origin "$sha:refs/heads/$b" >&2
+
+orca=${ORCA_CLI_COMMAND:-orca-ide} # never bare `orca`: /usr/bin/orca is the GNOME screen reader
+# Only a linked worktree is a block's tree: a candidate pushed from the main tree sets nothing.
+if [[ $(git rev-parse --path-format=absolute --git-dir) != "$(git rev-parse --path-format=absolute --git-common-dir)" ]]; then
+  # shellcheck disable=SC2015 # intended: the warning covers a failure of either step
+  command -v "$orca" >/dev/null &&
+    timeout -k 5 60 "$orca" worktree set --environment local --worktree "path:$(git rev-parse --show-toplevel)" \
+      --workspace-status in-review >/dev/null \
+    || echo "candidate: no Orca status for $name (orca unreachable or failed)" >&2
+fi
 
 for _ in $(seq 1 "$runs"); do dispatch_ci "$b"; done

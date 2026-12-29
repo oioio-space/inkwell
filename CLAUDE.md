@@ -80,7 +80,7 @@ chaque bloc selon la définition de « fini » → démontrer le critère de sor
 **Acceptation** (règle 7) sur l'arbre exact : critères propres de la porte, smoke, tests des paquets touchés.
 
 **Orca (décision de l'utilisatrice, 2026-12-07) :** blocs, agents et vérifications passent par Orca (Run par bloc,
-workers, worktrees préparés par `orca.yaml`, automatisations à précondition), sans changer aucune règle de ce
+workers, worktrees créés par `scripts/worktree.sh`, automatisations à précondition), sans changer aucune règle de ce
 fichier : correspondance et bilan dans `docs/plans/2026-12-07-orc1-orca-method.md`.
 
 **Définition de « fini » d'un bloc (règle unique, quel que soit le modèle) :** bloc = lot, étape du protocole ou lot

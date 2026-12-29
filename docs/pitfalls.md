@@ -93,6 +93,9 @@ Read before creating, merging or removing a worktree, or deleting any directory.
   worktree unlock|remove|move` and a twice-forced `add` (it re-adds a locked path unlocked), since a lock is advisory:
   on 2026-12-12 an unattended agent ran `git worktree unlock` on CI5's hand-set lock; `prune` stays allowed (it never
   touches a locked entry).
+- Before declaring a file or a decision lost, search the archive (`~/inkwell-archive`, by worktree id) and the agent
+  sessions: `orca-ide search '<words>' --since <iso>` (full text of every agent session on the host). The PR1 « lost »
+  alarm of 2026-12-12 was false (ORC4, 2026-12-29).
 - Before removing a worktree or a directory, list the ignored files too (`git status --porcelain --ignored`):
   "ignored" does not mean "regenerable" (2026-11-08); uncommitted changes are archived outside the repository first.
 - A block is committed on its branch in its worktree (`pre-commit-simplify.sh` judges the repository that `git -C` or

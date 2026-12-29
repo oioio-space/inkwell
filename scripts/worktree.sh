@@ -17,9 +17,13 @@
 # worktree with --force twice (one step: the lock never lifts while the tree stays) and deletes the branch once merged
 # into main. .claude/hooks/worktree-guard.sh refuses every other unlock, remove or move
 # (`prune` stays allowed: it never touches a locked entry).
+# A reachable Orca CLI gets one orchestration Run per block, its id kept in the worktree's git metadata folder, and
+# shows the tree « in-progress » on its board (block ORC4, docs/plans/2026-12-29-orc4-orca-alignment.md). The CLI is
+# `orca-ide`, never bare `orca`: /usr/bin/orca is the GNOME screen reader.
 set -euo pipefail
 reason_for() { printf "inkwell block %s: only \`scripts/worktree.sh --remove %s\` removes it (ORC2)" "$1" "$1"; }
 main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+orca=${ORCA_CLI_COMMAND:-orca-ide}
 
 # Untracked or ignored paths that are rebuilt, never archived: dependencies, build outputs, caches, and the link to
 # the main tree's secrets (mise.local.toml, never copied anywhere). Matched on a path's components.
@@ -72,6 +76,28 @@ remove() {
   echo "removed $path"
 }
 
+# Create the block's orchestration Run and record its id; Orca is optional, so any failure is only a warning.
+orca_run() {
+  local json id runfile
+  # shellcheck disable=SC2015 # intended: the warning covers a failure of any step of the chain, the last included
+  command -v "$orca" >/dev/null &&
+    json=$(timeout -k 5 60 "$orca" orchestration run-create --environment local --objective "inkwell block $block" --json) &&
+    id=$(python3 -I -c 'import json, sys; i = json.load(sys.stdin)["result"]["runId"]; assert i; print(i)' <<<"$json" 2>/dev/null) &&
+    runfile=$(git -C "$path" rev-parse --git-dir)/orca-run &&
+    printf '%s\n' "$id" >"$runfile" &&
+    echo "orca run: $id" >&2 \
+    || { echo "worktree: no Orca run for $block (orca unreachable or failed)" >&2; }
+}
+
+# Show the block in progress on Orca's board; the same tolerance.
+orca_status() {
+  # shellcheck disable=SC2015 # intended: as in orca_run
+  command -v "$orca" >/dev/null &&
+    timeout -k 5 60 "$orca" worktree set --environment local --worktree "path:$path" --workspace-status in-progress \
+      --comment "inkwell block $block" >/dev/null \
+    || echo "worktree: no Orca status for $block (orca unreachable or failed)" >&2
+}
+
 if [[ ${1:-} == --remove ]]; then
   [[ $# -eq 2 && $2 =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "usage: $0 --remove <block>" >&2; exit 2; }
   remove "$2"
@@ -100,4 +126,6 @@ git -C "$main" worktree add -q --lock --reason "$(reason_for "$block")" -b "$blo
 created=1
 "$(dirname "$0")/worktree-prepare.sh" "$path" "$main"
 created=
+orca_run
+orca_status
 echo "$path"

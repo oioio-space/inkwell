@@ -1605,8 +1605,9 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
 ## 2026-12-29 — ORC4 (the Orca alignment) lands right after TB2b, before the product blocks
 
 - Decision: the seven measured gaps between the ORC1 method and the real use of Orca (no Run per block since
-  2026-12-13, block worktrees invisible to Orca, board status never set, a second review worker instead of a
-  `send` follow-up, the read-only « main CI red » automation off since 2026-12-12, settled workers never released,
+  2026-12-13, block worktrees invisible to Orca until a repo setting is set (`--external-worktree-visibility show`,
+  found on 2026-12-29), board status never set, the new session's Run binding not written down (a second review
+  round was already a `send` follow-up, which gets a new Dispatch id: gap 4 was false), the read-only « main CI red » automation off since 2026-12-12, settled workers never released,
   an ORC1 verdict never measured) form one light block, ORC4, placed right after TB2b and bounded to one day; items
   that need a measurement (where `orca worktree create` puts a tree) get a gate criterion, the others are process
   edits (`scripts/worktree.sh`, `scripts/candidate.sh`, `docs/executors.md`, the ORC1 document).
@@ -1638,7 +1639,7 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
      7-min rehearsal lost per slip).
   3. `done` step 2 refused once: `gates/guard-overrides.json` (a code-class path) changed after SIMPLIFY.md, for the
      content-hashed ids of three overrides → a dated note in SIMPLIFY.md; the check did its job, no change.
-  4. Review round 2 started a second Orca worker instead of a `send` follow-up to the finished one → ORC4 (4).
+  4. (dropped: round 2 was a `send` follow-up; a follow-up gets a new Dispatch id)
   5. Line-level override ids (« timeout expression removed or rewritten », « timeout increased ») were rewritten by
      hand three times in the block, once per edit of the covered file → TB2c note N5: `guard_reid.py` re-ids a stale
      override whose file, kind and reason match an uncovered finding (a refresh, reported as such), instead of a

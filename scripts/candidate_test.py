@@ -32,6 +32,10 @@ echo "push $*" >> "$FAKE_GH_LOG"
 exec git push -q "$@"
 """
 
+FAKE_ORCA = """#!/usr/bin/env bash
+echo "orca $*" >> "$FAKE_GH_LOG"
+"""
+
 
 class Candidate(unittest.TestCase):
     def setUp(self):
@@ -51,16 +55,23 @@ class Candidate(unittest.TestCase):
         subprocess.run(git + ["add", "-A"], check=True)
         subprocess.run(git + ["commit", "-q", "-m", "c"], check=True)
         subprocess.run(git + ["remote", "add", "origin", str(origin)], check=True)
-        for name, body in (("gh", FAKE_GH), ("push", FAKE_PUSH)):
+        for name, body in (("gh", FAKE_GH), ("push", FAKE_PUSH), ("orca-ide", FAKE_ORCA)):
             p = bin_ / name
             p.write_text(body)
             p.chmod(p.stat().st_mode | stat.S_IEXEC)
         self.log = t / "gh.log"
         self.env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}", FAKE_GH_LOG=str(self.log),
-                        CANDIDATE_PUSH=str(bin_ / "push"))
+                        CANDIDATE_PUSH=str(bin_ / "push"),
+                        ORCA_CLI_COMMAND=str(bin_ / "orca-ide"))
 
-    def run_script(self, *args):
-        return subprocess.run(["bash", "scripts/candidate.sh", *args], cwd=self.repo, env=self.env,
+    def linked_tree(self):
+        """A block's tree: a linked worktree of the fixture repository."""
+        path = self.repo.parent.resolve() / "inkwell-B1"
+        subprocess.run(["git", "-C", str(self.repo), "worktree", "add", "-q", "-b", "B1", str(path)], check=True)
+        return path
+
+    def run_script(self, *args, cwd=None):
+        return subprocess.run(["bash", "scripts/candidate.sh", *args], cwd=cwd or self.repo, env=self.env,
                               capture_output=True, text=True, timeout=60)
 
     def test_several_runs_share_one_branch_and_one_push(self):
@@ -105,6 +116,51 @@ class Candidate(unittest.TestCase):
         self.assertEqual(out.returncode, 1)
         self.assertIn("did not answer the created run for candidate/v", out.stderr)
         self.assertEqual(out.stdout, "")
+
+    def test_orc4_6_a_pushed_candidate_is_shown_in_review(self):
+        """ORC4-6 after a successful push the tree is set « in-review » on Orca's board; a failed push sets nothing;
+        no CLI or a failing one is one warning line and the runs are dispatched all the same."""
+        tree = self.linked_tree()
+        out = self.run_script("r", cwd=tree)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        log = self.log.read_text().splitlines()
+        sets = [line for line in log if line.startswith("orca ")]
+        self.assertEqual(sets, [f"orca worktree set --environment local --worktree path:{tree} "
+                                "--workspace-status in-review"])
+        self.assertLess(next(i for i, line in enumerate(log) if line.startswith("push ")), log.index(sets[0]))
+        push = self.env["CANDIDATE_PUSH"]
+        self.log.write_text("")
+        self.env["CANDIDATE_PUSH"] = "false"
+        self.assertNotEqual(self.run_script("s", cwd=tree).returncode, 0)
+        self.assertNotIn("orca ", self.log.read_text())
+        self.env["CANDIDATE_PUSH"] = push
+        for name, cli in (("t", str(self.repo / "absent")), ("u", "false")):
+            with self.subTest(cli=cli):
+                self.env["ORCA_CLI_COMMAND"] = cli
+                out = self.run_script(name, cwd=tree)
+                self.assertEqual(out.returncode, 0, out.stderr)
+                self.assertEqual(out.stderr.count(f"no Orca status for {name}"), 1, out.stderr)
+                self.assertRegex(out.stdout, r"^run: \d+\n$")
+
+    def test_orc4_6_the_main_tree_sets_no_status(self):
+        """ORC4-6 a candidate pushed from the main tree sets no status and warns of nothing."""
+        out = self.run_script("m")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertNotIn("orca ", self.log.read_text())
+        self.assertNotIn("Orca status", out.stderr)
+
+    def test_orc4_6_a_foreign_orca_is_never_called(self):
+        """ORC4-6 with only a foreign `orca` on PATH and no `orca-ide`, that program is never run: one warning."""
+        tree = self.linked_tree()
+        bin_ = pathlib.Path(self.env["ORCA_CLI_COMMAND"]).parent
+        (bin_ / "orca-ide").rename(bin_ / "orca")
+        del self.env["ORCA_CLI_COMMAND"]
+        self.env["PATH"] = f"{bin_}:/usr/bin:/bin"
+        self.assertIsNone(shutil.which("orca-ide", path=self.env["PATH"]), "the test needs a PATH without the real CLI")
+        out = self.run_script("f", cwd=tree)
+        self.assertNotIn("orca ", self.log.read_text(), "the foreign orca was run")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.stderr.count("no Orca status for f"), 1, out.stderr)
 
     def test_bad_arguments_are_refused(self):
         for args in ((), ("a b",), ("x", "HEAD", "0"), ("x", "nope")):
