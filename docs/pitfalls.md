@@ -36,7 +36,16 @@ Read before writing a gate (`gates/<lot>.toml`) or running `mise run gate`.
 - `gate -- --resume` can re-run more than the missing criterion: every gate, resumed or not, is launched detached
   (`CLAUDE.md` « Tâches longues »), never under a foreground `timeout`; after a stop,
   `rtk proxy pgrep -af 'go test|[.]test'`, then stop by PID (2026-12-03).
-- `gates/guard-overrides.json` is indexed by content hash: changing a covered file needs a new, justified entry.
+- `gates/guard-overrides.json` is indexed by content hash: changing a covered file needs a new, justified entry; every
+  later edit of that file (a /simplify pass, a review fix, a marker comment) stales the id. The guard runs with two
+  bases: the merge-base with main (`gate.py --base-guard`, the pre-push pregate) and the block's freeze commit (the
+  rehearsal's witness half, the merged main), where the block's gate exists and its NEW scripts are dependencies too:
+  write their overrides before `--rehearse`. `python3 -I scripts/guard_reid.py <decision> --freeze <commit>` moves the
+  block's overrides to the current ids on both bases and gives the guard's verdict by exit code; the finding kinds
+  differ (« gate dependency changed », « timeout increased » — a marker appended to a `timeout=` line counts as one),
+  never read a verdict from a filtered grep (TB1c1, 2026-12-29).
+- `scripts/candidate.sh <name>` refuses an existing `candidate/<name>` (« already exists », exit 1): one name per
+  run (`TB1c1`, `TB1c1-2`, …); a monitor on its log matches `exit` and « already » (TB1c1, 2026-12-29).
 - The reports `gates/*/*.md` are versioned, only the raw logs stay ignored; a gate (`gate.py`) clears only the
   evidence of `gates/<lot>/` and keeps its `*.md`.
 

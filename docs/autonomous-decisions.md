@@ -1548,3 +1548,16 @@ silently, a cap parser failing open on three shell shapes, a host merge blind to
 the witness commit rather than filed. **Why.** Two of them write wrong evidence without a word (the harness's one
 job); the rest are a line each; filing them would have cost a block of their own. Recorded in `gates/TB1c1/REVIEW.md`
 « Code » and `SIMPLIFY.md` « After the code review ».
+
+## 2026-12-29 — TB1c1 retrospective: three slips, one script, two memories
+
+**Durations.** Freeze 11:58 (after a second rehearsal), witness commit 12:21, evidence commit 13:03, second
+candidate run green 13:50, gate 13:51 (40 s: podman-measure's 21 runs in the image take 2 s), merge 13:52.
+**Deviations and what each becomes.** (1) The first rehearsal failed on the block's three NEW scripts (the witness
+guard's base is the freeze commit, where the gate exists): rule in `docs/pitfalls.md` « Gates », memory. (2) The
+first candidate run failed on a `test:py` cap taken from the host (above): rule in the caps memory, plan and
+FREEZE.md corrected. (3) Twenty minutes lost on `candidate.sh` refusing an existing branch name, and a pre-push
+pregate failure the id-recompute check had hidden by parsing one finding kind: `scripts/guard_reid.py` (every kind,
+both bases, verdict by exit code, 5 tests, run by `test:py`), rule in `docs/pitfalls.md` « Candidate runs ».
+**Kept as is.** The code review's « inherited tests » note is TB2c's (PROGRESS); the sentinel-line design of the
+driver stays until TB1c2 (anchored, in the plan).
