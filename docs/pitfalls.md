@@ -40,8 +40,10 @@ Read before writing a gate (`gates/<lot>.toml`) or running `mise run gate`.
   later edit of that file (a /simplify pass, a review fix, a marker comment) stales the id. The guard runs with two
   bases: the merge-base with main (`gate.py --base-guard`, the pre-push pregate) and the block's freeze commit (the
   rehearsal's witness half, the merged main), where the block's gate exists and its NEW scripts are dependencies too:
-  write their overrides before `--rehearse`. `python3 -I scripts/guard_reid.py <decision> --freeze <commit>` moves the
-  block's overrides to the current ids on both bases and gives the guard's verdict by exit code; the finding kinds
+  write their overrides before `--rehearse`. `python3 -I scripts/guard_reid.py <decision> --freeze <commit>` adds, for each
+  uncovered finding, an override at the current id on that base (a copy of the block's override of the same file and
+  kind: the two bases give one file two ids, so nothing is moved between them; TB2b) and gives the guard's verdict by
+  exit code; the finding kinds
   differ (« gate dependency changed », « timeout increased » — a marker appended to a `timeout=` line counts as one),
   never read a verdict from a filtered grep (TB1c1, 2026-12-29).
 - `scripts/candidate.sh <name>` refuses an existing `candidate/<name>` (« already exists », exit 1): one name per
@@ -70,7 +72,8 @@ Read before merging a block or pushing to `main`.
   a shared run names that run in its own `GITHUB.md`.
 - The pre-push hook checks it again at the push to `main` (CYC1b; since MQ2 through `scripts/prepush_plan.py`, which
   calls `candidate_run.push_verdict`): `main` only takes a tip tested as is, so a plan or a fix of a block goes on its
-  branch before its candidate run.
+  branch before its candidate run. The same for a retrospective tooling fix after a merge (`c4b97fd3`, 2026-12-29,
+  refused at the push): it goes on the next block's branch and rides its run, never alone on `main`.
 - Since MQ2 the hook runs only what the push still needs: `ci:publish` (`lint:actions`, gitleaks over the pushed
   commits) for a candidate push, `ci:core` for a push to `main` that the runs proved from a clean tree equal to the
   tip (the netsim proven by the run), the full CI otherwise; `INKWELL_PREPUSH_FULL=1` forces the full CI.
@@ -127,6 +130,11 @@ Read before writing a test double or a peer message in a test, or accepting test
   but cannot see a runner inside quotes, a here-document or a runner script, nor guard opencode, Gemini or a person:
   there, run through heavy.sh by hand and never export `GIT_DIR`. A tool that runs git on another repository outside
   the harness clears `git rev-parse --local-env-vars` itself (`refbuild.py`, `pkg/selftest.sh`, `.githooks/pre-push`).
+- A helper process a test starts must not outlive the test while holding its stdout or stderr: a runner that captures
+  them (`capture_output=True`: the clock harness, a gate criterion) waits for the last writer to close them. A shell
+  `sh -c 'echo … > fifo; sleep 30'` killed at cleanup leaves the `sleep` behind for 30 s: TB2b's first measurement
+  took a minute per run for a 2-second file (2026-12-29). Write `exec sleep 30` (the kill reaches the sleep), or point
+  the helper's output at `/dev/null`, and time one `drive` of the file with captured output before a 99-run measure.
 
 ## Automerge
 

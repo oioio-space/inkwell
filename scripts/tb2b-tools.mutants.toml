@@ -1,0 +1,60 @@
+# TB2b mutants of the tools the converted tests prove (gates/TB2b.toml, criterion « tool-mutants »): each is a small change
+# of a tool (gate.py, heavy.sh, refbuild.py, qpush.sh) that the named converted test alone must catch, run on a copy of
+# scripts/ with the mutant applied. They exist because the conversions replaced clock assertions by states and orders, and
+# a state can be the wrong one: a deadline noticed after the criterion's own end, a wait recorded as 0, a shared cache
+# lock, a collection run in the foreground, an exclusive measurement that leaves a slot free. `test` is `file::Class.method`,
+# or a script path run whole (gate-selftest.py). Plan:
+# docs/plans/2026-12-29-tb2b-python-waits-on-signals.md, « Out of the census ».
+
+[[mutant]]
+id = "T1"
+file = "scripts/gate.py"
+rule = "the deadline stops the criterion; a deadline noticed after the criterion's own end (statuses still `deadline`) is told apart by sentinel/slept alone"
+test = "scripts/gate_deadline_test.py::Deadline.test_run_stopped_at_the_deadline"
+anchor = '''                if clock() >= end():
+                    break'''
+replacement = '''                if clock() >= end():
+                    p.wait()
+                    return None'''
+
+[[mutant]]
+id = "T2"
+file = "scripts/heavy.sh"
+rule = "the wait file's closing line carries the seconds the job waited (end - q <= seconds <= start - q)"
+test = "scripts/heavy_cap_test.py::HeavyTimeout.test_wait_file"
+anchor = '''  echo "$$ $REPLY" >>"$wait_file"'''
+replacement = '''  echo "$$ 0" >>"$wait_file"'''
+
+[[mutant]]
+id = "T3"
+file = "scripts/heavy.sh"
+rule = "the heavy event's wait_s is the wait heavy.sh measured, the same as the wait file's"
+test = "scripts/metrics_hooks_test.py::Hooks.test_heavy_exclusive_wait_is_recorded"
+anchor = '''  wait_s=$REPLY'''
+replacement = '''  wait_s=0'''
+
+[[mutant]]
+id = "T4"
+file = "scripts/perf/refbuild.py"
+rule = "the cache lock is exclusive: concurrent builds are serialised (max_active == 1, one build)"
+test = "scripts/perf/refbuild_test.py::Reference.test_concurrent_builds_are_serialised"
+anchor = '''fcntl.flock(lock, fcntl.LOCK_EX)'''
+replacement = '''fcntl.flock(lock, fcntl.LOCK_SH)'''
+
+[[mutant]]
+id = "T5"
+file = "scripts/qpush.sh"
+rule = "the collection is detached: qpush returns before it ends (a collection held by the test blocks a foreground qpush until its own bound)"
+test = "scripts/metrics_hooks_test.py::Hooks.test_qpush_starts_detached_collect_without_waiting"
+anchor = '''  { setsid nohup python3 "$here/metrics.py" collect >>"$out" 2>&1 </dev/null & } 2>/dev/null || true'''
+replacement = '''  python3 "$here/metrics.py" collect >>"$out" 2>&1 </dev/null || true'''
+
+[[mutant]]
+id = "T6"
+file = "scripts/heavy.sh"
+rule = "--exclusive takes every slot: a shared job queues (its `queued` line) until the measurement lets go (gate-selftest's overlap, exclusive case, run whole)"
+test = "scripts/gate-selftest.py"
+anchor = '''  mark_queued
+  for ((i = 0; i < slots; i++)); do'''
+replacement = '''  mark_queued
+  for ((i = 0; i < 1; i++)); do'''

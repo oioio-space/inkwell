@@ -1,0 +1,144 @@
+# TB2b mutants of scripts/testwait.py (gates/TB2b.toml, criterion « testwait-mutants »): each is a small change of the
+# module that the named test of scripts/testwait_test.py alone must catch. The gate copies the two files into a scratch
+# folder, runs the unmutated test module as a control (must pass), then applies one mutant at a time (anchor found exactly
+# once, replacement different) and requires the named test to fail: by an assertion, or by the wait raising where it had
+# to return (a TimeoutError or ChildProcessError out of the test is the kill itself), never by an import, a syntax or an
+# attribute error (a mutant that does not load proves nothing). Plan: docs/plans/2026-12-29-tb2b-python-waits-on-signals.md.
+# W1-W4: wait_exit (a gone process returns, the timeout names the process, `what` wins, a timeout that returns);
+# W5-W6: the select (a bound that is not waited, the `also` descriptor dropped); W7-W8: wait_fifo (a dead writer read as
+# an empty signal, the bytes not read); W9-W10: wait_event (no error on timeout, `what` dropped); W11-W12: open_fifo (a
+# read-only end, which reports an end of file once a writer left; a regular file instead of a FIFO, always readable);
+# W13: the FIFO's state decides over the order select reports (a writer that wrote and exited is a signal); W14: only a
+# gone process reads as « already exited ».
+
+[[mutant]]
+id = "W1"
+file = "scripts/testwait.py"
+rule = "a process already gone is an exit already seen: wait_exit returns at once"
+test = "WaitExit.test_a_process_already_gone_returns_at_once"
+anchor = '''    if fd is None:
+        return
+'''
+replacement = '''    if fd is None:
+        raise TimeoutError(f"waited {timeout} s for process {pid} to exit")
+'''
+
+[[mutant]]
+id = "W2"
+file = "scripts/testwait.py"
+rule = "the timeout names the process it waited for"
+test = "WaitExit.test_names_the_process_it_timed_out_on"
+anchor = '''        _ready([fd], timeout, what or f"process {pid} to exit")'''
+replacement = '''        _ready([fd], timeout, what or "the process to exit")'''
+
+[[mutant]]
+id = "W3"
+file = "scripts/testwait.py"
+rule = "a caller's `what` names the wait in the timeout"
+test = "WaitExit.test_names_the_process_it_timed_out_on"
+anchor = '''        _ready([fd], timeout, what or f"process {pid} to exit")'''
+replacement = '''        _ready([fd], timeout, f"process {pid} to exit")'''
+
+[[mutant]]
+id = "W4"
+file = "scripts/testwait.py"
+rule = "a wait that reaches its bound raises, never returns as if the signal had come"
+test = "WaitExit.test_names_the_process_it_timed_out_on"
+anchor = '''    if not readable:
+        raise TimeoutError(f"waited {timeout} s for {what}")
+'''
+replacement = '''    if not readable:
+        return fds[0]
+'''
+
+[[mutant]]
+id = "W5"
+file = "scripts/testwait.py"
+rule = "the wait selects on the signal's descriptor for the whole bound"
+test = "WaitFifo.test_a_signal_sent_before_the_wait_is_not_lost"
+anchor = '''    readable, _, _ = select.select(fds, [], [], timeout)'''
+replacement = '''    readable, _, _ = select.select([], [], [], timeout)'''
+
+[[mutant]]
+id = "W6"
+file = "scripts/testwait.py"
+rule = "the `also` descriptor is selected with the FIFO: a writer that dies first fails the wait at once"
+test = "WaitFifo.test_a_writer_that_dies_first_fails_at_once"
+anchor = '''    readable, _, _ = select.select(fds, [], [], timeout)'''
+replacement = '''    readable, _, _ = select.select(fds[:1], [], [], timeout)'''
+
+[[mutant]]
+id = "W7"
+file = "scripts/testwait.py"
+rule = "a dead writer with nothing on the FIFO is an error, never an empty signal"
+test = "WaitFifo.test_a_writer_that_dies_first_fails_at_once"
+anchor = '''    except BlockingIOError:
+        raise ChildProcessError(f"the writer exited before {what or 'writing the FIFO'}") from None'''
+replacement = '''    except BlockingIOError:
+        return b""'''
+
+[[mutant]]
+id = "W8"
+file = "scripts/testwait.py"
+rule = "wait_fifo returns what the writer wrote"
+test = "WaitFifo.test_returns_what_the_command_writes"
+anchor = '''    return os.read(fd, 4096)'''
+replacement = '''    return b""'''
+
+[[mutant]]
+id = "W9"
+file = "scripts/testwait.py"
+rule = "an event that is not set within the bound is a TimeoutError"
+test = "WaitEvent.test_times_out_naming_what_it_waited_for"
+anchor = '''    if not event.wait(timeout):
+        raise TimeoutError(f"waited {timeout} s for {what or 'the event'}")
+'''
+replacement = '''    event.wait(timeout)
+'''
+
+[[mutant]]
+id = "W10"
+file = "scripts/testwait.py"
+rule = "the event's timeout names what the caller waited for"
+test = "WaitEvent.test_times_out_naming_what_it_waited_for"
+anchor = '''        raise TimeoutError(f"waited {timeout} s for {what or 'the event'}")'''
+replacement = '''        raise TimeoutError(f"waited {timeout} s for the event")'''
+
+[[mutant]]
+id = "W11"
+file = "scripts/testwait.py"
+rule = "the read end is open read-write: a writer that left is no end of file, the next wait still waits"
+test = "WaitFifo.test_a_wait_after_the_writer_left_still_waits"
+anchor = '''    return os.open(path, os.O_RDWR | os.O_NONBLOCK)'''
+replacement = '''    return os.open(path, os.O_RDONLY | os.O_NONBLOCK)'''
+
+[[mutant]]
+id = "W12"
+file = "scripts/testwait.py"
+rule = "the signal travels on a FIFO, readable only once written, never a regular file (an empty file reads as end of file)"
+test = "WaitFifo.test_a_fresh_fifo_has_nothing_to_read"
+anchor = '''    os.mkfifo(path)'''
+replacement = '''    open(path, "w").close()'''
+
+[[mutant]]
+id = "W13"
+file = "scripts/testwait.py"
+rule = "with `also`, a writer that wrote and then exited is a delivered signal, never a dead writer: the FIFO's state decides, not the order select reports"
+test = "WaitFifo.test_a_writer_that_wrote_then_left_is_a_signal"
+anchor = '''    try:
+        return os.read(fd, 4096)
+    except BlockingIOError:
+        raise ChildProcessError(f"the writer exited before {what or 'writing the FIFO'}") from None'''
+replacement = '''    if also is not None and select.select([also], [], [], 0)[0]:
+        raise ChildProcessError(f"the writer exited before {what or 'writing the FIFO'}")
+    return os.read(fd, 4096)'''
+
+[[mutant]]
+id = "W14"
+file = "scripts/testwait.py"
+rule = "only a gone process reads as `already exited`; any other failure of pidfd_open is an error"
+test = "WaitExit.test_an_invalid_pid_is_an_error_not_a_gone_process"
+anchor = '''    except ProcessLookupError:
+        return None'''
+replacement = '''    except OSError:
+        return None'''

@@ -198,6 +198,10 @@ coups de `sleep` :
   (`setsid nohup bash -c "cmd > LOG 2>&1; echo \"exit \$?\" >> LOG" & disown`) ;
 - une surveillance s'arrête seule quand ce qu'elle observe disparaît ; les processus restés actifs sont relevés à
   chaque point d'étape ;
+- un rythme observé qui ne correspond pas à ce que le code prédit (durée par passage, charge, compte) est une
+  anomalie : l'expliquer dans le code avant de réarmer une surveillance ou d'« attendre » (2026-12-29 : une mesure
+  de 99 passages à 1 min chacun pour un fichier de tests de 2 s, réarmée au lieu d'être examinée ; cause : un
+  `sleep` orphelin tenant les tuyaux capturés) ;
 - la vie d'une tâche se vérifie avec `rtk proxy pgrep -af …` (le filtre rtk peut masquer des processus) ; un journal
   silencieux ne prouve pas la mort ; jamais de seconde exécution dans le même arbre avant la mort prouvée de la
   première.

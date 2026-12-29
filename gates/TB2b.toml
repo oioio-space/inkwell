@@ -1,0 +1,380 @@
+# Acceptance for block TB2b (the Python tooling tests wait on signals, never on the clock; second slice of TB2, after
+# TB2a; plan docs/plans/2026-12-29-tb2b-python-waits-on-signals.md).
+# Need: TB2a's census reads the Python tooling tests and its ledger carries fourteen cost or misuse sites in eight
+# files (a sleep as synchronization, a poll on a file, a timed wait asserted as a cost, a lower bound on a wait, a
+# measured median, a sleep to order two timestamps): the shape that broke eleven blocks on Go and TypeScript. This gate
+# requires each one converted by TB1's rule: a wait on a signal (a pidfd, a FIFO the command writes, an Event) under a
+# bound that is a liveness bound (`timeout=`, handed to the ledger by transfer T1), a cost proved by a count or by the
+# order of two recorded instants, a measured median out of the tests; and it names the sites the census cannot see
+# (FR1b's list) by the shape of the final text.
+#
+# Tier: standard (tooling tests without shared state, as TB2a). No formal model: three waits over three kernel or
+# library signals, pinned by their unit tests and their mutants; no interface change, no protocol change, no Go
+# package change (no gremlins).
+#
+# Split by role: the plan, this gate, gates/TB2b/FREEZE.md and the two mutant catalogues (scripts/testwait.mutants.toml,
+# scripts/tb2b-tools.mutants.toml) are frozen; the wait module (scripts/testwait.py), its tests (scripts/testwait_test.py),
+# the eight converted test files, scripts/clock_lint.py (--reason) and scripts/clock_lint_test.py, scripts/clock_p99.py
+# (a driver that outlives its tests fails closed) and scripts/clock_p99_test.py, scripts/guard_reid.py (one override
+# per base) and scripts/guard_reid_test.py, mise.toml (test:py runs the new tests),
+# the table (testdata/clock-bounds.json: row py-testwait-signal) and its evidence
+# (testdata/clock-bounds/py-testwait-signal.json), the ledger (testdata/clock-bounds-legacy.json) and
+# gates/guard-overrides.json are the implementation, so the witness never changes a freeze-delta file (G-5). Red on the
+# freeze tree for the right reason (each `red_because`, rehearsed): census (fourteen Python cost or misuse sites), ledger
+# (their twelve entries), py-tests (no scripts/testwait.py), testwait-mutants (no module for the control run),
+# structure (the module absent); plan, lint and tool-mutants pass on both trees (the original tests killed the tool
+# mutants with the clock, the converted ones must without it); inventory, github and simplify-report are judged after
+# the candidate run.
+#
+# Caps (G-1, as gate.py sums every `timeout N` of a command), each >= 1.5 x the longest of three measured runs (FR1,
+# § 4.6), measured in gates/TB2b/FREEZE.md: plan 20 + census 80 + ledger 80 + py-tests 900 (one outer cap on the
+# three runs) + testwait-mutants 180 + tool-mutants 900 (six controls and six mutants, two of them the whole
+# gate-selftest) + structure 20 + lint 600 + inventory 60 + github 180 + simplify-report 20 = 3 040 s <= 3 300 s
+# (max_minutes 55).
+raw_results = ["docs/plans/2026-12-29-tb2b-python-waits-on-signals.md", "gates/TB2b/*"]
+max_minutes = 55
+
+[[criteria]]
+# The plan holds the need (the fourteen sites, file by file), the cause, the three waits, one conversion per site,
+# the sites out of the census, the transfer, the approaches, the completeness criteria, the rejected alternatives and
+# the sources.
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2026-12-29-tb2b-python-waits-on-signals.md")
+t = p.read_text() if p.is_file() else ""
+bad = [h for h in ("## Need", "## Cause", "## Design", "### `scripts/testwait.py`", "### One conversion per site",
+                   "### Out of the census", "### Transfer and ledger", "## Approaches considered", "## Completeness",
+                   "## Rejected alternatives", "## Sources") if h not in t]
+bad += [f"file {f}" for f in ("candidate_run_test.py", "gate-selftest.py", "gate_deadline_test.py", "heavy_cap_test.py",
+                              "heavy_scope_test.py", "metrics_hooks_test.py", "refbuild_test.py", "scratch_test.py",
+                              "testwait_test.py") if f"`{f}`" not in t and f"/{f}`" not in t]
+bad += [f"wait {w}" for w in ("wait_exit", "wait_fifo", "wait_event") if f"`{w}(" not in t]
+bad += [f"term {k}" for k in ("pidfd_open", "mkfifo", "T1", "run_s >= 0.2", "py-testwait-signal", "mock.patch.object",
+                              "BlockingIOError", "--reason", "### The wait module's own bounds", "tb2b-tools.mutants.toml",
+                              "sentinel/slept", "release", "fifo(7)", "end − q ≤ seconds ≤ start − q") if k not in t]
+sys.exit(f"TB2b plan: missing {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The census of the tree: no Python site of class cost or misuse is left (TB1's rule on the Python tooling tests).
+id = "census"
+expect = "red"
+red_because = "TB2b census: 14 Python cost or misuse sites remain"
+command = '''set -eu
+mkdir -p .task/tb2b-gate
+timeout -k 5 60 python3 -I scripts/clock_bounds.py --census --json .task/tb2b-gate/census.json >/dev/null
+timeout -k 5 20 python3 -I - <<'PY'
+import json, sys
+sites = json.load(open(".task/tb2b-gate/census.json"))["sites"]
+left = sorted(f'{s["file"]}:{s["line"]} {s["class"]} {s["kind"]}' for s in sites
+              if s["lang"] == "py" and s["class"] in ("cost", "misuse"))
+py = [s for s in sites if s["lang"] == "py"]
+print(f"TB2b census: {len(py)} Python sites, {len(left)} of class cost or misuse")
+if not py:
+    sys.exit("TB2b census: no Python site at all: the census did not scan the Python tooling tests")
+sys.exit(f"TB2b census: {len(left)} Python cost or misuse sites remain: {left}" if left else 0)
+PY'''
+
+[[criteria]]
+# The lint passes on the tree (every refused-class site covered by the ledger or declared, digest current, each
+# declared row's floor from its evidence) and the ledger holds no Python cost or misuse entry; every Python entry left
+# (liveness, unattributed: TB2c's) carries its transfer reason; the wait module's test file has no ledger entry and its
+# row py-testwait-signal is declared on it (value 10 s, one subject per test of the file, evidence under testdata/clock-bounds/).
+id = "ledger"
+expect = "red"
+red_because = "TB2b ledger: 12 Python cost or misuse entries remain"
+command = '''set -eu
+timeout -k 5 60 python3 -I scripts/clock_lint.py --check
+timeout -k 5 20 python3 -I - <<'PY'
+import json, pathlib, re, sys
+ledger = json.load(open("testdata/clock-bounds-legacy.json"))
+py = [e for e in ledger["sites"] if e.get("lang") == "py"]
+left = [f'{e["file"]} {e["class"]} {e["kind"]} {e["expr"]} x{e["count"]}' for e in py if e["class"] in ("cost", "misuse")]
+bad = [f'{e["file"]} {e["class"]} {e["kind"]}: reason {e.get("reason", "")!r}' for e in py
+       if not str(e.get("reason", "")).startswith(("T1: ", "T2: "))]
+if left:
+    sys.exit(f"TB2b ledger: {len(left)} Python cost or misuse entries remain: {left}")
+if bad:
+    sys.exit(f"TB2b ledger: Python entries without a T1 or T2 reason: {bad}")
+bad += [f'ledger entry for the wait module\'s tests: {e}' for e in py if e["file"] == "scripts/testwait_test.py"]
+# The row lists every test of the file (TB1: a shared row lists each test): the file's test methods, by class.
+tests, cls = [], None
+for line in pathlib.Path("scripts/testwait_test.py").read_text().splitlines():
+    if m := re.match(r"class (\w+)\(", line):
+        cls = m[1]
+    elif (m := re.match(r"    def (test\w*)\(", line)) and cls:
+        tests.append({"file": "scripts/testwait_test.py", "test": f"{cls}.{m[1]}"})
+rows = [r for r in json.load(open("testdata/clock-bounds.json"))["bounds"] if r.get("id") == "py-testwait-signal"]
+key = lambda s: (s.get("file", ""), s.get("test", ""))
+if len(rows) != 1 or rows[0].get("value_ms") != 10000 or not tests \
+        or sorted(rows[0].get("subjects", []), key=key) != sorted(tests, key=key) \
+        or not str(rows[0].get("measured", {}).get("evidence", "")).startswith("testdata/clock-bounds/") \
+        or not pathlib.Path(str(rows[0].get("measured", {}).get("evidence", ""))).is_file():
+    bad.append(f"row py-testwait-signal: want value_ms 10000, one subject per test of scripts/testwait_test.py ({len(tests)} found) and an evidence file under testdata/clock-bounds/, got {rows}")
+if bad:
+    sys.exit(f"TB2b ledger: {bad}")
+print(f"TB2b ledger: {len(py)} Python entries, none of class cost or misuse, each with its reason; row py-testwait-signal declared")
+PY'''
+
+[[criteria]]
+# The wait module's tests and the eight converted files pass three times in a row, under heavy.sh's cap (the tests
+# start heavy.sh, scratch.sh and the gate runner themselves, each on a private slot folder).
+id = "py-tests"
+expect = "red"
+red_because = "TB2b py-tests: scripts/testwait.py is missing"
+command = '''timeout -k 10 900 bash -euc '
+for f in scripts/testwait.py scripts/testwait_test.py; do
+  [ -f "$f" ] || { echo "TB2b py-tests: $f is missing"; exit 1; }
+done
+grep -q "scripts/testwait_test.py" mise.toml || { echo "TB2b py-tests: mise.toml test:py does not run scripts/testwait_test.py"; exit 1; }
+grep -q "def test_write_ledger_reason_applies_to_the_groups_the_rewrite_adds" scripts/clock_lint_test.py || { echo "TB2b py-tests: clock_lint_test.py has no case for --reason"; exit 1; }
+for i in 1 2 3; do
+  echo "TB2b py-tests: run $i"
+  (cd scripts && ../scripts/heavy.sh python3 -m unittest testwait_test candidate_run_test gate_deadline_test heavy_cap_test heavy_scope_test metrics_hooks_test scratch_test clock_lint_test)
+  (cd scripts/perf && ../heavy.sh python3 -m unittest refbuild_test)
+  ./scripts/heavy.sh python3 scripts/gate-selftest.py
+done
+echo "TB2b py-tests: three green runs"
+''''
+
+[[criteria]]
+# The mutants of the wait module (scripts/testwait.mutants.toml, at least eight), each killed by the named test alone:
+# control run unmutated (must pass), then one mutant at a time; a kill is the named test failing by an assertion or by
+# the wait raising where it had to return, never a mutant that does not load.
+id = "testwait-mutants"
+expect = "red"
+red_because = "TB2b testwait-mutants: the unmutated control did not pass"
+command = '''set -eu
+mkdir -p .task/tb2b-gate
+timeout -k 5 180 python3 -I - <<'PY'
+import pathlib, shutil, subprocess, sys, tempfile, tomllib
+cat = tomllib.loads(pathlib.Path("scripts/testwait.mutants.toml").read_text())["mutant"]
+module = pathlib.Path("scripts/testwait.py")
+src = module.read_text() if module.is_file() else ""
+def run(w, target):
+    argv = ["x", "-q"] + ([target] if target else [])  # the control runs the whole module: no target
+    code = (f"import sys; sys.path.insert(0, {str(w)!r}); import unittest; "
+            f"unittest.main(module='testwait_test', argv={argv!r})")
+    r = subprocess.run([sys.executable, "-I", "-c", code], cwd=w, capture_output=True, text=True, timeout=60)
+    return r.returncode, r.stdout + r.stderr
+bad = []
+with tempfile.TemporaryDirectory(dir=".task/tb2b-gate") as d:
+    ctl = pathlib.Path(d) / "control"
+    ctl.mkdir()
+    (ctl / "testwait.py").write_text(src)
+    if pathlib.Path("scripts/testwait_test.py").is_file():
+        shutil.copy("scripts/testwait_test.py", ctl / "testwait_test.py")
+    rc, out = run(ctl, None)
+    if rc != 0 or not out.rstrip().endswith("OK") or "Ran " not in out:
+        sys.exit(f"TB2b testwait-mutants: the unmutated control did not pass: {out.strip()[-300:]!r}")
+    print("control: " + " / ".join(l.strip() for l in out.strip().splitlines()[-3:] if l.strip()))
+    for m in cat:
+        if m["file"] != "scripts/testwait.py" or src.count(m["anchor"]) != 1:
+            bad.append(f'{m["id"]}: anchor found {src.count(m["anchor"])} times in {m["file"]}, want exactly once')
+            continue
+        if m["anchor"] == m["replacement"] or "." not in m["test"]:
+            bad.append(f'{m["id"]}: replacement equals the anchor or test not named Class.method')
+            continue
+        w = pathlib.Path(d) / m["id"]
+        w.mkdir()
+        (w / "testwait.py").write_text(src.replace(m["anchor"], m["replacement"]))
+        shutil.copy("scripts/testwait_test.py", w / "testwait_test.py")
+        rc, out = run(w, m["test"])
+        if any(e in out for e in ("ModuleNotFoundError", "ImportError", "SyntaxError", "IndentationError", "AttributeError", "NameError")):
+            bad.append(f'{m["id"]}: not viable or misnamed ({out.strip().splitlines()[-1][:100]})')
+        elif rc == 0 or "Ran 1 test" not in out or "FAILED (" not in out:
+            bad.append(f'{m["id"]} survived: {m["test"]} did not fail')
+        else:
+            print(f'{m["id"]} killed by {m["test"]}: {out.strip().splitlines()[-1][:60]}')
+if len(cat) < 8:
+    bad.append(f"{len(cat)} mutants, want at least 8")
+print(f"TB2b testwait-mutants: {len(cat) - len(bad)}/{len(cat)} killed")
+sys.exit("TB2b testwait-mutants: " + " | ".join(bad) if bad else 0)
+PY'''
+
+[[criteria]]
+# The converted tests against the tools they test (scripts/tb2b-tools.mutants.toml, T1-T6): each mutant of gate.py,
+# heavy.sh, refbuild.py or qpush.sh is applied to a copy of scripts/ (with mise.toml, which refbuild_test.py reads, and
+# docs/perf/baseline, which gate-selftest.py verifies; the tree trusted for mise, so the copy below it is too) and
+# the named converted test (or gate-selftest.py whole), run alone there under heavy.sh's cap, must fail (an assertion, an error, or the cap: a
+# tool that hangs is caught by the bound); first the unmutated copy passes each named test (the control). It passes on
+# both trees: the original tests caught these mutants with the clock, the converted ones must catch them without it
+# (a guarantee kept, never lost; the criterion is the proof of the conversions, as `lint` is of the tree).
+id = "tool-mutants"
+expect = "pass"
+command = '''timeout -k 10 900 python3 -I - <<'PY'
+import os, pathlib, re, shutil, subprocess, sys, tempfile, tomllib
+cat = tomllib.loads(pathlib.Path("scripts/tb2b-tools.mutants.toml").read_text())["mutant"]
+root = pathlib.Path.cwd()
+def tree(d):
+    shutil.copytree(root / "scripts", d / "scripts", ignore=shutil.ignore_patterns("__pycache__"), symlinks=True)
+    shutil.copy(root / "mise.toml", d / "mise.toml")
+    shutil.copytree(root / "docs/perf/baseline", d / "docs/perf/baseline")  # gate-selftest.py verifies the pinned archives
+def run(d, test):
+    file, _, target = test.partition("::")
+    inner = [sys.executable, "-m", "unittest", f"{pathlib.Path(file).stem}.{target}"] if target else [sys.executable, str(d / file)]
+    r = subprocess.run([str(d / "scripts/heavy.sh"), "--timeout", "-k", "5", "200", *inner], cwd=d / pathlib.Path(file).parent,
+                       env=dict(os.environ, MISE_TRUSTED_CONFIG_PATHS=str(root)),  # the tree and, below it, the copy
+                       capture_output=True, text=True, timeout=230)
+    return r.returncode, (r.stdout + r.stderr)[-400:]
+bad = []
+pathlib.Path(".task").mkdir(exist_ok=True)
+with tempfile.TemporaryDirectory(dir=".task") as tmp:
+    ctl = pathlib.Path(tmp) / "control"
+    tree(ctl)
+    for test in sorted({m["test"] for m in cat}):
+        rc, out = run(ctl, test)
+        if rc != 0:
+            sys.exit(f"TB2b tool-mutants: the control failed {test}: {out!r}")
+        print(f"control: {test} passes")
+    for m in cat:
+        src = (root / m["file"]).read_text()
+        if src.count(m["anchor"]) != 1 or m["anchor"] == m["replacement"] or not (root / m["test"].partition("::")[0]).is_file():
+            bad.append(f'{m["id"]}: anchor found {src.count(m["anchor"])} times in {m["file"]} (want once), or replacement equal, or test file absent')
+            continue
+        d = pathlib.Path(tmp) / m["id"]
+        tree(d)
+        (d / m["file"]).write_text(src.replace(m["anchor"], m["replacement"]))
+        rc, out = run(d, m["test"])
+        if rc == 0:
+            bad.append(f'{m["id"]} survived: {m["test"]} passed under the mutated {m["file"]}')
+        else:
+            print(f'{m["id"]} killed by {m["test"]} (exit {rc}): {out.strip().splitlines()[-1][:80] if out.strip() else ""}')
+if len(cat) < 6:
+    bad.append(f"{len(cat)} mutants, want at least 6")
+print(f"TB2b tool-mutants: {len(cat) - len(bad)}/{len(cat)} killed")
+sys.exit("TB2b tool-mutants: " + " | ".join(bad) if bad else 0)
+PY'''
+
+[[criteria]]
+# The shape of the final text: the module waits on a pidfd, a read-write non-blocking FIFO and an Event, never sleeps;
+# each converted test keeps its anchor assertion and has lost its clock bound; the sites the census cannot see (FR1b's
+# list: `wait_s` and `seconds` compared with a literal, `overlap`'s poll, the kept `run_s >= 0.2`) read as the plan says.
+id = "structure"
+expect = "red"
+red_because = "TB2b structure: \\['scripts/testwait\\.py: missing"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+def text(path):
+    p = pathlib.Path(path)
+    return p.read_text() if p.is_file() else ""
+def want(path, *patterns):
+    t = text(path)
+    bad.extend(f"{path}: missing /{p}/" for p in patterns if not re.search(p, t, re.M))
+def refuse(path, *patterns):
+    t = text(path)
+    bad.extend(f"{path}: still has /{p}/" for p in patterns if re.search(p, t, re.M))
+want("scripts/testwait.py", r"os\.pidfd_open\(pid\)", r"os\.O_RDWR \| os\.O_NONBLOCK", r"select\.select\(fds, \[\], \[\], timeout\)",
+     r"^def wait_exit\(pid: int, \*, timeout: float", r"^def wait_fifo\(fd: int, \*, timeout: float, also",
+     r"^def wait_event\(event: threading\.Event, \*, timeout: float", r"raise TimeoutError\(f\"waited \{timeout\} s for \{what\}\"\)",
+     r"^    except ProcessLookupError:", r"^    except BlockingIOError:\n        raise ChildProcessError\(")
+refuse("scripts/testwait.py", r"^import time", r"sleep\(", r"in readable")
+# The module's own tests: one bound (10 s, the declared row) on every line that waits; the expiry path on a fake select
+# whose arguments are asserted; states read, never waited for; the three tests the mutants W12-W14 name.
+want("scripts/testwait_test.py", r"^class WaitExit\(", r"^class WaitFifo\(", r"^class WaitEvent\(",
+     r"timeout=10\)[^\n]*# clock-bound: py-testwait-signal$",
+     r"mock\.patch\.object\(testwait\.select, \"select\", return_value=\(\[\], \[\], \[\]\)\) as fake",
+     r"fake\.assert_called_once_with\(\[[^\]\n]+\], \[\], \[\], 10\)",
+     r"def wait\(self, timeout\):\s+return False", r"assertEqual\(child\.poll\(\), 3\)",
+     r"os\.kill\(pid, 0\)", r"assertRaises\(BlockingIOError\)", r"threading\.Thread\(target=event\.set\)",
+     r"def test_a_fresh_fifo_has_nothing_to_read\(", r"def test_a_writer_that_wrote_then_left_is_a_signal\(",
+     r"def test_an_invalid_pid_is_an_error_not_a_gone_process\(")
+refuse("scripts/testwait_test.py", r"time\.sleep\(", r"timeout=0\.", r"Timer\(", r"timeout=\d+\)(?![^\n]*clock-bound: py-testwait-signal)",
+       r"select\.select\(")
+want("scripts/clock_lint.py", r"add_argument\(\"--reason\"")
+want("scripts/clock_lint_test.py", r"def test_write_ledger_reason_applies_to_the_groups_the_rewrite_adds\(")
+# One literal bound in check(), every check bounded; CR-7 keeps its two refusals and no clock.
+want("scripts/candidate_run_test.py", r"capture_output=True, text=True, timeout=15\)",
+     r"assert_refused\(r\"run 7: gh api \.\*out of the 2 s budget\"\)",
+     r"assert_refused\(r\"run 7: git fetch origin 000000000000: out of the 2 s budget\"\)")
+refuse("scripts/candidate_run_test.py", r"time\.monotonic", r"timeout=timeout", r"timeout=None")
+if text("scripts/candidate_run_test.py").count("timeout=") != 1:
+    bad.append("scripts/candidate_run_test.py: want exactly one timeout= (the literal in check())")
+# overlap: the holder starts and lets go on two FIFOs the test holds; no duration decides the race.
+want("scripts/gate-selftest.py", r"testwait\.open_fifo\(marks / \"started\"\)", r"testwait\.open_fifo\(marks / \"release\"\)",
+     r"testwait\.open_fifo\(marks / \"queued\"\)", r"^    def signalled\(fd, proc, what\):", r"testwait\.wait_fifo\(fd, timeout=10, also=",
+     r"signalled\(started, holder, ", r"INKWELL_HEAVY_WAIT_FILE=str\(marks / \"queued\"\)",
+     r"signalled\(queued, other, [^\n]*\n\s+os\.write\(release, b\"go\\n\"\)", r"read -r _ < \"\$0/release\"",
+     r"float\(\(marks / \"other\"\)\.read_text\(\)\) < float\(\(marks / \"end\"\)\.read_text\(\)\)")
+refuse("scripts/gate-selftest.py", r"time\.sleep\(", r"\"started\"\)\.exists\(\)", r"sleep 2")
+if text("scripts/gate-selftest.py").count("timeout=") != 1:
+    bad.append("scripts/gate-selftest.py: want exactly one timeout= (inside signalled(): T1's budget is one site)")
+# The deadline stopped the criterion: it never reached its own end (`slept`), `after` never ran, the group is gone.
+want("scripts/gate_deadline_test.py", r"wait; wait; touch sentinel/slept", r"assertFalse\(\(self\.root / \"sentinel/slept\"\)\.exists\(\)",
+     r"assertFalse\(\(self\.root / \"sentinel/after\"\)\.exists\(\)", r"assertFalse\(group_alive\(pgid\)")
+refuse("scripts/gate_deadline_test.py", r"assertLess\(real\(\) - begin")
+# heavy_cap: orders and the recorded wait bounded by recorded instants (q from heavy.sh's own queued line).
+want("scripts/heavy_cap_test.py", r"self\.hold_slot\(3, \*flags, end=end\)",
+     r"assertGreater\(float\(start\.read_text\(\)\), float\(end\.read_text\(\)\)",
+     r"assertFalse\(done\.exists\(\)", r"self\.hold_slot\(10, \"--exclusive\"\)",
+     r"assertLessEqual\(end - q, seconds", r"assertLessEqual\(seconds, start - q\)")
+refuse("scripts/heavy_cap_test.py", r"assert\w*\(time\.monotonic\(\) - t", r"assertGreater\(seconds", r"hold_slot\(1, \*flags")
+want("scripts/heavy_scope_test.py", r"testwait\.wait_exit\(pid, timeout=10", r"return not alive\(self\.marker\)")
+refuse("scripts/heavy_scope_test.py", r"time\.sleep\(0\.5\)")
+# metrics hooks: wait_s bounded by instants and equal to the wait file's; the collection released by the test.
+want("scripts/metrics_hooks_test.py", r"assertGreaterEqual\(e\[\"run_s\"\], 0\.2\)  # the run holds a `sleep 0\.2`",
+     r"assertFalse\(wait\.exists\(\), \"the slot was free", r"testwait\.wait_fifo\(held, timeout=10, also=holder_fd",
+     r"assertGreater\(start, end, \"the exclusive job ran only once the holder let go\"\)",
+     r"assertLessEqual\(end - q, excl\[\"wait_s\"\]\)", r"assertLessEqual\(excl\[\"wait_s\"\], start - q\)",
+     r"assertEqual\(excl\[\"wait_s\"\], seconds\)",
+     r"release = testwait\.open_fifo\(self\.tmp / \"release\"\)", r"assertFalse\(marker\.exists\(\)\)", r"os\.write\(release, b\"go\"\)",
+     r"assertEqual\(opened\.call_count, opens, store\)")
+refuse("scripts/metrics_hooks_test.py", r"assert\w*\([^\n]*\[\"wait_s\"\], [0-9.]+\)", r"time\.sleep\(0\.4\)", r"statistics\.median",
+       r"assertLess\(took", r"time\.sleep\(3\)")
+# refbuild: the event is set by the third arrival at the lock and by nothing else.
+want("scripts/perf/refbuild_test.py", r"testwait\.wait_event\(block, timeout=10", r"assertEqual\(self\.max_active, 1\)",
+     r"assertEqual\(len\(self\.builds\), 1\)  # the others waited", r"if len\(arrivals\) == 3:\s+block\.set\(\)",
+     r"assertEqual\(len\(arrivals\), 3\)",
+     r"os\.utime\(self\.cache / keys\[-1\] / \"build\.json\", \(BASE \+ i, BASE \+ i\)\)", r"os\.utime\(newest, \(BASE \+ i, BASE \+ i\)\)")
+refuse("scripts/perf/refbuild_test.py", r"time\.sleep\(", r"^import time")
+if text("scripts/perf/refbuild_test.py").count("block.set()") != 1:
+    bad.append("scripts/perf/refbuild_test.py: want exactly one block.set() (the third arrival)")
+want("scripts/scratch_test.py", r"pgrep\", \"-g\", str\(proc\.pid\)", r"testwait\.wait_exit\(int\(pid\), timeout=10",
+     r"assertFalse\(folder\.exists\(\), \"nobody holds it any more")
+refuse("scripts/scratch_test.py", r"time\.sleep\(")
+want("scripts/testwait.mutants.toml", r"^id = \"W8\"", r"^id = \"W11\"", r"^id = \"W14\"")
+want("scripts/tb2b-tools.mutants.toml", r"^id = \"T6\"")
+sys.exit(f"TB2b structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "lint"
+expect = "pass"
+command = '''timeout -k 10 600 mise run lint'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py TB2b'''
+
+[[criteria]]
+# gates/TB2b/SIMPLIFY.md (the /simplify review of the diff) and gates/TB2b/REVIEW.md (the blind reviews of the
+# specification and of the code, each accepted).
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/TB2b/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/TB2b/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without `Verdict: ACCEPT`")
+    if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in sec.splitlines()):
+        miss.append(f"{r}: {part} without a Reviewer: line")
+sys.exit(f"TB2b simplify-report: {miss}" if miss else 0)
+PY'''

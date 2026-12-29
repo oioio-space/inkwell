@@ -1561,3 +1561,43 @@ pregate failure the id-recompute check had hidden by parsing one finding kind: `
 both bases, verdict by exit code, 5 tests, run by `test:py`), rule in `docs/pitfalls.md` « Candidate runs ».
 **Kept as is.** The code review's « inherited tests » note is TB2c's (PROGRESS); the sentinel-line design of the
 driver stays until TB1c2 (anchored, in the plan).
+
+## 2026-12-29 — TB2b: the wait module's own bounds are one declared row; its expiry path is proved without the clock
+
+**Choice.** `scripts/testwait_test.py` (new file) carries one bound, `timeout=10`, at every site, declared as the row
+`py-testwait-signal` measured with TB1c1's harness on the final file; the tests of the expiry path (`TimeoutError`
+naming the subject) replace `select.select` by a fake returning nothing (`unittest.mock.patch.object`) and assert the
+timeout handed to it; the states the old draft waited for (no end of file on the read-write FIFO, a live non-child)
+are read (`os.read` raising `BlockingIOError`, `os.kill(pid, 0)`); the Event is set from a plain thread. Plan
+section « The wait module's own bounds », gate `ledger` and `structure`.
+**Why.** The draft held `timeout=0.2` (six sites), `0.1` and a `Timer(0.01)`: waits expected to expire. The table's
+floor is ⌈U × h × c⌉ over the measured duration of the test, and an expiring wait lasts its whole bound, so its floor
+(≥ 4.4 × the value with h_py 2.20, c 2) can never be at or under the value: such a wait is undeclarable by
+construction, and the ledger cannot take a new file's sites (T1 has nothing to convert there; a T4 was rejected in
+TB1c1). A fake `select` proves the path with no clock at all (rule 2: « a delay's semantics under a fake clock »).
+**Alternatives.** A tier for negative waits (Chromium's `tiny_timeout`, 100 ms): a number nobody measured on the
+image, set aside by TB1; a `select` with a zero timeout as a readiness probe: a liveness site of value 0, which no
+floor admits either; keeping the module untested (TB1c1, rejected point 4).
+
+## 2026-12-29 — The TB1c1 retrospective commit rides on TB2b's candidate run (rule G-4)
+
+**Choice.** `c4b97fd3` (`scripts/guard_reid.py`, its tests, the `test:py` entry, two overrides, pitfalls) was
+committed on `main` after the TB1c1 merge and its push was refused by the pre-push hook: five paths outside the
+exempt list and no candidate run. Local `main` is back on `origin/main`; the commit is the base of branch `TB2b`
+(`inkwell-TB2b`), whose candidate run tests it and whose push carries it (the pushed tip is the run's head).
+**Why.** Rule G-4 (CYC1b) admits no code on `main` without a green run of the exact tree; a tooling fix is code. The
+precedent is `f6522a76` (gate-guard fix) in TB2a's range.
+**Rule kept.** `docs/pitfalls.md` « Candidate runs »: a retrospective fix outside a block goes on the next block's
+branch, never alone on `main`; `scripts/qpush.sh` refusing it is the proof the rule holds, at the cost of one push.
+
+## 2026-12-29 — TB2c moves behind the product blocks MB4, LOB2 and QT1
+
+**Choice.** After TB2b merges, the next blocks are MB4, LOB2 and QT1 (the application: Go and TypeScript); TB2c
+(the Python liveness bounds of the tooling, third slice of TB2) comes after them, unchanged in content.
+**Why.** The user asked (2026-12-29, 14:48) why the work was more Python than Go: four tooling blocks in a row
+(TB1c1, TB2a, TB2b, TB2c) while the product waits. TB2b was finished because it was nearly done (implementation,
+mutants and tests green at the question); TB2c has no block depending on it and fixes no instability seen on
+`main` (the Python cost and misuse sites, the unstable ones, are TB2b's). The « product before new tooling »
+rule of 2026-12-22 (serial blocks) says the same.
+**Alternatives.** Keeping TB2c first (the TB2 series closed in one go): nothing in the product gains from it now;
+dropping TB2c: its registry residue stays, the lint keeps refusing new undeclared Python bounds either way.
