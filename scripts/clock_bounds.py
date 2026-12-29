@@ -38,8 +38,10 @@ occurrence) that survives a line move.
 from __future__ import annotations
 
 import argparse
+import ast
 import collections
 import fnmatch
+import io
 import json
 import math
 import pathlib
@@ -47,6 +49,7 @@ import posixpath
 import re
 import subprocess
 import sys
+import tokenize
 import tomllib
 
 CLASSES = ("liveness", "cost", "misuse", "unattributed")
@@ -368,7 +371,7 @@ class FileScan:
 
     def add(self, i: int, col: int, cls: str, kind: str, expr: str = "", *, value=None, span=None, **extra) -> dict:
         if value is None and expr:
-            value = go_ms(expr) if self.lang == "go" else ts_ms(expr)
+            value = go_ms(expr) if self.lang == "go" else py_ms(expr) if self.lang == "py" else ts_ms(expr)
         s = {"lang": self.lang, "file": self.path, "line": i + 1, "col": col, "func": "", "kind": kind, "class": cls,
              "expr": expr, "value_ms": num(value), "text": norm(self.lines[i]) if i < len(self.lines) else "",
              "synthetic": False, "outer_ms": None, "nesting": False}
@@ -397,6 +400,7 @@ GO_BUBBLE = re.compile(r"\bsynctest\.(?:Test|Run)\(")
 HANG_MS = 10 * 60_000  # a sleep this long stands for a process or peer that never answers (a hang stub)
 GO_TESTFAIL = re.compile(r"\b(?:t|tb|b|f|s|rt|\w+\.rt|\w+\.t)\.(?:Fatal|Fatalf|Error|Errorf|FailNow|Fail)\(|"
                          r"\b(?:require|assert)\.\w+\(|\bpanic\(")
+CMP_FLIP = {"<": ">", ">": "<", "<=": ">=", ">=": "<=", "==": "==", "!=": "!="}  # the other operand order
 GO_CMP = r"(?:<=|>=|==|!=|<(?!-)|>)"
 GO_SUFFIX = r"(?:\.(?:Seconds|Milliseconds|Microseconds|Nanoseconds|Minutes|Hours)\(\)|\.(?:Round|Truncate)\([^()]*\))?"
 GO_TOKEN = re.compile(r"\btime\.(?:Nanosecond|Microsecond|Millisecond|Second|Minute|Hour)\b|\btime\.Duration\(|"
@@ -539,14 +543,15 @@ def cancel_arm(line: str) -> bool:
 def cmp_ops(cond: str, subject: str) -> list[tuple[str, str]]:
     """(operator, other operand) of each comparison applied to `subject` (a regex), the subject on the left."""
     subj = rf"(?:float64\(|int64\(|int\()?(?:{subject}){GO_SUFFIX}\)?"
-    flip = {"<": ">", ">": "<", "<=": ">=", ">=": "<=", "==": "==", "!=": "!="}
     out = [(m.group(1), m.group(2)) for m in re.finditer(rf"{subj}\s*(?:/\s*[\w.]+\s*)?({GO_CMP})\s*([\w.()*+ -]*)", cond)]
-    out += [(flip[m.group(2)], m.group(1)) for m in re.finditer(rf"([\w.()]+)\s*({GO_CMP})\s*{subj}", cond)]
+    out += [(CMP_FLIP[m.group(2)], m.group(1)) for m in re.finditer(rf"([\w.()]+)\s*({GO_CMP})\s*{subj}", cond)]
     return out
 
 
 def elapsed_class(ops: list[tuple[str, str]]) -> tuple[str, str]:
     o = [op for op, _ in ops]
+    if "in" in o:
+        return "cost", "elapsed-use"  # a membership or identity test beside the comparison: another use
     if all(re.fullmatch(r"\s*0\s*\)?\s*\{?\s*", other) for _, other in ops) and not {"==", "!="} & set(o):
         return "order", "elapsed-sign"
     if any(x in ("==", "!=") for x in o):
@@ -1801,6 +1806,818 @@ def ts_resolve(fs: FileScan, s: dict, raws: dict, resolve) -> None:
                     return
 
 
+# ── Python (the tooling's tests, block TB2a) ─────────────────────────────────────────────────────────────────────────
+# The Python scanner reads the syntax tree (`ast`): every call, keyword, loop, function span and string is exact, so no
+# blanking and no indentation heuristic. Sites are found by one walk over the whole tree (a class body, a decorator, a
+# default expression, a `match` case and a lambda are visited like a function body); the statement structure serves
+# only as context (the enclosing loop of a sleep, the later uses of a stored value). The census starts from the
+# real-clock primitives of the `time` module, followed through `import … as`, `from time import` and a clock function
+# stored under a name (an alias): a call through an alias is the primitive's call. The `clock-data:` marker is read
+# from the line's comment (`tokenize`), never from a string.
+
+PY_NOW = ("time.monotonic", "time.time", "time.perf_counter")
+PY_HANG_S = HANG_MS // 1000  # the same hang stub as Go's, in seconds
+PY_LOG_NAMES = {"print"}
+PY_LOG_ATTRS = {"debug", "info", "warning", "error", "exception", "log", "emit", "write"}
+PY_ASSERT_OP = {"assertLess": ">=", "assertLessEqual": ">", "assertGreater": "<=", "assertGreaterEqual": "<",
+                "assertEqual": "!=", "assertNotEqual": "=="}  # each assert method, read on its failing side
+PY_CMP_OP = {ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">=", ast.Eq: "==", ast.NotEq: "!="}
+PY_FAILING = {"<": ">=", "<=": ">", ">": "<=", ">=": "<", "==": "!=", "!=": "=="}  # the failing side of an assertion
+PY_FLIP = CMP_FLIP | {"in": "in"}  # a membership or identity test reads the same from either side
+PY_WAIT_POS = {"wait": 0, "join": 0, "communicate": 1, "get": 1}  # positional index of a wait's duration
+PY_FROM = {"signal": ("alarm",), "select": ("select",), "threading": ("Timer",)}  # from-imports of bound-taking calls
+PY_FAIL_CALLS = ("self.fail", "sys.exit", "pytest.fail")
+
+
+def py_ms(expr: str) -> float | None:
+    """Milliseconds of a literal Python duration in seconds (`0.1`, `2 * 60`), or None for a name; a sum or product
+    only, never a power (`10**400` is no duration, and `9**9**9` would never finish)."""
+    s = (expr or "").strip().replace("_", "")
+    if not s or not re.fullmatch(r"[\d.\s*+/()-]+", s) or not re.search(r"\d", s) or "**" in s:
+        return None
+    try:
+        return float(eval(s, {"__builtins__": {}})) * 1000  # noqa: S307 - digits and arithmetic only, checked above
+    except (SyntaxError, ZeroDivisionError, TypeError, OverflowError, ValueError):  # a 5000-digit literal: no duration
+        return None
+
+
+def py_comments(text: str) -> dict[int, str]:
+    """The comment of each line (1-based), from the token stream; nothing when the text does not tokenize."""
+    out: dict[int, str] = {}
+    try:
+        for t in tokenize.generate_tokens(io.StringIO(text).readline):
+            if t.type == tokenize.COMMENT:
+                out[t.start[0]] = t.string
+    except (tokenize.TokenError, SyntaxError):
+        return {}
+    return out
+
+
+class PyScan:
+    """One Python tooling test: its tree, its clock aliases, its functions, and the sites found."""
+
+    def __init__(self, fs: FileScan, tree: ast.Module, comments: dict[int, str]):
+        self.fs, self.tree, self.comments = fs, tree, comments
+        self.parent: dict[int, ast.AST] = {}
+        self.nodes = list(ast.walk(tree))  # the whole tree, breadth-first, walked once
+        for node in self.nodes:
+            for child in ast.iter_child_nodes(node):
+                self.parent[id(child)] = node
+        self.shared_names = {name for n in self.nodes if isinstance(n, (ast.Global, ast.Nonlocal)) for name in n.names}
+        self.funcs = [n for n in self.nodes if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        self.alias: dict[str, str] = {}  # a name → "time", "time.<function>" or "<module>.<bound-taking call>"
+        self.mod_alias: dict[str, str] = {}  # `import signal as sig`: sig → signal
+        self.alias_defs: list[tuple[ast.AST, str]] = []  # (node, name) of each clock alias definition
+        self.done: set[int] = set()  # ids of clock nodes a site consumed
+        # (function line, name) → each `name = now() + x` of the scope, in order: (line, class, x)
+        self.deadlines: dict[tuple[int, str], list[tuple[int, str, str]]] = collections.defaultdict(list)
+        self.collect_aliases()
+
+    # ── structure ────────────────────────────────────────────────────────────
+    def collect_aliases(self) -> None:
+        for node in self.nodes:
+            if isinstance(node, ast.Import):
+                for a in node.names:
+                    if a.name == "time":
+                        self.alias[a.asname or "time"] = "time"
+                        if a.asname:
+                            self.alias_defs.append((node, a.asname))
+                    elif a.name in PY_FROM and a.asname:
+                        self.mod_alias[a.asname] = a.name
+            elif isinstance(node, ast.ImportFrom) and node.module == "time":
+                for a in node.names:
+                    self.alias[a.asname or a.name] = f"time.{a.name}"
+                    self.alias_defs.append((node, a.asname or a.name))
+            elif isinstance(node, ast.ImportFrom) and node.module in PY_FROM:
+                for a in node.names:
+                    if a.name in PY_FROM[node.module]:
+                        self.alias[a.asname or a.name] = f"{node.module}.{a.name}"
+            elif isinstance(node, ast.Assign):  # `nap = time.sleep`, `a, b = time.sleep, time.time`, `nap = rest = time.sleep`
+                targets = [e for t in node.targets for e in (t.elts if isinstance(t, ast.Tuple) else [t])]
+                values = node.value.elts if isinstance(node.value, ast.Tuple) and len(targets) == len(node.value.elts) else [node.value] * len(targets)
+                for t, v in zip(targets, values):
+                    if isinstance(t, ast.Name) and isinstance(v, ast.Attribute) and self.clock(v) in PY_NOW + ("time.sleep",):
+                        self.alias[t.id] = self.clock(v)
+                        self.alias_defs.append((v, t.id))
+
+    def clock(self, node: ast.AST) -> str | None:
+        """The clock primitive a node denotes (`time.sleep`, `time.monotonic`, …), through the aliases, or None."""
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and self.alias.get(node.value.id) == "time":
+            return f"time.{node.attr}"
+        if isinstance(node, ast.Name) and self.alias.get(node.id, "").startswith("time."):
+            return self.alias[node.id]
+        return None
+
+    def dotted(self, func: ast.AST) -> str:
+        """The dotted name a call's function denotes (`signal.alarm` for `alarm` after `from signal import alarm`, or
+        for `sig.alarm` after `import signal as sig`)."""
+        if isinstance(func, ast.Name) and func.id in self.alias and not self.alias[func.id].startswith("time"):
+            return self.alias[func.id]
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in self.mod_alias:
+            return f"{self.mod_alias[func.value.id]}.{func.attr}"
+        return ast.unparse(func)
+
+    def is_now(self, node: ast.AST) -> bool:
+        return isinstance(node, ast.Call) and self.clock(node.func) in PY_NOW and not node.args and not node.keywords
+
+    def now_in(self, node: ast.AST) -> bool:
+        return any(self.is_now(n) for n in ast.walk(node))
+
+    def func_of(self, node: ast.AST):
+        """The innermost function holding the node, by position (None at module or class level); the module and a
+        `match` case have no position of their own: the nearest positioned ancestor stands for them."""
+        while not hasattr(node, "lineno"):
+            if id(node) not in self.parent:
+                return None
+            node = self.parent[id(node)]
+        return self.func_at(node.lineno)
+
+    def func_at(self, line: int):
+        best = None
+        for f in self.funcs:
+            if f.lineno <= line <= (f.end_lineno or f.lineno) and (best is None or f.lineno >= best.lineno):
+                best = f
+        return best
+
+    def scope_of(self, node: ast.AST) -> ast.AST:
+        return self.func_of(node) or self.tree
+
+    def statements(self, scope: ast.AST) -> list[ast.stmt]:
+        """Every statement inside a scope (a function or the module), nested blocks and nested defs included."""
+        return [n for n in ast.walk(scope) if isinstance(n, ast.stmt) and n is not scope]
+
+    @staticmethod
+    def header(stmt: ast.stmt) -> ast.AST | None:
+        """The part of a statement that is its own text: the test of a loop or `if`, the iterable of a `for`, the
+        items of a `with` (`async` forms alike), the subject of a `match`, the decorators and defaults of a `def`, the
+        decorators and bases of a `class`, the whole of a simple statement; nothing for a `try` (its body is
+        statements of its own)."""
+        if isinstance(stmt, (ast.While, ast.If)):
+            return stmt.test
+        if isinstance(stmt, (ast.For, ast.AsyncFor)):
+            return stmt.iter
+        if isinstance(stmt, ast.Match):
+            return stmt.subject
+        if isinstance(stmt, (ast.With, ast.AsyncWith)):
+            return ast.Tuple(elts=[i.context_expr for i in stmt.items], ctx=ast.Load())
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            defaults = [d for d in stmt.args.defaults + stmt.args.kw_defaults if d is not None]
+            return ast.Tuple(elts=stmt.decorator_list + defaults, ctx=ast.Load())
+        if isinstance(stmt, ast.ClassDef):
+            return ast.Tuple(elts=stmt.decorator_list + stmt.bases, ctx=ast.Load())
+        if isinstance(stmt, (ast.Try, ast.TryStar)):
+            return None
+        return stmt
+
+    def stmt_of(self, node: ast.AST) -> ast.stmt:
+        while not isinstance(node, ast.stmt):
+            node = self.parent[id(node)]
+        return node
+
+    def ancestors(self, node: ast.AST):
+        while id(node) in self.parent:
+            node = self.parent[id(node)]
+            yield node
+
+    def enclosing_loop(self, node: ast.AST):
+        """The nearest loop whose body holds the node (a loop's `else:` runs once, after it: not inside)."""
+        prev = node
+        for a in self.ancestors(node):
+            if isinstance(a, (ast.For, ast.While)) and prev not in a.orelse:
+                return a
+            if isinstance(a, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                return None
+            prev = a
+        return None
+
+    def shared(self, name: str) -> bool:
+        """The name is declared `global` or `nonlocal` somewhere: its loads and stores are the whole file's."""
+        return name in self.shared_names
+
+    @staticmethod
+    def same(n: ast.AST, start: ast.AST) -> bool:
+        """The node names the same variable as `start`: a plain name by its id, an attribute by its last component
+        whatever the receiver (`self.t0`, `cls.t0`, `r.t0` are one stamp)."""
+        if isinstance(start, ast.Attribute):
+            return isinstance(n, ast.Attribute) and n.attr == start.attr
+        return isinstance(n, ast.Name) and n.id == start.id
+
+    @staticmethod
+    def binds(n: ast.AST) -> set[str]:
+        """The plain names a node binds with a string instead of a `Store` context (the `ast` grammar's other
+        binders): a parameter, an import, `except … as`, a `def` or `class`, a `match` capture or `**rest`. Such a
+        binding is a store of unknown value: it ends a stamp's purity and a deadline's reach (a star import binds
+        nothing visible: a name it alone could bind has no binding, and is impure for that)."""
+        if isinstance(n, ast.arg):
+            return {n.arg}
+        if isinstance(n, ast.alias):
+            return {n.asname or n.name.split(".")[0]}
+        if isinstance(n, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return {n.name} - {None}
+        if isinstance(n, ast.MatchMapping):
+            return {n.rest} - {None}
+        return set()  # a type parameter (`def f[T]`) binds in its def's own annotation scope: never the enclosing name
+
+    def binders(self, scope: ast.AST, name: str) -> list[ast.AST]:
+        """Every node of `scope` (nested functions included) that binds `name` by a `Store` or `Del` context or by
+        one of the other binders."""
+        return [n for n in ast.walk(scope) if (isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, (ast.Store, ast.Del)))
+                or name in self.binds(n)]
+
+    def own_binders(self, scope: ast.AST, name: str) -> list[ast.AST]:
+        """The binders of `name` that belong to `scope` itself: not those of a nested function (its parameters and
+        locals are its own), nor of a class body inside the function; a `def` or `class` binds its name in the scope
+        around it."""
+        own = []
+        for n in self.binders(scope, name):
+            home = self.scope_of(self.parent.get(id(n), n)) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) \
+                else self.scope_of(n)
+            if home is scope and not any(isinstance(a, ast.ClassDef) and self.func_of(a) is scope and a is not n for a in self.ancestors(n)):
+                own.append(n)
+        return own
+
+    @staticmethod
+    def names_in(node: ast.AST) -> set[str]:
+        """Names and dotted attribute paths (`took`, `self.seen`) anywhere inside the node."""
+        return {n.id for n in ast.walk(node) if isinstance(n, ast.Name)} | \
+            {ast.unparse(n) for n in ast.walk(node) if isinstance(n, ast.Attribute)}
+
+    @staticmethod
+    def fails(stmts: list[ast.AST]) -> bool:
+        """An unconditional failure among the statements themselves (not inside a nested block): raise, self.fail(),
+        sys.exit(), pytest.fail(), assert False; a branch of a conditional expression is read the same way."""
+        for s in stmts:
+            if isinstance(s, ast.Raise):
+                return True
+            if isinstance(s, ast.Assert) and isinstance(s.test, ast.Constant) and s.test.value is False:
+                return True
+            call = s.value if isinstance(s, ast.Expr) else s
+            if isinstance(call, ast.Call) and ast.unparse(call.func) in PY_FAIL_CALLS:
+                return True
+        return False
+
+    def fails_after(self, loop: ast.stmt) -> bool:
+        """The loop's `else:` fails, or a statement right after the loop (same block, at most three) does."""
+        if loop.orelse and self.fails(loop.orelse):
+            return True
+        block = self.block_of(loop)
+        after = block.index(loop) + 1
+        return self.fails(block[after:after + 3])
+
+    def block_of(self, stmt: ast.stmt) -> list[ast.stmt]:
+        """The statement list that holds the statement: its parent's body, `else:` or `finally:`."""
+        parent = self.parent[id(stmt)]
+        return next(seq for seq in (getattr(parent, f, None) for f in ("body", "orelse", "finalbody"))
+                    if isinstance(seq, list) and stmt in seq)
+
+    def leaves_early(self, loop: ast.For) -> bool:
+        """A `return` anywhere in the loop's body outside a nested `def` (it leaves the function, nested loops
+        included), or a `break` of this loop itself (not of a loop nested in it, `async for` included)."""
+        if any(isinstance(n, ast.Return) and self.func_of(n) is self.func_of(loop) for b in loop.body for n in ast.walk(b)):
+            return True
+        todo = list(loop.body)
+        while todo:
+            n = todo.pop()
+            if isinstance(n, ast.Break):
+                return True
+            if isinstance(n, ast.AsyncFor):
+                continue
+            if isinstance(n, (ast.For, ast.While, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                continue
+            todo.extend(ast.iter_child_nodes(n))
+        return False
+
+    # ── sites ────────────────────────────────────────────────────────────────
+    def head_end(self, stmt: ast.stmt) -> int:
+        """The last line of a statement's own text: the header of a compound statement (a `def` up to its first
+        body line, a loop or `if` up to its test, a `with` up to its items), the whole of a simple one."""
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return stmt.body[0].lineno - 1
+        if isinstance(stmt, (ast.With, ast.AsyncWith)):
+            return max(i.context_expr.end_lineno for i in stmt.items)
+        head = self.header(stmt)
+        return stmt.lineno if head is None else head.end_lineno
+
+    def add(self, node: ast.AST, cls: str, kind: str, expr: str = "", **extra) -> dict:
+        stmt = self.stmt_of(node)
+        return self.fs.add(node.lineno - 1, node.col_offset, cls, kind, expr,
+                           span=(node.lineno - 1, max(node.lineno, self.head_end(stmt)) - 1), **extra)
+
+    def account(self, stmt: ast.stmt) -> None:
+        """A site-less statement of a known form (a stamp, a deadline read back later, a stored elapsed judged at its
+        comparison): every line of its own text is accounted for."""
+        self.fs.accounted.update(range(stmt.lineno - 1, max(stmt.lineno, self.head_end(stmt))))
+
+    def mark(self, node: ast.AST) -> None:
+        for n in ast.walk(node):
+            self.done.add(id(n))
+
+    def scan(self) -> None:
+        for fn in self.funcs + [n for n in ast.walk(self.tree) if isinstance(n, ast.Lambda)]:  # every def and lambda
+            self.scan_defaults(fn)
+        nodes = list(ast.walk(self.tree))  # one walk: a class body, a decorator, a default, a match case, a lambda
+        for n in nodes:
+            if isinstance(n, ast.Assign) and isinstance(n.value, ast.BinOp) and isinstance(n.value.op, ast.Add) \
+                    and (self.is_now(n.value.left) or self.is_now(n.value.right)) and len(n.targets) == 1:
+                self.deadline(n)
+        for n in nodes:
+            if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Sub):
+                self.scan_elapsed(n)
+        for n in nodes:
+            if isinstance(n, ast.Call) and id(n) not in self.done:
+                self.scan_call(n)
+        self.scan_tokens()
+
+    def deadline(self, stmt: ast.Assign) -> None:
+        """`name = now() + x`: liveness when a later loop on the name also waits on a state, an `if` on it fails,
+        or the target is an attribute (an injected bound); a stamp when every later use of the name is inside an
+        elapsed (`deadline - now()`, judged there); a misuse timed window otherwise (any other mention is no proof)."""
+        now = stmt.value.left if self.is_now(stmt.value.left) else stmt.value.right
+        other = stmt.value.right if now is stmt.value.left else stmt.value.left
+        x = ast.unparse(other)
+        target = stmt.targets[0]
+        failing = isinstance(target, ast.Attribute)
+        name = target.id if isinstance(target, ast.Name) else None
+        scope = self.scope_of(stmt)
+        key = scope.lineno if scope is not self.tree else 0
+        self.mark(now)
+        if name:
+            wide = self.tree if self.shared(name) else scope
+            if any(isinstance(n, ast.AugAssign) and self.same(n.target, target) for n in ast.walk(wide)):
+                x = f"{x} += …"  # the deadline moves later: no value
+            # the name's life: up to its next assignment in the same block (a second window reuses the name)
+            block = self.block_of(stmt)
+            until = min([s.lineno for s in block if s.lineno > stmt.lineno and isinstance(s, ast.Assign)
+                         and any(isinstance(t, ast.Name) and t.id == name for t in s.targets)] + [sys.maxsize])
+            loads = [n for n in ast.walk(wide) if isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load)]
+            if loads and all(self.in_elapsed(u) for u in loads):  # every load, wherever it stands, is an elapsed
+                self.account(stmt)
+                self.deadlines[(key, name)].append((stmt.lineno, "stamp", x))
+                return
+            for later in self.statements(scope):
+                own_loop = isinstance(later, (ast.While, ast.For)) and stmt in self.statements(later)  # extended inside
+                if not (stmt.lineno < later.lineno < until or own_loop) or not isinstance(later, (ast.While, ast.If, ast.For)):
+                    continue
+                test = self.header(later)
+                if name not in self.names_in(test):
+                    continue
+                self.account(later)
+                for cmp in ast.walk(test):  # the clock reads compared with the deadline belong to it, no other
+                    if isinstance(cmp, ast.Compare) and name in self.names_in(cmp):
+                        for n in ast.walk(cmp):
+                            if self.is_now(n):
+                                self.mark(n)
+                if isinstance(later, ast.If):
+                    failing |= self.fails(later.body)
+                else:
+                    failing |= self.has_state(test, name) or self.fails_after(later)
+        cls, kind = ("liveness", "deadline") if failing else ("misuse", "timed-window")
+        self.add(stmt.value, cls, kind, x)
+        if name:
+            self.deadlines[(key, name)].append((stmt.lineno, cls, x))
+
+    def has_state(self, test: ast.AST, name: str) -> bool:
+        """A loop test waits on a state besides the clock: an operand of its `and`/`or` (under a `not` too) that
+        holds neither a clock read nor the deadline's name (`pending()`, `running`, `not done()`); a comparison
+        around the clock or with the deadline (`end - now() > 0`, `int(now()) < int(end)`, `t < end`) is the clock
+        test itself, and a constant (`and True`) is no state."""
+        if isinstance(test, ast.BoolOp):
+            return any(self.has_state(v, name) for v in test.values)
+        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            return self.has_state(test.operand, name)
+        if isinstance(test, ast.Constant):
+            return False
+        return not self.now_in(test) and name not in self.names_in(test)
+
+    def deadline_of(self, name: str, at: ast.AST) -> tuple[int, str, str] | None:
+        """The deadline `name = now() + x` seen from `at`: the latest one set above `at` in its own function, else in
+        the enclosing ones, else in the module (a name reused for a second window names the second from there on);
+        a function that binds the name otherwise (a parameter, an import, any other store) hides the outer ones, and
+        a deadline rebound since (`end = tool.rounds()`, `for end in …`), inside the loop it bounds, or anywhere in
+        the file for a `global`/`nonlocal` name (another function may set it at any time), is no longer that deadline."""
+        scopes = [a for a in self.ancestors(at) if isinstance(a, (ast.FunctionDef, ast.AsyncFunctionDef))] + [self.tree]
+        for scope in scopes:
+            key = scope.lineno if scope is not self.tree else 0
+            above = [d for d in self.deadlines.get((key, name), []) if d[0] <= at.lineno]
+            if above:
+                last = max(above, key=lambda d: d[0])  # the walk is breadth-first: the latest by line, not by visit
+                set_at = {d[0] for d in self.deadlines[(key, name)]}
+
+                def other_value(n: ast.AST) -> bool:  # a binding that is neither a deadline of the name nor `+=`
+                    return self.stmt_of(n).lineno not in set_at and not isinstance(self.stmt_of(n), ast.AugAssign)
+
+                if self.shared(name) and any(other_value(n) for n in self.binders(self.tree, name)):
+                    return None  # a `global`/`nonlocal` name bound elsewhere in the file: another value, at any time
+                if any(last[0] < n.lineno <= at.lineno and self.stmt_of(n).lineno not in set_at
+                       and not isinstance(self.stmt_of(n), ast.AugAssign) for n in self.own_binders(scope, name)) \
+                        or any(at.lineno < n.lineno <= (at.body[-1] if isinstance(at, (ast.While, ast.For)) else at).end_lineno
+                               and other_value(n) for n in self.own_binders(scope, name)):
+                    return None  # rebound by this scope between the deadline and the use, or inside the loop's body
+                    # (not its `else:`, which runs once, after it): another value
+                return last
+            if self.binders(scope, name):
+                return None  # bound here by something else: not an outer deadline
+        return None
+
+    def in_elapsed(self, use: ast.AST, *, tests: bool = False) -> bool:
+        """The name is read inside `name - now()` or `now() - name` (or a sum with a literal beside the clock), with
+        nothing but `+`/`-` arithmetic between the name and the subtraction (handed to a call, a conditional or a
+        walrus first, the name leaves the proof: `now() - tool.wait_until(end)`); the test of a loop or `if` counts
+        only when `tests` is set (for a deadline it is a wait, judged by the deadline rules; for a start stamp it is
+        an elapsed like any other)."""
+        stmt = self.stmt_of(use)
+        head = self.header(stmt)
+        if not tests and isinstance(stmt, (ast.While, ast.If, ast.For)) and head is not None \
+                and any(n is use for n in ast.walk(head)):
+            return False
+        for a in self.ancestors(use):
+            if isinstance(a, ast.BinOp) and isinstance(a.op, ast.Sub) and (self.is_now(a.left) or self.is_now(a.right)):
+                return True
+            if not (isinstance(a, ast.BinOp) and isinstance(a.op, (ast.Add, ast.Sub))):
+                return False
+        return False
+
+    def wait_arg(self, node: ast.Call) -> ast.AST | None:
+        """The positional duration of a wait (`p.wait(5)`, `t.join(0.5)`, `q.get(True, t)`, `p.communicate(None, t)`),
+        or None: `sep.join(parts)`, `os.path.join("/tmp", name)` and `t.join(limit)` are no waits (a join needs a
+        numeric literal), `d.get(key, default)` is a dictionary default (a get needs a boolean first), a communicate
+        needs a constant input."""
+        f = node.func
+        if not isinstance(f, ast.Attribute) or f.attr not in PY_WAIT_POS or self.clock(f) \
+                or any(kw.arg == "timeout" for kw in node.keywords):
+            return None
+        k = PY_WAIT_POS[f.attr]
+        if len(node.args) <= k:
+            return None
+        arg, first = node.args[k], node.args[0]
+        shaped = (py_ms(ast.unparse(arg)) is not None if f.attr == "join"
+                  else isinstance(first, ast.Constant) and isinstance(first.value, bool) if f.attr == "get"
+                  else isinstance(first, ast.Constant) if f.attr == "communicate" else True)
+        return arg if shaped else None
+
+    def scan_call(self, node: ast.Call) -> None:
+        callee = self.clock(node.func)
+        if callee == "time.sleep":
+            self.mark(node.func)
+            self.sleep(node)
+            return
+        if callee in PY_NOW:
+            return  # a clock read on no site: a token (scan_tokens)
+        for kw in node.keywords:
+            if kw.arg == "timeout":
+                self.add(kw, "liveness", "timeout-arg", ast.unparse(kw.value))
+        dotted = self.dotted(node.func)
+        if dotted == "signal.alarm" and node.args:
+            arg = ast.unparse(node.args[0])
+            self.add(node, *(("data", "deadline-clear") if py_ms(arg) == 0 else ("liveness", "alarm")), arg)
+        elif dotted == "select.select":
+            if len(node.args) >= 4:
+                self.add(node, "liveness", "select-timeout", ast.unparse(node.args[3]))
+            else:
+                self.add(node, "misuse", "select-forever", "")
+        elif dotted in ("threading.Timer", "Timer"):
+            if node.args:
+                self.add(node, "liveness", "timer", ast.unparse(node.args[0]))
+            for kw in node.keywords:
+                if kw.arg == "interval":
+                    self.add(kw, "liveness", "timer", ast.unparse(kw.value))
+        elif (arg := self.wait_arg(node)) is not None:
+            self.add(arg, "liveness", "wait-arg", ast.unparse(arg))
+
+    def sleep(self, node: ast.Call) -> None:
+        expr = ast.unparse(node.args[0]) if node.args else ""
+        secs = py_ms(expr)
+        if secs is not None and secs >= PY_HANG_S * 1000:
+            self.add(node, "stub", "hang-stub", expr)
+            return
+        loop = self.enclosing_loop(node)
+        if loop is not None:
+            test = self.header(loop)
+            for name in sorted(self.names_in(test)):
+                d = self.deadline_of(name, loop)
+                if d is not None and d[1] == "liveness":
+                    self.add(node, "interval", "poll-interval", expr, link=d[0])
+                    return
+            if isinstance(loop, ast.For) and isinstance(loop.iter, ast.Call) and ast.unparse(loop.iter.func) == "range" \
+                    and self.leaves_early(loop):  # bounded by its count, as in Go
+                rargs = [ast.unparse(a) for a in loop.iter.args]
+                count = str(len(range(*map(int, rargs)))) if rargs and all(a.isdigit() for a in rargs) else ", ".join(rargs)
+                value = int(count) * secs if count.isdigit() and secs is not None else None
+                self.add(node, "liveness", "count-poll", f"range({count}) * ({expr})", value=value)
+                return
+        self.add(node, "misuse", "sleep", expr)
+
+    def scan_elapsed(self, node: ast.BinOp) -> None:
+        """`now() - start`, `deadline - now()`, `now() - (start + x)`: compared here (an assert method, an operator,
+        chained included) is a cost; stored in a plain local name, each load of the name in its function (nested
+        functions included) is a comparison operand (a cost, judged at the first comparison), a log argument or
+        another use: only logs is a measure, only comparisons with zero of a plain `now() - start` whose start is a
+        pure stamp is an order, anything else (another use, an append, an attribute or module target, a `global` or
+        `nonlocal` name) is a cost. Only the clock read is consumed: a bound nested in the other operand keeps its
+        own site."""
+        left_now, right_now = self.is_now(node.left), self.is_now(node.right)
+        if not (left_now or right_now) or (left_now and right_now):
+            return
+        now, other = (node.left, node.right) if left_now else (node.right, node.left)
+        if id(now) in self.done:
+            return  # the clock test of a deadline's own loop (`while end - now() > 0`), judged by the deadline
+        if py_ms(ast.unparse(other)) is not None:
+            return  # `time.time() - 300`, `- 2 * 86400`: a timestamp (a data use, marked or unattributed), not an elapsed
+        self.mark(now)
+        scope = self.scope_of(node)
+        # the elapsed's own shape: `now() - start` (plain), `deadline - now()` (a remainder: x - elapsed), or
+        # `now() - (start + x)` (elapsed - x); `x` from the deadline's definition or the arithmetic
+        x = None
+        pure = {ast.unparse(n): self.stamp(n, node) for n in ast.walk(other)
+                if isinstance(n, (ast.Name, ast.Attribute)) and self.deadline_of(ast.unparse(n), node) is None}
+        if isinstance(other, (ast.Name, ast.Attribute)):
+            d = self.deadline_of(ast.unparse(other), node)
+            if d is not None:
+                x = d[2]
+        elif isinstance(other, ast.BinOp) and isinstance(other.op, ast.Add):
+            # `start + 1 + 2`, `end + 1`: the sum of its literals and of the deadlines' own x, around one stamp at most
+            terms, parts, rest, starts = [other], [], [], 0
+            while terms:
+                e = terms.pop()
+                if isinstance(e, ast.BinOp) and isinstance(e.op, ast.Add):
+                    terms += [e.right, e.left]
+                elif py_ms(ast.unparse(e)) is not None:
+                    parts.append(ast.unparse(e))
+                elif isinstance(e, (ast.Name, ast.Attribute)) and (d := self.deadline_of(ast.unparse(e), node)) is not None:
+                    parts.append(d[2])
+                    starts += 1  # the deadline is the stamp: no other name may stand beside it
+                else:
+                    rest.append(e)
+            whole = parts and starts + len(rest) <= 1 and all(isinstance(e, (ast.Name, ast.Attribute)) for e in rest)
+            x = " + ".join(parts) if whole else ast.unparse(other)
+        else:
+            x = ast.unparse(other)
+        plain = left_now and isinstance(other, (ast.Name, ast.Attribute)) and x is None
+        order_ok = plain and isinstance(other, ast.Name) and pure.get(other.id, False)  # an order needs a plain name holding a pure stamp
+
+        def bound(ops: list[tuple[str, str]]) -> list[tuple[str, str]]:
+            if plain:
+                return ops
+            if right_now:  # x - elapsed <op> b  ⇔  elapsed <flip op> x - b
+                return [(PY_FLIP[op], f"({x}) - ({b})") for op, b in ops]
+            return [(op, f"({x}) + ({b})") for op, b in ops]  # elapsed - x <op> b  ⇔  elapsed <op> x + b
+
+        stmt = self.stmt_of(node)
+        ops = self.compare_ops(stmt, node, None)
+        if ops:
+            ops = bound(ops)
+            cls, kind = elapsed_class(ops)
+            if (cls == "order" and not order_ok) or kind == "elapsed-use":
+                self.add(node, "cost", "elapsed-use", "")  # a sign check of no pure stamp (`limit = t0 + 5`), a membership test
+            else:
+                self.add(node, cls, kind, ", ".join(b for _, b in ops))
+            return
+        local = isinstance(stmt, ast.Assign) and stmt.value is node and len(stmt.targets) == 1 \
+            and isinstance(stmt.targets[0], ast.Name) and scope is not self.tree \
+            and not any(isinstance(a, ast.ClassDef) and self.func_of(a) is scope for a in self.ancestors(stmt))  # a class body in a function is no local
+        if not local or self.shared(stmt.targets[0].id):
+            self.add(node, "cost", "elapsed-use", "")  # a return, a call, an append, an attribute, a class or module name
+            return
+        name = stmt.targets[0].id
+        compare_at: ast.stmt | None = None
+        logged = used = restored = False
+        for n in ast.walk(scope):  # every load of the name in the function, nested functions included
+            if not isinstance(n, ast.Name) or n.id != name or n is stmt.targets[0]:
+                continue
+            s = self.stmt_of(n)
+            if isinstance(n.ctx, ast.Store):
+                if not (isinstance(s, ast.Assign) and (isinstance(s.value, ast.Constant) or ast.unparse(s.value) in ("[]", "{}"))):
+                    used = True  # a second value under the name: the loads may read either
+                    restored = True  # … so no comparison is this elapsed's: a cost at each store
+                continue  # `took = 0`: an initialization
+            head = self.header(s)
+            found = self.compare_ops(head, n, None) if head is not None else []
+            if found:
+                ops += found
+                if compare_at is None or (s.lineno, s.col_offset) < (compare_at.lineno, compare_at.col_offset):
+                    compare_at = s  # the first comparison by position (the walk is breadth-first)
+            elif self.is_log(s, {name}):
+                logged = True
+            else:
+                used = True
+        if ops and not restored:
+            ops = bound(ops)
+            cls, kind = elapsed_class(ops)
+            if (cls == "order" and (used or not order_ok)) or kind == "elapsed-use":
+                self.add(node, "cost", "elapsed-use", "")  # a sign check beside another use or of no pure stamp, a membership test
+            else:
+                self.add(compare_at, cls, kind, ", ".join(b for _, b in ops))
+                self.account(stmt)  # the stored elapsed, judged at its comparison
+        elif logged and not used:
+            self.add(node, "measure", "elapsed-logged", "")
+        else:
+            self.add(node, "cost", "elapsed-use", "")
+
+    def stamp(self, start: ast.AST, at: ast.AST) -> bool:
+        """`start = now()`, read by the elapsed at `at`. A plain name is looked for in the enclosing functions,
+        innermost first (a nested callback reads its test's stamp); an attribute in the whole file. The stamp is
+        accounted and its clock read consumed only when every load of the name in that scope is inside an elapsed;
+        otherwise its token stays (unattributed). True for a pure stamp: every binding of the name (a store, a `del`,
+        a parameter, an import, `except … as`, a `def`, a `class`, a `match` capture, a star import) is `name = now()`,
+        every load an elapsed. The first scope that binds the name itself (a nested function's own bindings are not
+        its parent's) is the one judged: a parameter named like a stamp of an outer scope or another test is that
+        parameter, of unknown value; a name no scope binds (set by a tool) is impure."""
+        scopes = [a for a in self.ancestors(at) if isinstance(a, (ast.FunctionDef, ast.AsyncFunctionDef))] + [self.tree] \
+            if isinstance(start, ast.Name) and not self.shared(start.id) else [self.tree]
+        for scope in scopes:
+            hits = [s for s in self.statements(scope) if isinstance(s, ast.Assign) and len(s.targets) == 1
+                    and self.same(s.targets[0], start) and self.is_now(s.value)]
+            stores = (self.binders if scope is self.tree and self.shared(start.id) else self.own_binders)(scope, start.id) \
+                if isinstance(start, ast.Name) else \
+                [n for n in ast.walk(scope) if self.same(n, start) and isinstance(n.ctx, (ast.Store, ast.Del))]  # a shared name: the file's
+            if not stores:
+                continue
+            loads = [n for n in ast.walk(scope) if self.same(n, start) and isinstance(n.ctx, ast.Load)]
+            consumed = bool(hits) and all(self.in_elapsed(n, tests=True) for n in loads)
+            if consumed:
+                for s in hits:
+                    self.account(s)
+                    self.mark(s.value)
+            return consumed and all(any(n is h.targets[0] for h in hits) for n in stores)  # every store is `= now()`
+        return False
+
+    def is_log(self, stmt: ast.stmt, names: set[str]) -> bool:
+        """The statement is one log call (print, a logger method, a write) whose arguments carry the value
+        directly or in an f-string, and nothing else: not the receiver, not a method of `self`, `cls`, `super()` or a
+        call, nor one handed `self` or `cls` (`T.log(self, took)`: a test helper of that name is no log), not a call,
+        a walrus, a `yield` or an `await` at any depth around or beside the value (`fmt(took)`, `self.check(took).label`,
+        a format spec, `print(d := took)`)."""
+        if not isinstance(stmt, ast.Expr) or not isinstance(stmt.value, ast.Call):
+            return False
+        f = stmt.value.func
+        if not ((isinstance(f, ast.Name) and f.id in PY_LOG_NAMES) or (isinstance(f, ast.Attribute) and f.attr in PY_LOG_ATTRS)):
+            return False
+        if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in ("self", "cls"):
+            return False
+        args = [*stmt.value.args, *(k.value for k in stmt.value.keywords)]
+        handed = [e for a in args for e in (a.elts if isinstance(a, (ast.List, ast.Tuple)) else [a.value] if isinstance(a, ast.Starred) else [a])]
+        handed = [e for a in handed for e in (a.elts if isinstance(a, (ast.List, ast.Tuple)) else [a])]
+        if names & self.names_in(f) or any(isinstance(z, ast.Call) for z in ast.walk(f)) \
+                or any(isinstance(a, ast.Name) and a.id in ("self", "cls") for a in handed):
+            return False
+        for a in args:
+            if names & self.names_in(a) and any(isinstance(z, (ast.Call, ast.NamedExpr, ast.Yield, ast.YieldFrom, ast.Await)) for z in ast.walk(a)):
+                return False
+        return True
+
+    def compare_ops(self, where: ast.AST, subject: ast.AST, _: None) -> list[tuple[str, str]]:
+        """Every comparison of the subject (an elapsed expression, or a load of the name holding one) inside `where`, read on
+        its failing side (assertLess → `>=`; assertTrue(d < 5) → `>=`; assertFalse and `if … : fail` as written,
+        `assert` and `… if d < 5 else fail` inverted), as (operator, bound)."""
+        ops: list[tuple[str, str]] = []
+
+        def is_subject(n: ast.AST) -> bool:
+            return n is subject
+
+        def failing_side(n: ast.AST) -> bool:
+            """Whether the comparison states the passing condition (to invert) or the failing one (as written); each
+            `not` around it, up to its statement or assert method, reverses the reading (`assert not d > 8`)."""
+            nots = 0
+            for a in self.ancestors(n):
+                if isinstance(a, ast.UnaryOp) and isinstance(a.op, ast.Not):
+                    nots += 1
+                elif isinstance(a, ast.stmt) or (isinstance(a, ast.Call) and isinstance(a.func, ast.Attribute) and a.func.attr.startswith("assert")):
+                    break
+            return stated(n) != (nots % 2 == 1)
+
+        def stated(n: ast.AST) -> bool:
+            for a in self.ancestors(n):
+                if isinstance(a, ast.Call) and isinstance(a.func, ast.Attribute) and a.func.attr.startswith("assert"):
+                    return a.func.attr != "assertFalse"
+                if isinstance(a, ast.Assert):
+                    return True
+                if isinstance(a, (ast.If, ast.IfExp)):
+                    # `if d < 5: ... else: self.fail()` states the passing side; `if d > 5: self.fail()` the failing one
+                    body, orelse = (a.body, a.orelse) if isinstance(a, ast.If) else ([a.body], [a.orelse])
+                    return self.fails(orelse) and not self.fails(body)
+                if isinstance(a, ast.stmt):
+                    return False
+            return False
+
+        for n in ast.walk(where):
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in PY_ASSERT_OP and len(n.args) >= 2:
+                op = PY_ASSERT_OP[n.func.attr]
+                if is_subject(n.args[0]):
+                    ops.append((op, ast.unparse(n.args[1])))
+                elif is_subject(n.args[1]):
+                    ops.append((PY_FLIP[op], ast.unparse(n.args[0])))
+            elif isinstance(n, ast.Compare):
+                operands = [n.left, *n.comparators]
+                invert = failing_side(n)
+                for i, op_node in enumerate(n.ops):
+                    op = PY_CMP_OP.get(type(op_node), "in")  # `in`, `not in`, `is`, `is not`: a use beside the bound
+                    a, b = operands[i], operands[i + 1]
+                    if op == "in":
+                        if is_subject(a) or is_subject(b):
+                            ops.append(("in", ast.unparse(b if is_subject(a) else a)))
+                        continue
+                    if is_subject(a):
+                        ops.append((PY_FAILING[op] if invert else op, ast.unparse(b)))
+                    elif is_subject(b):
+                        op = PY_FLIP[op]
+                        ops.append((PY_FAILING[op] if invert else op, ast.unparse(a)))
+        return ops
+
+    def scan_defaults(self, fn) -> None:
+        """A `timeout=` default of a def or a method: data when the parameter is unused or every use is a site of its
+        own (a `timeout=` keyword, the positional slot of a wait the scanner reports); a refused liveness site
+        otherwise (the bound acts where no site shows it: `kw["timeout"] = timeout`, `t.join(timeout)`, a recorded
+        value)."""
+        args = fn.args
+        positional = args.posonlyargs + args.args
+        pairs = list(zip(positional[len(positional) - len(args.defaults):], args.defaults)) + \
+            [(a, d) for a, d in zip(args.kwonlyargs, args.kw_defaults) if d is not None]
+        body = fn.body if isinstance(fn.body, list) else [fn.body]  # a lambda's body is one expression
+        for arg, default in pairs:
+            if arg.arg != "timeout":
+                continue
+            ok = True
+            for n in (x for b in body for x in ast.walk(b)):
+                if isinstance(n, ast.Name) and n.id == "timeout" and isinstance(n.ctx, ast.Load):
+                    p = self.parent.get(id(n))
+                    on_site = (isinstance(p, ast.keyword) and p.arg == "timeout") or \
+                        (isinstance(p, ast.Call) and self.wait_arg(p) is n)
+                    ok &= on_site
+            self.add(default, "data" if ok else "liveness", "def-default", ast.unparse(default))
+
+    def marked(self, lineno: int) -> bool:
+        return bool(re.search(r"clock-data:\s*\S", self.comments.get(lineno, "")))
+
+    def scan_tokens(self) -> None:
+        """Every clock token on no site: an alias definition is accounted when the alias is called and an
+        unattributed `time-alias` otherwise (its calls are beyond the census); the `time` module or a clock function
+        used as a value is an alias too; the rest is data on a `clock-data:` comment, unattributed otherwise."""
+        used = {n.id for n in self.nodes if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load) and n.id in self.alias}
+        for node, name in self.alias_defs:
+            if name in used:
+                self.fs.accounted.add(node.lineno - 1)
+            else:
+                self.add(node, "unattributed", "time-alias", self.alias[name] if self.alias[name] != "time" else name)
+            self.mark(node)
+        for n in self.nodes:
+            if id(n) in self.done or not isinstance(n, (ast.Attribute, ast.Name)):
+                continue
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store):
+                continue  # the alias's own definition, reported above
+            p = self.parent.get(id(n))
+            if isinstance(n, ast.Name) and self.alias.get(n.id) == "time":
+                if not (isinstance(p, ast.Attribute) and p.value is n):
+                    self.add(n, "unattributed", "time-alias", "time")  # the module as a value: `clk = time`, `getattr(time, …)`
+                    self.mark(n)
+                continue
+            tok = self.clock(n)
+            if not tok or (isinstance(n, ast.Attribute) and id(n.value) in self.done):
+                continue
+            if isinstance(p, ast.Call) and p.func is n:
+                self.add(n, *(("data", "marked") if self.marked(n.lineno) else ("unattributed", tok)))
+                self.mark(p)
+            else:
+                self.add(n, "unattributed", "time-alias", tok)  # a clock function used as a value
+            self.mark(n)
+        for s in self.fs.sites:
+            if s["class"] != "data" and s["kind"] != "time-alias" and self.marked(s["line"]):
+                s["data_marker"] = True
+
+
+def py_scope(files: list[str]) -> list[str]:
+    """The Python tooling tests: every tracked `*_test.py` under scripts/ and the gate self-test (`mise run test:py`
+    runs these but six perf tests, which the census scans all the same)."""
+    return sorted(f for f in files if (f.startswith("scripts/") and f.endswith("_test.py")) or f == "scripts/gate-selftest.py")
+
+
+def py_sites(root: pathlib.Path, files: list[str], accounted: dict) -> list[dict]:
+    """The sites of the Python tooling tests, in reading order, every clock token accounted."""
+    out: list[dict] = []
+    for f in py_scope(files):
+        raw = (root / f).read_text(errors="replace")
+        lines = raw.split("\n")
+        fs = FileScan(f, "py", lines, lines)
+        try:
+            tree = ast.parse(raw)
+        except (SyntaxError, ValueError, RecursionError, MemoryError) as e:
+            # an unparsable test (or one too deep for the parser) cannot be read: one refused site, every line accounted
+            # (the lint refuses the file)
+            fs.add((getattr(e, "lineno", None) or 1) - 1, 0, "unattributed", "unparsable", str(e).split("(")[0].strip())
+            fs.accounted |= set(range(len(fs.lines)))
+        else:
+            scan = PyScan(fs, tree, py_comments(raw))
+            try:
+                scan.scan()
+            except Exception as e:  # a shape beyond the scanner (a 1500-deep expression): the lint stops, naming the file
+                raise RuntimeError(f"{f}: the Python census cannot read this file ({type(e).__name__}: {e})") from e
+            for s in fs.sites:
+                fn = scan.func_at(s["line"])
+                s["func"] = fn.name if fn else ""
+        accounted[f] = sorted(k + 1 for k in fs.accounted)
+        out += sorted(fs.sites, key=lambda s: (s["line"], s["col"]))  # in reading order, whatever the scan order
+    return out
+
+
 # ── Gate caps ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 CAP = re.compile(r"(?:\btimeout|--timeout)\s+(?:-k\s+\S+\s+)?(?:-s\s+\S+\s+)?(\d+(?:\.\d+)?)([smhd]?)(?=\s)")
@@ -1878,7 +2695,7 @@ def census(root: pathlib.Path, accounted: dict | None = None, as_real: dict[str,
     for s in go:
         s["outer_ms"] = outer
         s["nesting"] = s["value_ms"] is not None and s["class"] == "liveness" and s["value_ms"] >= outer
-    out = keyed(go + ts_sites(root, files, accounted) + gate_sites(root, files))
+    out = keyed(go + ts_sites(root, files, accounted) + py_sites(root, files, accounted) + gate_sites(root, files))
     for s in out:
         if "relay_of" in s:
             s["relay_of"] = list(s["relay_of"])
@@ -1888,7 +2705,8 @@ def census(root: pathlib.Path, accounted: dict | None = None, as_real: dict[str,
 SLICE = {("cost", "go"): "TB1a", ("cost", "vitest"): "TB1b", ("cost", "playwright"): "TB1b",
          ("liveness", "go"): "TB1c", ("liveness", "vitest"): "TB1d", ("liveness", "playwright"): "TB1d",
          ("unattributed", "go"): "TB1c", ("unattributed", "vitest"): "TB1d", ("unattributed", "playwright"): "TB1d",
-         ("misuse", "go"): "TB1e", ("misuse", "vitest"): "TB1f", ("misuse", "playwright"): "TB1g"}
+         ("misuse", "go"): "TB1e", ("misuse", "vitest"): "TB1f", ("misuse", "playwright"): "TB1g",
+         ("cost", "py"): "TB2b", ("misuse", "py"): "TB2b", ("liveness", "py"): "TB2c", ("unattributed", "py"): "TB2c"}
 
 
 def summary(sites: list[dict], root: pathlib.Path | None = None) -> dict:

@@ -4809,6 +4809,16 @@
       "id": "fca52394761bb8290fa40e536da45431351f609e89af8fa9c3995afff6642f30",
       "reason": "scripts/tla-check.sh: gate dependency changed (MB2 registers the mutant line « MemberAskNoSupersede SupersededSilent » in the IV1 list and bumps MI21 to MI22 in its comment; no run removed, no command changed)",
       "decision": "docs/plans/2026-12-22-mb1-member-budget-test.md"
+    },
+    {
+      "id": "dc08bd2827dbae863e587abbc2a84630489c88d02b34897e1bcac10a4228805e",
+      "reason": "scripts/clock_bounds.py: gate dependency changed (TB2a adds the Python scanner PyScan/py_sites and the py entries of SLICE; the Go, TypeScript and gate scanners TB1r froze are untouched, every TB1r census fixture still classifies the same, replayed on this tree; TB1r's own ledger criterion, written for a SLICE without Python keys, is no longer replayable here, as its own gate is done and merged)",
+      "decision": "docs/plans/2026-12-29-tb2a-clock-census-python.md"
+    },
+    {
+      "id": "e4fa3211c554f5eb6109694b2deb7a648fa327f24dbd69f2f89a68734f60145f",
+      "reason": "scripts/clock_bounds_test.py: gate dependency changed (TB2a adds the PyCensus class and its py() helper; no existing test changed)",
+      "decision": "docs/plans/2026-12-29-tb2a-clock-census-python.md"
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "census": "8c6eb9df9fbccba31fce91a8832c195ed37a1a1496b376c47df794b3ecbde137",
+ "census": "af7f6a57858df692d31c6f46404d4fd0d9571d9852fe2f81eeffce0a8f66ad21",
  "sites": [
   {
    "file": "cmd/inkwell-relay/main_test.go",
@@ -8713,6 +8713,606 @@
    "expr": "time.Duration(n-o.Lamport) * 5 * time.Microsecond",
    "count": 1,
    "block": "TB1e"
+  },
+  {
+   "file": "scripts/candidate_run_test.py",
+   "lang": "py",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "15",
+   "count": 2,
+   "block": "TB2b",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/candidate_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "60",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/check_mise_lock_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "5",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/ci_image_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "60",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/codex_guard_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "150",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/commit_target_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "60",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/cover_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "60",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/deadcode_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "30",
+   "count": 2,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/evidence_classifier_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "cr.BUDGET",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/formal_cache_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "60",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/formal_cache_test.py",
+   "lang": "py",
+   "class": "unattributed",
+   "kind": "time.time",
+   "expr": "",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/gate-selftest.py",
+   "lang": "py",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "0.05",
+   "count": 1,
+   "block": "TB2b",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/gate_deadline_test.py",
+   "lang": "py",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "20",
+   "count": 1,
+   "block": "TB2b",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/gate_deadline_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "alarm",
+   "expr": "1",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/gate_deadline_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "count-poll",
+   "expr": "range(50) * (0.1)",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/gate_deadline_test.py",
+   "lang": "py",
+   "class": "unattributed",
+   "kind": "time.monotonic",
+   "expr": "",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/guard_bases_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "60",
+   "count": 2,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/heavy_cap_test.py",
+   "lang": "py",
+   "class": "cost",
+   "kind": "lower-elapsed",
+   "expr": "2",
+   "count": 1,
+   "block": "TB2b",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/heavy_cap_test.py",
+   "lang": "py",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "3",
+   "count": 1,
+   "block": "TB2b",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/heavy_cap_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "count-poll",
+   "expr": "range(100) * (0.1)",
+   "count": 2,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/heavy_cap_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "30",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/heavy_cap_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "60",
+   "count": 2,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/heavy_git_env_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "120",
+   "count": 2,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/heavy_git_env_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "30",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/heavy_git_env_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "60",
+   "count": 2,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/heavy_scope_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "count-poll",
+   "expr": "range(100) * (0.1)",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/heavy_scope_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "30",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/heavy_scope_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "timeout",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/heavy_scope_test.py",
+   "lang": "py",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "0.5",
+   "count": 1,
+   "block": "TB2b",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/heavy_tmpdir_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "10",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/heavy_tmpdir_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "60",
+   "count": 4,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/llm_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "60",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/metrics_hooks_test.py",
+   "lang": "py",
+   "class": "cost",
+   "kind": "elapsed-use",
+   "expr": "",
+   "count": 1,
+   "block": "TB2b",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/metrics_hooks_test.py",
+   "lang": "py",
+   "class": "cost",
+   "kind": "upper-elapsed",
+   "expr": "2.0",
+   "count": 1,
+   "block": "TB2b",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/metrics_hooks_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "15",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/metrics_hooks_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "30",
+   "count": 4,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/metrics_hooks_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "60",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/metrics_hooks_test.py",
+   "lang": "py",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "0.4",
+   "count": 1,
+   "block": "TB2b",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/mise_install_ci_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "60",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/netsim/mutants_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "def-default",
+   "expr": "1800",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/netsim/mutants_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "5",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/orca_resources_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "30",
+   "count": 2,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/perf/cpu_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "deadline",
+   "expr": "2",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/perf/cpu_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "timeout",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/perf/refbuild_test.py",
+   "lang": "py",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "0.02",
+   "count": 2,
+   "block": "TB2b",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/perf/refbuild_test.py",
+   "lang": "py",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "delay",
+   "count": 1,
+   "block": "TB2b",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/pre_push_hook_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "60",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/prepush_plan_crash_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "60",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/prepush_plan_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "120",
+   "count": 2,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/route_guard_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "10",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/scratch_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "20",
+   "count": 2,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/scratch_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "60",
+   "count": 4,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/scratch_test.py",
+   "lang": "py",
+   "class": "misuse",
+   "kind": "sleep",
+   "expr": "0.2",
+   "count": 1,
+   "block": "TB2b",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/scratch_test.py",
+   "lang": "py",
+   "class": "unattributed",
+   "kind": "time.time",
+   "expr": "",
+   "count": 2,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/suite_cache_test.py",
+   "lang": "py",
+   "class": "unattributed",
+   "kind": "time.time",
+   "expr": "",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/test_pkgs_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "60",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/wc1_native_check_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "60",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/worktree_guard_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "10",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/worktree_guard_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "30",
+   "count": 1,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
+  },
+  {
+   "file": "scripts/worktree_test.py",
+   "lang": "py",
+   "class": "liveness",
+   "kind": "timeout-arg",
+   "expr": "60",
+   "count": 2,
+   "block": "TB2c",
+   "reason": "T2: the census scans the Python tooling tests since TB2a"
   }
  ]
 }
