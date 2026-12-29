@@ -1618,3 +1618,31 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   they need their own diff and review); deferring behind MB4, LOB2 and QT1 (a third reminder would follow; the items
   do not block those blocks either way); re-enabling « resources high » too (the 2026-12-12 incident was that
   agent's; `heavy.sh` cgroups already bound memory).
+
+## 2026-12-29 — TB2b retrospective: durations, slips, what each one becomes
+
+- Decision: TB2b's retrospective (rule « Amélioration continue ») records five slips and the artefact each one
+  became; nothing else changes in the method.
+- Durations (today's integrator steps, from the commit and log times): main green 13:52 → freeze 16:39 → witness
+  16:40 → `done --skip-gate` 16:41-16:56 (fe:check 6 min, formal 34 s cached, Go 5 min, Python 6 min) → candidate
+  run 16:41-17:04 (23 min, in parallel with `done`) → full gate 17:05-17:10 (11 criteria of 11, 5 min). The conversions themselves were
+  written over the previous days (WIP archive `~/inkwell-archive/2026-12-29/TB2b-wip-*`).
+- Slips → artefacts:
+  1. The row measurement took 1 min per run for a 2 s file (100 min): a `sleep 30` left behind a `sh -c` held the
+     captured pipes (CPython issue 31935); I had told the user « container start-up » without reading the code →
+     `exec sleep` in the test, `HELD_MS` guard in `scripts/clock_p99.py`, pitfalls « Tests », the « Tâches
+     longues » rule of `CLAUDE.md` (an observed rate the code does not predict is explained before any re-arm),
+     memory `feedback-best-way-of-working`.
+  2. Five rehearsals: the freeze delta was edited after a rehearsal three times (pitfalls, plan, SIMPLIFY) → memory
+     `feedback-freeze-check-gate-rules` (rehearse after the LAST edit of D; the G-5 hook refuses otherwise, one
+     7-min rehearsal lost per slip).
+  3. `done` step 2 refused once: `gates/guard-overrides.json` (a code-class path) changed after SIMPLIFY.md, for the
+     content-hashed ids of three overrides → a dated note in SIMPLIFY.md; the check did its job, no change.
+  4. Review round 2 started a second Orca worker instead of a `send` follow-up to the finished one → ORC4 (4).
+  5. Line-level override ids (« timeout expression removed or rewritten », « timeout increased ») were rewritten by
+     hand three times in the block, once per edit of the covered file → TB2c note N5: `guard_reid.py` re-ids a stale
+     override whose file, kind and reason match an uncovered finding (a refresh, reported as such), instead of a
+     hand edit.
+- Alternatives set aside: a script that re-runs the rehearsal automatically after a D edit (the hook already
+  refuses; the cost is the rehearsal itself); dropping the mtime check of `done` step 2 (it caught a real
+  post-review edit, mechanical or not).
