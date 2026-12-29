@@ -80,3 +80,7 @@ covered finding among its failing lines) → removed, whole-file kinds only; and
 the gate does not have → applied: `test_wait_file`'s holder holds until the probe's own `queued` line is read from
 the wait FIFO, then is released (no 1 s window). Set aside: N1 (the `finally` of `overlap` on an already failing
 run).
+
+After round 2, the only later edit is `gates/guard-overrides.json`: the three content-hashed ids of the two
+`heavy_cap_test.py` line-level overrides and of the legacy-ledger override are rewritten for the F5 text (same
+reasons, one phrase refreshed); nothing to simplify, checked by `guard_reid.py` passing on both bases.
