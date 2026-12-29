@@ -8679,15 +8679,6 @@
    "block": "TB1c"
   },
   {
-   "file": "protocol/cmd/vectors/loader_test.go",
-   "lang": "go",
-   "class": "liveness",
-   "kind": "context-timeout",
-   "expr": "time.Minute",
-   "count": 1,
-   "block": "TB1c"
-  },
-  {
    "file": "protocol/trust/verify_parallel_test.go",
    "lang": "go",
    "class": "misuse",

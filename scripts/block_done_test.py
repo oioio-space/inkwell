@@ -1,7 +1,10 @@
 """Guards for scripts/block_done.py, which enforces the definition of done of every block."""
+import contextlib
+import io
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import block_done  # noqa: E402
@@ -37,6 +40,20 @@ class Efficacy(unittest.TestCase):
     def test_mutation_step_runs_without_protocol_packages(self):
         # 2026-11-08: a local named `code` shadowed code() and crashed step 6 at its first line.
         block_done.step6_mutation("P3", ["docs/a.md", "frontend/src/x.ts", "protocol/repo/x_test.go"])
+
+    def step6(self, out):
+        with mock.patch.object(block_done, "gremlins", return_value="gremlins"), \
+                mock.patch.object(block_done, "stream", return_value=(0, out)), \
+                contextlib.redirect_stdout(io.StringIO()) as printed:
+            block_done.step6_mutation("P3", ["protocol/repo/cbor.go"])
+        return printed.getvalue()
+
+    def test_a_package_with_no_mutant_has_nothing_to_measure(self):
+        self.assertIn("nothing to measure", self.step6("Gathering coverage... done\n\nNo results to report.\n"))
+
+    def test_mutants_that_none_covers_stay_a_void_measurement(self):
+        with self.assertRaisesRegex(SystemExit, "no mutant was evaluated"):
+            self.step6("Killed: 0, Lived: 0, Not covered: 86\nTimed out: 0\n")
 
     def test_threshold_is_the_rule_of_claude_md(self):
         self.assertEqual(block_done.MIN_EFFICACY, 95.0)

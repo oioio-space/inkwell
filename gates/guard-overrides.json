@@ -5264,6 +5264,31 @@
       "id": "781a061036984d0bf72e9da9d6cdd531064ed9b1bfe74c623cb58b926d34bf85",
       "reason": "scripts/orca_tools_test.py: gate dependency changed: new test file of block ORC4 (ORC4-3, ORC4-7), a dependency of gates/ORC4.toml only, created with the block",
       "decision": "docs/plans/2026-12-29-orc4-orca-alignment.md"
+    },
+    {
+      "id": "8c0bcf5be90837a7c955617b43d4a904435c11d9dbb0d28dad8936d73915e37d",
+      "reason": "protocol/cmd/vectors/loader_test.go: timeout removed: block LOB2 calls loadercheck.CheckDir in-process (LOB2-2); the one-minute wall clock bounded a `go run` compilation that no longer exists, and lint:clock drops the ledger entry",
+      "decision": "docs/plans/2026-12-29-lob2-loadercheck-without-wall-clock.md"
+    },
+    {
+      "id": "e008fc50c21c7f70d1fafd97756010845eac465360db5d63846379e7d873c3de",
+      "reason": "protocol/cmd/vectors/testdata/loadercheck/main_test.go: test file deleted or renamed away: block LOB2 moves it to protocol/cmd/vectors/internal/loadercheck/check_test.go (LOB2-5), pinned by the `structure` criterion's digest; under testdata it never ran",
+      "decision": "docs/plans/2026-12-29-lob2-loadercheck-without-wall-clock.md"
+    },
+    {
+      "id": "682267456d2900da2ad0935f1e88bb3d06019cab93e1532c8e6411edfb953adc",
+      "reason": "scripts/block_done.py: gate dependency changed: block LOB2 teaches step 6 the gremlins case « No results to report. » (no mutant at all, nothing to measure; LOB2-9); uncovered mutants stay void",
+      "decision": "docs/plans/2026-12-29-lob2-loadercheck-without-wall-clock.md"
+    },
+    {
+      "id": "0e6888092c2beb4c039ee59c0c31b402d3f2c02db3415e65f97b11891a69aa26",
+      "reason": "scripts/block_done_test.py: gate dependency changed: block LOB2 adds the two step-6 cases of LOB2-9 (no mutant at all passes, 0/0/N not covered stays void)",
+      "decision": "docs/plans/2026-12-29-lob2-loadercheck-without-wall-clock.md"
+    },
+    {
+      "id": "37b8d0a0234eacabf1bd95b9de0e52c7410b5a7f74edc9bc8a200f972f2e6382",
+      "reason": "testdata/clock-bounds-legacy.json: timeout increased: block LOB2 drops the context-timeout entry of protocol/cmd/vectors/loader_test.go with `clock_lint.py --write-ledger`, because the bound no longer exists (LOB2-8); no other entry changes",
+      "decision": "docs/plans/2026-12-29-lob2-loadercheck-without-wall-clock.md"
     }
   ]
 }

@@ -3,16 +3,15 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"testing/fstest"
-	"time"
+
+	"github.com/oioio-space/inkwell/protocol/cmd/vectors/internal/loadercheck"
 )
 
 // failRecorder stands for the *testing.T of a loader call: Fatal and Fatalf record the message and end the calling
@@ -68,13 +67,14 @@ func TestLoadVectorsFailures(t *testing.T) {
 }
 
 // TestVectorsReadOnlyThroughLoader (block CV1) keeps the rule after the merge, in every `go test ./...` of the module and
-// of CI: the vectors corpus is read only by loadVectors, and each runner uses it (testdata/loadercheck, on the syntax
+// of CI: the vectors corpus is read only by loadVectors, and each runner uses it (internal/loadercheck, on the syntax
 // tree). A new test that reads a vectors file by hand fails here.
 func TestVectorsReadOnlyThroughLoader(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "go", "run", "./testdata/loadercheck", ".").CombinedOutput()
+	findings, err := loadercheck.CheckDir(".")
 	if err != nil {
-		t.Fatalf("loadercheck: %v\n%s", err, out)
+		t.Fatalf("loadercheck: %v", err)
+	}
+	for _, f := range findings {
+		t.Error(f)
 	}
 }

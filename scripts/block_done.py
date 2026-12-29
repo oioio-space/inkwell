@@ -164,6 +164,14 @@ def void_measurement(output):
     return ""
 
 
+def nothing_to_mutate(output):
+    """gremlins prints this only when the package holds no mutant of gremlins' default types (report.go, no mutant in
+    the results), a one-line main for instance: nothing to measure. Its default disables InvertLogical, InvertBitwise,
+    InvertLoopCtrl, InvertAssignments, InvertBitwiseAssignments and RemoveSelfAssignments, and step 6 enables none of
+    them. Mutants that no test covers are counted and stay void."""
+    return "No results to report." in output
+
+
 def parse_efficacy(output):
     """Gremlins' "Test efficacy: N%"; a missing line counts as 0 (a run that reports nothing fails)."""
     m = re.search(r"Test efficacy: ([0-9.]+)%", output)
@@ -181,6 +189,9 @@ def step6_mutation(block, files):
         if rc != 0:
             hint = " (137: killed by the heavy.sh memory cap)" if rc == 137 else ""
             sys.exit(f"done: step 6: {pkg}: gremlins exited {rc}{hint}; the measurement is void")
+        if nothing_to_mutate(out):
+            print(f"done: 6 mutation {pkg}: no mutant of gremlins' default types, nothing to measure")
+            continue
         if why := void_measurement(out):
             sys.exit(f"done: step 6: {pkg}: {why}; the measurement is void — rerun on an idle machine")
         efficacy = parse_efficacy(out)

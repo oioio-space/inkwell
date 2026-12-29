@@ -23,3 +23,25 @@ conclusions. Review date: 2026-12-29.
   cache … »; `gate_pkgs_problem` and `preflight_problems` return no problem.
 
 Verdict: ACCEPT (round 2, conditional fix applied)
+
+## Code
+
+Reviewer: dispatched Orca worker, Claude Opus (`model=opus effort=high`), blind, 2026-12-29, on the witness over the
+freeze commit 4f20249c, after the `/simplify` pass (`gates/LOB2/SIMPLIFY.md`).
+
+- round 1 (ACCEPT: 0 must-fix, 2 should, 3 notes): the moved analysis and main's `testdata/loadercheck/main.go` gave
+  identical exit code, stdout and stderr on 15 000 mutated trees, every rule R1 to R6 firing; the 52 moved cases also
+  pass against main's analysis; the digest recipe of LOB2-5 reproduces the pinned value; `TestVectorsReadOnlyThroughLoader`
+  reports R2 and R6 on a hand-written corpus read; `cache` and `slow-build` (65 s compilation) exit 0 on the final code;
+  step 6's « No results to report. » has one origin in gremlins v0.6.0 (`report.go`, printed only when no mutant is
+  listed), and five probe packages behave as specified; the thin command has main's exit codes and output;
+  `go test ./cmd/vectors/...` ok, block_done tests 12 OK, gremlins on the package 78 killed, 0 lived, 1 not covered, 100 %.
+  S1 (should, applied): nothing in `./...` compiles `testdata/loadercheck/main.go` any more, so a rename of `Run` would
+  break the frozen CV1 replay silently; the doc comment of `Run` now says so. S2 (should, applied): step 6's new case
+  means « no mutant of gremlins' default types », not « no mutant at all » (a package holding only `&&`, `||` and `!`
+  prints the same line); the docstring and the printed line are reworded; no current package of `protocol/` is affected.
+  N1 (note, applied): two guard-override reasons cited LOB2-4; they now cite LOB2-2 and LOB2-8. N2 (note): the brief's
+  unittest command needed the `discover` form, no change to the code. N3 (note): the dated CV1 plan still describes the
+  old `go run` form; no change.
+
+Verdict: ACCEPT
