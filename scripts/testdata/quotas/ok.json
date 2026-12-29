@@ -1,0 +1,73 @@
+{
+ "now": "2026-12-29T22:00:00+01:00",
+ "home": "home",
+ "http": [
+  {
+   "url": "models/m-ok:generateContent",
+   "status": 200,
+   "body": "{}"
+  },
+  {
+   "url": "https://api.groq.com/openai/v1/chat/completions",
+   "status": 200,
+   "headers": {
+    "x-ratelimit-limit-requests": "100",
+    "x-ratelimit-remaining-requests": "99",
+    "x-ratelimit-reset-requests": "14m24s"
+   }
+  },
+  {
+   "url": "/api/v1/key",
+   "status": 200,
+   "body": {
+    "data": {
+     "limit_remaining": 90.353703836,
+     "free_model_daily_requests": {
+      "used": 0,
+      "limit": 1000,
+      "remaining": 1000
+     }
+    }
+   }
+  },
+  {
+   "url": "/api/v1/credits",
+   "status": 200,
+   "body": {
+    "data": {
+     "total_credits": 10,
+     "total_usage": 9.646296164
+    }
+   }
+  },
+  {
+   "url": "https://api.cloudflare.com/client/v4/accounts/a/ai/run/@cf/openai/gpt-oss-120b",
+   "status": 200
+  }
+ ],
+ "commands": {
+  "agy": {
+   "code": 0,
+   "stdout": {
+    "status": "SUCCESS",
+    "command": {
+     "name": "usage",
+     "data": {
+      "groups": [
+       {
+        "name": "Gemini Models",
+        "buckets": [
+         {
+          "window": "weekly",
+          "remaining_fraction": 1,
+          "reset_time": "2027-01-05T21:05:18Z"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   }
+  }
+ }
+}

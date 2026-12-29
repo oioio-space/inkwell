@@ -1,0 +1,2 @@
+{"ts": "2026-12-20T22:28:50Z", "msg": "shell.turn.inference_done", "ctx": {}}
+{"ts": "2026-12-21T15:26:16Z", "msg": "shell.turn.inference_failed", "ctx": {"status_code": 402}}

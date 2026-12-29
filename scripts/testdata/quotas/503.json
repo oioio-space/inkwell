@@ -1,0 +1,16 @@
+{
+ "now": "2026-12-29T22:00:00+01:00",
+ "home": "empty",
+ "http": [
+  {
+   "url": "models/m-ok:generateContent",
+   "status": 503,
+   "body": {
+    "error": {
+     "code": 503,
+     "status": "UNAVAILABLE"
+    }
+   }
+  }
+ ]
+}

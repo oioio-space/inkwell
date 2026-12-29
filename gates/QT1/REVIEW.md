@@ -27,3 +27,30 @@ conclusions. Review date: 2026-12-29.
   named criterion; G-1 (1 180 s ≤ 1 200 s), G-3, G-4, the three guard findings and the absence of keys hold.
 
 Verdict: ACCEPT (round 3)
+
+## Code
+
+Reviewer: dispatched Orca worker, Claude Opus (`model=opus effort=high`), blind, 2026-12-29, on the witness over the
+freeze commit a40181e4 (`scripts/quotas.py`, `scripts/quotas_test.py`, fixtures, deletions, docs), after the `/simplify`
+pass (`gates/QT1/SIMPLIFY.md`).
+
+- round 1 (REJECT: 2 must-fix, 4 should, 9 notes): M1, `http_request` let `http.client.HTTPException` escape, and the
+  Gemini cache was written after the loop, so one failing model lost the verdicts already obtained and they were probed
+  again; M2, an Antigravity bucket with `remaining_amount` instead of `remaining_fraction` (a field of the installed
+  `agy` binary, not observed on this account) was skipped, so an empty group could say `ok`. S1, `--fresh` without an
+  answer erased a daily exhaustion still valid; S2, ten of eleven rule mutants survived `quotas_test.py`; S3, the
+  OpenRouter balance compared a float difference with exactly 0; S4, a Codex window without `used_percent` read as 0 %.
+  Notes N1 (Cloudflare 429 code 3040 = capacity, not the daily allowance), N2 (retry delay dropped without `quotaId`),
+  N3 (rounding contradicting the state), N7 (invalid key reported as « no answer »), and N8 (`moment()` alias) were
+  applied; N4 (cache of another shape), N5 (`agy` child holding pipes), N6 (urllib per-operation timeout), and N9 (the
+  plan's guard section says three findings, the overrides hold five; W110 row) were set aside with reasons in
+  `gates/QT1/SIMPLIFY.md`. Applied test-first by a Sonnet worker: 27 tests, 23 of 23 mutants killed.
+- round 2 (ACCEPT: 0 must-fix, 1 should, 4 notes): every applied item verified on the final code; probes and scenarios
+  replayed; frozen `behaviour` patterns matched; cache shape and line order unchanged; no key path. R2-S1, five more
+  rules without a unit test (verdict never reused past its return time, one-hour reuse cap, 503 kept, Grok 429,
+  Antigravity latest reset) → tests added. R2-N1, the disabled bucket printed on the group line → applied. R2-N3, one
+  failing Gemini model no longer replaces the other models' lines → applied. R2-N2 (a space in an account id reaches
+  `InvalidURL`, reported as « no answer », no leak) set aside. R2-N4 records that N1 goes beyond the letter of the
+  frozen QT1-6 (429 → back 00:00 UTC) for Cloudflare code 3040 only; this decision is kept in `gates/QT1/SIMPLIFY.md`.
+
+Verdict: ACCEPT (round 2)

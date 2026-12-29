@@ -12,7 +12,8 @@ Rules common to all:
 - Never send secrets, security work or a review to a free endpoint: it may log prompts, and a free model never counts
   as a review.
 - A delegated executor never commits, stashes or pushes; the brief says so, and the integrator re-reads its diff.
-- `mise run quotas` prints the remaining quota and reset time of each provider (`scripts/quotas.sh`).
+- `mise run quotas` prints the live state and return date of each executor (`scripts/quotas.py`). A Gemini probe costs
+  one of the model's daily requests, so its verdict is reused for an hour; `-- --fresh` probes again.
 - Paid OpenRouter credit is small (about $9 on 2026-11-08) and is kept for calls that are really necessary (a critical
   security review, a complete-tier review point): ask the owner before any spend beyond the per-review budget of
   method v2, and measure real spend on `https://openrouter.ai/api/v1/credits` before and after.
@@ -127,7 +128,7 @@ block or a decision that touches one only. Never Opus alone for a complete-tier 
 - Installed by xAI's script (`https://x.ai/cli/install.sh`, no checksum, no sudo) to `~/.grok/bin/grok`; it
   updates itself (`[cli] auto_update` in `~/.grok/config.toml`). Signed in with `grok login --device-code` on the
   owner's grok.com subscription (SuperGrok or X Premium+); `grok models` lists what the plan allows (grok-4.7 on
-  2026-12-13), `grok usage` its limit.
+  2026-12-13); its limit is read with `/usage` inside grok (`grok usage` does not show it, 2026-12-29).
 - Orca: `orchestration worker-start --agent grok --model grok-4.7 --effort <level>`. Headless:
   `grok -p "<prompt>" --no-memory --disable-web-search` (or `--prompt-file`).
 - Grok reads Claude Code's hooks (`~/.claude/settings.json`, the project's `.claude/settings.json`) and maps their

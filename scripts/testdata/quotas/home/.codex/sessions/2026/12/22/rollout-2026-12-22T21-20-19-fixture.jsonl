@@ -1,0 +1,2 @@
+{"timestamp": "2026-12-22T20:20:08Z", "type": "event_msg", "payload": {"type": "token_count", "rate_limits": {"limit_id": "codex", "primary": {"used_percent": 100.0, "window_minutes": 43200, "resets_at": 1800077344}, "secondary": null}}}
+{"timestamp": "2026-12-22T20:20:21Z", "type": "event_msg", "payload": {"type": "token_count", "rate_limits": {"limit_id": "premium", "primary": null, "secondary": null, "credits": {"has_credits": false}}}}

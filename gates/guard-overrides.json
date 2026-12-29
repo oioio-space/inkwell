@@ -5289,6 +5289,31 @@
       "id": "37b8d0a0234eacabf1bd95b9de0e52c7410b5a7f74edc9bc8a200f972f2e6382",
       "reason": "testdata/clock-bounds-legacy.json: timeout increased: block LOB2 drops the context-timeout entry of protocol/cmd/vectors/loader_test.go with `clock_lint.py --write-ledger`, because the bound no longer exists (LOB2-8); no other entry changes",
       "decision": "docs/plans/2026-12-29-lob2-loadercheck-without-wall-clock.md"
+    },
+    {
+      "id": "ec50e63a382ea8e8a6d5fd3951e1dae473d07324c8b5e6817b503252b79402fa",
+      "reason": "mise.toml: gate dependency changed: mise task test:py: block QT1 adds scripts/quotas_test.py (the offline reader tests, QT1 readers criterion) to the unittest list; no other task changes",
+      "decision": "docs/plans/2026-12-29-qt1-live-quotas.md"
+    },
+    {
+      "id": "8cfd6b5a55472b78a8c66a2eed8bf028e5ccc28bc2d356b9c9994edf0a0dba31",
+      "reason": "mise.toml: timeout expression removed or rewritten: the test:py run line gains scripts/quotas_test.py (block QT1); the heavy.sh --timeout values of that line are unchanged",
+      "decision": "docs/plans/2026-12-29-qt1-live-quotas.md"
+    },
+    {
+      "id": "c8a095e25a6bc0bb2d9515c017d8f93d902172b4774d2375da78d7a2e35ecada",
+      "reason": "scripts/quotas.sh: timeout removed: block QT1 deletes the bash script, replaced by scripts/quotas.py (one reader per executor, offline tests); the string was the curl timeout verdict text, not a test bound",
+      "decision": "docs/plans/2026-12-29-qt1-live-quotas.md"
+    },
+    {
+      "id": "78fb5c46f6cacb7d675ddc2866dd44fdf4a88d7dfe3cb427e2d875efd5db20da",
+      "reason": "scripts/quotas.py: gate dependency changed: new file, the program block QT1 specifies (one reader per executor, --replay scenarios); on the freeze base the gate lists it before it exists",
+      "decision": "docs/plans/2026-12-29-qt1-live-quotas.md"
+    },
+    {
+      "id": "fa9b3aaf39989e473de771baf1536dfff4451d9695eda1dee7a867261db249b3",
+      "reason": "scripts/quotas_test.py: gate dependency changed: new file, the offline unit tests the `readers` criterion runs; on the freeze base the gate lists it before it exists",
+      "decision": "docs/plans/2026-12-29-qt1-live-quotas.md"
     }
   ]
 }
