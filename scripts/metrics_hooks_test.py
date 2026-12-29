@@ -78,13 +78,13 @@ class Hooks(unittest.TestCase):
 
     def test_qpush_event_records_attempt_outcome_and_failing_task(self):
         qpush, env = self.fake_scripts(mise_rc=1)
-        p = subprocess.run([str(qpush)], capture_output=True, text=True, env=env, timeout=30)
+        p = subprocess.run([str(qpush)], capture_output=True, text=True, env=env, timeout=30)  # clock-bound: py-qpush-stub-run
         self.assertEqual(p.returncode, 1)
         start, end = self.events("push")
         self.assertEqual(start["phase"], "start")
         self.assertEqual((end["phase"], end["outcome"], end["failing_task"], end["exit"]), ("end", "pregate_failed", "lint", 1))
         qpush, env = self.fake_scripts(mise_rc=0)
-        p = subprocess.run([str(qpush)], capture_output=True, text=True, env=env, timeout=30)
+        p = subprocess.run([str(qpush)], capture_output=True, text=True, env=env, timeout=30)  # clock-bound: py-qpush-stub-run
         self.assertEqual((p.returncode, p.stdout), (0, "push ok\n"))
         self.assertEqual(self.events("push")[-1]["outcome"], "ok")
 

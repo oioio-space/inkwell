@@ -9070,7 +9070,7 @@
    "class": "liveness",
    "kind": "timeout-arg",
    "expr": "30",
-   "count": 4,
+   "count": 2,
    "block": "TB2c",
    "reason": "T2: the census scans the Python tooling tests since TB2a"
   },

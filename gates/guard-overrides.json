@@ -4831,13 +4831,8 @@
       "decision": "docs/autonomous-decisions.md"
     },
     {
-      "id": "08c56a4eba382fc015b26cbc167b03a9153ebdd3c776aa6eb45bfadf90a59533",
-      "reason": "mise.toml: gate dependency changed: mise task test:py (TB1c1: the perf and scripts entries get a cap, 120 s and 600 s, over three times their measured runs; scripts/clock_p99_test.py is run)",
-      "decision": "docs/plans/2026-12-29-tb1c1-clock-harness.md"
-    },
-    {
-      "id": "7bf0fcb258dec9f3c664be8623d85df0703e0bd59b7b56f32280cce6ec8b613b",
-      "reason": "mise.toml: timeout expression rewritten: the perf entry of test:py gains `heavy.sh --timeout -k 5 120` (TB1c1; an uncapped entry left every Python bound without an enclosing timeout); no cap was raised",
+      "id": "a6c7f7b54a5fa064597466808549781e32abac6f9b31589ec3498ff1dbfe3b0a",
+      "reason": "mise.toml: timeout expression rewritten: the perf entry of test:py gains `heavy.sh --timeout -k 5 600` (TB1c1; an uncapped entry left every Python bound without an enclosing timeout); no cap was raised: the entry had none",
       "decision": "docs/plans/2026-12-29-tb1c1-clock-harness.md"
     },
     {
@@ -4878,6 +4873,11 @@
     {
       "id": "738b87739ef1d6801f5ad9faaca9dcc7146a174ec90b5ffa212dd1855c04c97f",
       "reason": "scripts/clock_p99_test.py: gate dependency changed (TB1c1: new; the harness's unit tests, 31 cases, run by the harness-tests criterion)",
+      "decision": "docs/plans/2026-12-29-tb1c1-clock-harness.md"
+    },
+    {
+      "id": "c6a05290cae50363a8d49174b029685b73a7c0bd97b0547e95526eecc3a15aeb",
+      "reason": "scripts/metrics_hooks_test.py: gate dependency changed (TB1c1: the two `# clock-bound: py-qpush-stub-run` markers on the subject test's `timeout=30` lines; no test changed)",
       "decision": "docs/plans/2026-12-29-tb1c1-clock-harness.md"
     }
   ]

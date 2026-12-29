@@ -97,8 +97,11 @@ anchors stay found once):
 - `outer_ms`: the cap of the `test:py` command that runs the file (`mise.toml`, task `test:py`: each `run` entry's
   `heavy.sh --timeout N` or `timeout N` before the `python3` token, the same `CAP` the gate census reads, applied to
   the files the entry names outright or lists by `$(ls GLOB | grep -v …)` after a `cd`; a file two entries run keeps
-  the smaller cap, none if one entry has none). This block caps the two entries that had none (perf: 120 s, measured
-  5 s; scripts: 600 s, measured 130 s), so every Python site of a file `test:py` runs has its `outer_ms`
+  the smaller cap, none if one entry has none). This block caps the two entries that had none (perf: 600 s, scripts:
+  1800 s; measured on the shared 4-vCPU CI runner of the `ci` job, main runs of 2026-12-29: 91-100 s and 538-710 s,
+  where the host measures 5 s and 130 s — the first caps, 120 s and 600 s from the host's figures, killed the scripts
+  entry at 600 s on the first candidate run; a cap is read from where it runs), so every Python site of a file
+  `test:py` runs has its `outer_ms`
   (`scripts/gate_deadline_test.py` is run by no entry: its two sites keep None until TB2c adds it to `test:py`); the
   lint's « nesting unproven » on a Python site names both causes (no entry runs the file, or its entry has no cap). The nesting flag follows (`value_ms >= outer_ms`), and the census's `--census`
   listing shows it as for Go.

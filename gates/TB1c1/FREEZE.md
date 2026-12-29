@@ -25,7 +25,8 @@ frozen before the code, after the blind specification review recorded in `gates/
   TestCases, through module-level bases) and each Python site's `test` (`Class.method`) and `outer_ms`;
   `scripts/clock_bounds_test.py`: two PyCensus cases; `scripts/clock_lint.py`: `py` in `RUNNERS`, the Python
   « nesting unproven » message; `scripts/clock_lint_test.py`: class `PyRunner` (three cases);
-- `mise.toml`: the perf and scripts entries of `test:py` capped (120 s, 600 s), `scripts/clock_p99_test.py` run;
+- `mise.toml`: the perf and scripts entries of `test:py` capped (600 s, 1800 s; 120 s and 600 s at the freeze, see
+  the measurement section), `scripts/clock_p99_test.py` run;
   `.github/workflows/ci.yml`: the host step and its artifact in the `checks` job, before the tests;
 - `testdata/clock-bounds.json`: `factors.host.py` and the row `py-qpush-stub-run`; `testdata/clock-bounds/host-py.json`
   and `testdata/clock-bounds/py-qpush-stub-run.json`: their evidence (under `testdata/`, never under `gates/TB1c1/`,
@@ -80,4 +81,16 @@ whole run about eight minutes. Two earlier measurements were discarded with the 
 text-report harness (10:53-11:02: alone median 14 ms, U 34.9 ms; in the file U 32.0 ms) and by the driver harness
 before `observed.cpus` (11:32-11:41: alone median 13.8 ms, U 33.0 ms; in the file U 29.3 ms). The two `test:py`
 entries' caps: perf 5 s, scripts 130 s measured (`mise run test:py` entry by entry on this machine), caps 120 s and
-600 s.
+600 s at the freeze — wrong where they run: on the shared 4-vCPU runner of the `ci` job the same entries take
+91-100 s and 538-710 s (main runs 52445482912 and 52487693141, 2026-12-29), and the first candidate run
+(52512447493) killed the scripts entry at exactly 600 s (exit 124); the evidence commit sets 600 s and 1800 s from
+those CI figures (decision in `docs/autonomous-decisions.md`, 2026-12-29).
+
+The host factor `py`, `testdata/clock-bounds/host-py.json`: the local side `clock_p99.py host` in the image under
+`heavy.sh --exclusive` (21 alone runs of
+`scripts/clock_bounds_test.py::PyCensus.test_the_code_review_shapes_classify_without_a_crash`, 2026-12-29 12:38,
+median 22.4 ms, `observed` quota 4.0); the CI side the `host --ci` step of run 52512447493 (same subject, 21 runs,
+median 49.1 ms, `observed` no quota and 4 CPUs; the step took 3 s, 11:42:05-11:42:08 UTC, artifact `clock-host-py`);
+`host-merge` gives h = 2.20, the table's `factors.host.py.value`. The row `py-qpush-stub-run`: value 30 000 ms,
+floor ⌈34.3 × 2.2 × 2⌉ = 152 ms from the row evidence above, 99 runs, the two `timeout=30` sites of the subject test
+marked, the ledger rewritten (its two `timeout-arg 30` entries of that file migrated).

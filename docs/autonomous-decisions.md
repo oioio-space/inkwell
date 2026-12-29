@@ -1527,3 +1527,24 @@ answered in choice 2 and in the gate.
   test classes with imported bases and the file no `test:py` entry runs (both for TB2c); the lint message names
   both causes. Round 2 was the last blind round (method v2, rule 3): the same reviewer verifies the three fixes on
   the final files before the freeze, as a check of the fixes, not a third round.
+
+## 2026-12-29 — TB1c1: the test:py caps come from the CI runner, not the host
+
+**Choice.** The two `test:py` entries TB1c1 caps (so every Python site has an enclosing timeout, `outer_ms`) get
+600 s (perf) and 1800 s (scripts), from their measured runs on the shared 4-vCPU `ci` job runner (91-100 s and
+538-710 s in the main runs of 2026-12-29), not from the host's 5 s and 130 s. The first caps (120 s, 600 s, three
+to twenty times the host) killed the scripts entry at exactly 600 s on the first candidate run (GitHub run
+52512447493, exit 124): the runner shares its 4 vCPU between `test:py`, `test:ci`, `lint` and `scan:code`, so an
+entry runs 4 to 20 times slower there than here. **Why.** A cap is a guarantee about where it runs; the only honest
+figure is the one measured there. **Alternatives set aside.** Keeping the host figures and raising « a bit » (no
+measurement behind it); moving `test:py` out of the shared job (a CI topology change outside the block). Recorded in
+the plan and in `gates/TB1c1/FREEZE.md`; a second candidate run carries the fix with the evidence commit.
+
+## 2026-12-29 — TB1c1: the code review's six SHOULD fixed before the witness commit
+
+**Choice.** The blind code review accepted the harness with six SHOULD (duplicate `Class.test` keys measured
+silently, a cap parser failing open on three shell shapes, a host merge blind to `observed` and to short series,
+`--runs 1` crashing after writing, a wall-clock bound in a test); all six and four notes were fixed and tested before
+the witness commit rather than filed. **Why.** Two of them write wrong evidence without a word (the harness's one
+job); the rest are a line each; filing them would have cost a block of their own. Recorded in `gates/TB1c1/REVIEW.md`
+« Code » and `SIMPLIFY.md` « After the code review ».
