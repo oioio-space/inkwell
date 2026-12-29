@@ -1,0 +1,1435 @@
+# Acceptance for block TB2a (the clock census and lint cover the Python tooling tests; first slice of TB2, filed
+# 2026-12-22 by FR1b's specification review; plan docs/plans/2026-12-29-tb2a-clock-census-python.md).
+# Need: TB1's rule is enforced on every Go and TypeScript test by scripts/clock_lint.py, from the census of
+# scripts/clock_bounds.py; the Python tests of the tooling (scripts/**/*_test.py, the gate self-test) are out of its scope, and FR1b's
+# review listed ten sites where a real duration decides an assertion, the shape that broke eleven blocks. This gate
+# makes the census and the lint scan them: one fixture of each shape of the plan's table classifies as the table says,
+# every tracked Python tooling test is scanned with every clock token of its syntax tree accounted (and every
+# accounted line without a site is one of the table's site-less forms), the lint refuses an undeclared Python site of
+# each refused class and covers it from a `lang: "py"` ledger entry in its class's slice, the ledger holds every
+# Python site by transfer T2 with its reason, and the scanner's mutants (at least seventy) are killed by its own
+# unit tests, by an assertion failure, with an unmutated control run.
+#
+# Tier: standard (tooling without shared state, as TB1r). No formal model: the scanner is a pure function of the
+# syntax tree, found by one walk over it; its behaviour is pinned by `census-py` (the table, row by row) and `mutants`; the lint's new rows by
+# `lint-spec-py`. No interface change, no protocol change, no Go package change (no gremlins).
+#
+# Split by role: the plan, this gate, gates/TB2a/FREEZE.md, the mutant catalogue (scripts/clock_bounds_py.mutants.toml)
+# and the filing of the slices (PROGRESS.md, the TB1 plan, coherence.md, objectif-en-cours.md, the decisions log) are
+# frozen; the scanner (scripts/clock_bounds.py), its tests (scripts/clock_bounds_test.py, class PyCensus), the ledger
+# (testdata/clock-bounds-legacy.json) and the gate-guard overrides for TB1r's frozen census files are the
+# implementation, so the witness never changes a freeze-delta file (G-5). Red on the freeze tree for the right reason
+# (each `red_because`, rehearsed): census-py (no Python site), tree-census (no Python file scanned), py-tests (no
+# PyCensus), lint-spec-py (Python sites not refused), ledger (no `py` entry), structure (SLICE without the Python
+# slices), mutants (no PyCensus for the control run); repo-check, plan and lint pass on both trees; inventory, github
+# and simplify-report are judged after the candidate run.
+#
+# Caps (G-1), each >= 1.5 x the longest of three measured runs (FR1, § 4.6), measured in gates/TB2a/FREEZE.md:
+# plan 20 + census-py 60 + tree-census 60 + py-tests 90 + lint-spec-py 120 + repo-check 30 + ledger 30 + structure 20
+# + mutants 120 + lint 600 + inventory 60 + github 180 + simplify-report 20 = 1 410 s <= 1 440 s (max_minutes 24).
+raw_results = ["docs/plans/2026-12-29-tb2a-clock-census-python.md", "gates/TB2a/*"]
+max_minutes = 24
+
+[[criteria]]
+# The plan holds the need, the cause, the three slices, the scanner's table (every kind of the gate's fixtures), what
+# stays out of reach, the completeness criteria, the rejected alternatives and the sources.
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+p = pathlib.Path("docs/plans/2026-12-29-tb2a-clock-census-python.md")
+t = p.read_text() if p.is_file() else ""
+bad = [h for h in ("## Need", "## Cause", "## Fix, in three slices", "### The Python scanner", "### Out of reach",
+                   "### Completeness, as for Go and TypeScript", "### Rejected alternatives", "## Sources") if h not in t]
+bad += [f"slice {s}" for s in ("TB2a", "TB2b", "TB2c") if not re.search(rf"\*\*{s}", t)]
+bad += [f"kind {k}" for k in ("count-poll", "poll-interval", "hang-stub", "deadline", "timed-window", "upper-elapsed",
+                              "lower-elapsed", "band-elapsed", "elapsed-sign", "elapsed-logged", "elapsed-use",
+                              "timeout-arg", "def-default", "wait-arg", "timer", "alarm", "deadline-clear",
+                              "select-timeout", "select-forever", "time-alias", "exact-elapsed", "unparsable") if f"`{k}`" not in t]
+sys.exit(f"TB2a plan: missing {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The scanner, row by row of the plan's table: one fixture site of each class and kind, positive and negative shapes
+# (a pacing loop, a loop after an unused deadline, a sleep in a timed window, a logged value also used, reversed and
+# chained assertion operands, `assertFalse`, a plain `timeout =` statement, a continuation line, `def` and method defaults,
+# a cleared alarm, aliases of the clock under a clock-data marker, a string join, a dictionary default, an append to an
+# attribute, a conditional expression that fails, a bare `assert`, a deadline read back against zero, defaults forwarded
+# to a positional slot, uses of a stored elapsed anywhere in its scope, sites in a class body, a decorator, a default, a
+# match case and a lambda, a bound nested in an elapsed, the `time` module as a value, windows written as a remainder or
+# a negation, a `with` block, an inner loop's break, an unparsable file, a logged elapsed appended in a loop or stored
+# in a module list, a callback's list, a class attribute or a module name, a deadline set in an enclosing function or
+# the module, a sign check beside another use, a stamp compared with another stamp, a `global` name, a reassigned
+# name, a nested log call, `import signal as sig`, a lambda default, a range step, a string join with a literal, a
+# state held in a name, a call around the clock, a name reused for a second window, an `if` on a deadline that
+# logs, a start changed by `+=` or through `nonlocal`, a stamp loaded in another function, through another receiver
+# or above its line, a call hidden behind an attribute or a format spec in a log, a `self.log` helper, a class body in
+# a function, a second elapsed in a deadline's test, a deadline per branch or extended in its loop, `and True`,
+# `t < end`, a sleep in a loop's `else:`, an augmented deadline, a start bound by a parameter, an import or `except … as`,
+# a stamp or deadline handed to a call inside its elapsed, a walrus in a log, `super().log`, `T.log(self, …)`, a nested
+# `def` whose parameter is named like a deadline, a `global` stored elapsed, a second value under a logged name, every
+# binder row of the plan's catalogue on a stamp, a nested function's own binding, a name no scope binds, an attribute
+# set by a tool, a deadline rebound before its loop, `self` handed by keyword, a membership test beside zero, a chained
+# alias), classifies as the table says, with its value and its
+# link (the implementation cannot meet the ledger by weakening the classifier); a sleep in a product script and in a
+# test outside scripts/ is not a site; a string, a comment and a form feed inside a string hold no token.
+id = "census-py"
+expect = "red"
+red_because = "TB2a census-py: the fixtures classify as \\[\\]"
+command = '''set -eu
+mkdir -p .task/tb2a-gate
+timeout -k 5 60 python3 -I - <<'PY'
+import json, pathlib, subprocess, sys, tempfile, textwrap
+def py(body):
+    return "import select, signal, subprocess, time, unittest\n\n" + textwrap.dedent(body).lstrip("\n")
+A = "scripts/a_test.py"; B = "scripts/b_test.py"; C = "scripts/c_test.py"; D = "scripts/sub/d_test.py"
+E = "scripts/e_test.py"; F = "scripts/f_test.py"; G = "scripts/g_test.py"; H = "scripts/h_test.py"; I = "scripts/i_test.py"
+J = "scripts/j_test.py"; K = "scripts/k_test.py"; L = "scripts/l_test.py"; M = "scripts/m_test.py"; N = "scripts/n_test.py"
+O = "scripts/o_test.py"; P = "scripts/p_test.py"
+files = {
+  A: py("""
+    class T(unittest.TestCase):
+        def test_a(self):
+            time.sleep(0.4)
+            for _ in range(100):
+                if ready():
+                    break
+                time.sleep(0.1)
+            self.fail("never ready")
+            deadline = time.monotonic() + 15
+            while pending() and time.monotonic() < deadline:
+                time.sleep(0.2)
+            self.assertTrue(done())
+            time.sleep(3600)
+            time.sleep(599)
+            time.sleep(600)
+            for _ in range(3):
+                time.sleep(5)
+                print(deadline)
+            for _ in range(20):
+                if ready():
+                    return
+                time.sleep(0.5)
+            raise AssertionError("never ready")
+
+        def test_b(self):
+            window = time.monotonic() + 2
+            while time.monotonic() < window:
+                time.sleep(0.1)
+            for _ in range(10):
+                tick()
+                time.sleep(0.3)
+    """),
+  B: py("""
+    class T(unittest.TestCase):
+        def test_a(self):
+            began = time.monotonic()
+            run()
+            took = time.monotonic() - began
+            self.assertLess(took, 2.0)
+            start = time.monotonic()
+            self.assertLess(time.monotonic() - start, 15)
+            t = time.monotonic()
+            self.assertGreater(time.monotonic() - t, 2, "waited")
+            self.assertGreaterEqual(time.monotonic() - t, 0)
+            spans = []
+            for i in range(50):
+                b = time.perf_counter()
+                emit(i)
+                spans.append(time.perf_counter() - b)
+            self.assertLess(statistics.median(spans), 0.005)
+            logged = time.monotonic() - t
+            print(f"took {logged}")
+            if time.monotonic() - t > 3:
+                self.fail("slow")
+            self.assertLessEqual(time.monotonic() - t, 4)
+            self.assertTrue(time.monotonic() - t < 5)
+            shown = time.monotonic() - t
+            print(shown)
+            self.assertGreater(6.0, shown)
+            both = time.monotonic() - t
+            self.assertTrue(7 > both > 0)
+            kept = []
+            kept.append(time.monotonic() - t)
+            log.info("%s", kept)
+            seen = time.monotonic() - t
+            print(seen)
+            record(seen)
+            self.assertFalse(time.monotonic() - t > 8)
+            spent = time.time() - t
+            report(spent)
+            self.seen.append(time.monotonic() - t)
+            self.assertLess(self.seen[0], 9)
+            d2 = time.monotonic() - t
+            print(d2) if d2 < 1 else self.fail("slow")
+            assert time.monotonic() - t < 10
+            self.assertEqual(time.monotonic() - t, 11)
+
+        def timed(self):
+            t0 = time.perf_counter()
+            run()
+            took = time.perf_counter() - t0
+            return took
+    """),
+  C: py("""
+    LIMIT = 20
+
+
+    def run_heavy(script, *, timeout=60):
+        return subprocess.run(["bash", "-c", script], capture_output=True, timeout=timeout)
+
+
+    class T(unittest.TestCase):
+        def test_a(self):
+            p = subprocess.Popen(["sleep", "9"])
+            self.assertEqual(p.wait(timeout=30), 0)
+            signal.alarm(5)
+            signal.alarm(0)
+            select.select([fd], [], [], 2.5)
+            select.select([fd], [], [])
+            run_heavy("true", timeout=10)
+            subprocess.run(["x"], timeout=LIMIT)
+            timeout = sys.exc_info()[1]
+            if timeout == 3:
+                pass
+            subprocess.run(
+                ["y"],
+                timeout=45,
+            )
+            ev.wait(0.5)
+            t.join(0.5)
+            threading.Timer(1.5, stop).start()
+            p.wait(limit)
+            ", ".join(parts)
+            t.join()
+            q.get(True, 3)
+            d.get("k", {})
+            p.communicate(None, 7)
+
+        def run_heavy2(self, script, *, timeout=60):
+            return subprocess.run(["bash", "-c", script], timeout=timeout)
+    """),
+  D: py("""
+    from time import sleep
+    import time as clock
+
+
+    class T(unittest.TestCase):
+        def test_a(self):
+            old = time.time() - 300
+            os.utime(path, (old, old))
+            stamp = time.time() - 2 * 86400  # clock-data: an old cache entry
+            real, started = time.monotonic, []  # clock-data: an alias is never data
+            cr._deadline = time.monotonic() + cr.BUDGET
+            snippet = "time.Sleep(50 * time.Millisecond)"
+            code = \"\"\"
+                time.Sleep(time.Second)
+                setTimeout(() => {}, 50)
+            \"\"\"
+            # time.sleep(1) in a comment
+            page = "a\fb"
+            p.wait(timeout=None)
+
+        def test_b(self):
+            latest = time.time() + 2
+            tick()
+            if time.time() > latest:
+                self.fail("late")
+    """),
+  E: py("""
+    class T(unittest.TestCase):
+        def test_a(self):
+            limit = time.monotonic() + 5
+            run()
+            self.assertGreater(limit - time.monotonic(), 0)
+
+        def test_b(self):
+            t0 = time.monotonic()
+            self.assertLess(time.monotonic() - (t0 + 5), 0)
+
+        def test_c(self):
+            end = time.monotonic() + 2
+            tool.wait_until(end)
+            left = end - time.monotonic()
+            print(left)
+
+        def test_d(self):
+            limit = time.monotonic() + 5
+            run()
+            assert limit - time.monotonic() > 0
+    """),
+  F: py("""
+    def stop(t, timeout=0.01): t.join(timeout)
+    def talk(p, data, timeout=0.01):
+        return p.communicate(data, timeout)
+    def pull(q, block, timeout=0.01):
+        return q.get(block, timeout)
+    def look(d, timeout=0.01):
+        return d.get("k", timeout)
+    def okay(p, timeout=0.01):
+        return p.communicate(None, timeout)
+    def g(a, b=1, /, timeout=30):
+        return run(a, timeout=timeout)
+    """),
+  G: py("""
+    class T(unittest.TestCase):
+        def test_a(self):
+            t0 = time.monotonic()
+            took = time.monotonic() - t0
+            self.assertGreaterEqual(took, 0)
+            self.check_fast(took)
+
+        def test_b(self):
+            t0 = time.monotonic()
+            took = 0
+            while took < 5:
+                step()
+                took = time.monotonic() - t0
+            print(took)
+
+        def test_c(self):
+            t0 = time.monotonic()
+            took = time.monotonic() - t0
+            print(took)
+            def check():
+                self.assertLess(took, 2)
+            check()
+
+        def test_d(self):
+            t0 = time.monotonic()
+            took = time.monotonic() - t0
+            self.check_fast(took).log("done")
+
+        def setUp(self):
+            self.spans = []
+
+        def test_e(self):
+            t = time.monotonic()
+            def cb():
+                self.spans.append(time.monotonic() - t)
+                print(self.spans)
+            cb()
+
+        def tearDown(self):
+            if self.spans:
+                self.assertLess(max(self.spans), 2)
+    """),
+  H: py("""
+    class T(unittest.TestCase):
+        OUT = subprocess.run(["true"], timeout=5)
+        p.wait(5)
+        threading.Timer(3, f).start()
+
+        @unittest.skipUnless(subprocess.run(["true"], timeout=6).returncode == 0, "x")
+        def test_a(self, x=subprocess.run(["x"], timeout=7)):
+            match mode:
+                case "a":
+                    subprocess.run(["y"], timeout=8)
+                    signal.alarm(3)
+            f = lambda: time.sleep(1)
+            threading.Timer(interval=4, function=f)
+    from signal import alarm
+    alarm(2)
+    """),
+  I: py("""
+    class T(unittest.TestCase):
+        def test_a(self):
+            self.assertGreaterEqual(time.time() - float(subprocess.check_output(["date"], timeout=5)), 0)
+
+        def test_b(self):
+            clk = time
+            clk.sleep(5)
+
+        def test_c(self, clock=time):
+            getattr(time, "sleep")(5)
+            raw = time.time(); s = "clock-data: no"
+    """),
+  J: py("""
+    class T(unittest.TestCase):
+        def test_a(self):
+            end = time.monotonic() + 2
+            while end - time.monotonic() > 0:
+                time.sleep(0.1)
+
+        def test_b(self):
+            end = time.monotonic() + 2
+            while not time.monotonic() >= end:
+                time.sleep(0.1)
+
+        def test_c(self):
+            end = time.monotonic() + 2
+            while time.monotonic() < end:
+                time.sleep(0.1)
+            if broken():
+                raise RuntimeError("x")
+
+        def test_d(self):
+            t0 = time.monotonic()
+            took = time.monotonic() - t0
+            with self.subTest():
+                self.assertLess(took, 2)
+
+        def test_e(self):
+            t0 = time.monotonic()
+            took = time.monotonic() - t0
+            with lock:
+                print(took)
+
+        def test_f(self):
+            for _ in range(3):
+                for x in y:
+                    break
+                time.sleep(5)
+    """),
+  K: "import time\ndef f(:\n    time.sleep(1)\n",
+  L: py("""
+    SCRIPT = \"\"\"
+    timeout=1
+    \"\"\"
+    OUT = subprocess.run(
+        ["true"],
+        timeout=45,
+    )
+
+
+    class T(unittest.TestCase):
+        def test_a(self):
+            timeout = subprocess.run(["true"], timeout=5).returncode
+            p.wait(
+                5)
+    from time import sleep as nap
+    nap(2)
+    """),
+  M: py("""
+    import os
+    import signal as sig
+    SPANS = []
+    LIMIT = time.monotonic() + 5
+
+
+    class T(unittest.TestCase):
+        def test_a(self):
+            t0 = time.monotonic()
+            spans = []
+            for _ in range(3):
+                took = time.monotonic() - t0
+                print(took)
+                spans.append(took)
+            self.assertLess(max(spans), 0.005)
+
+        def test_b(self):
+            t0 = time.monotonic()
+            SPANS.append(time.monotonic() - t0)
+            print(SPANS)
+
+        def test_c(self):
+            t0 = time.monotonic()
+            spans = []
+            def cb():
+                spans.append(time.monotonic() - t0)
+            cb()
+            self.assertLess(max(spans), 2)
+
+        @classmethod
+        def setUpClass(cls):
+            cls.t0 = time.monotonic()
+            cls.took = time.monotonic() - cls.t0
+            print(cls.took)
+
+        def test_d(self):
+            def check():
+                self.assertLess(time.monotonic() - LIMIT, 0)
+            check()
+
+        def test_e(self):
+            limit = time.monotonic() + 5
+            def check():
+                self.assertLess(time.monotonic() - limit, 0)
+            check()
+
+        def test_f(self):
+            t0 = time.monotonic()
+            took = time.monotonic() - t0
+            self.assertTrue(took >= 0 and fast(took))
+
+        def test_g(self):
+            start = time.monotonic()
+            one()
+            mid = time.monotonic()
+            total = time.monotonic() - start
+            print(total)
+            self.assertLess(mid - start, 2)
+
+        def test_h(self):
+            os.path.join("/tmp", name)
+            os.sep.join("ab")
+            sig.alarm(5)
+            for _ in range(0, 100, 5):
+                if ready():
+                    break
+                time.sleep(1)
+            limit = time.monotonic() + 5
+            self.assertGreater(limit - time.monotonic(), 2 + 1)
+
+        def test_i(self):
+            end = time.monotonic() + 2
+            while running and time.monotonic() < end:
+                time.sleep(0.1)
+            end = time.monotonic() + 3
+            while int(time.monotonic()) < int(end):
+                time.sleep(0.1)
+            end = time.monotonic() + 4
+            while time.monotonic() < end:
+                time.sleep(0.1)
+            else:
+                self.fail("late")
+
+        def test_j(self):
+            t0 = time.monotonic()
+            took = time.monotonic() - t0
+            print(fmt(took))
+            end = time.monotonic() + 2
+            if time.monotonic() > end:
+                log.info("late")
+            f = lambda cmd, timeout=5: tool(cmd, timeout)
+
+        def test_k(self):
+            start = time.monotonic()
+            start = other()
+            self.assertLess(time.monotonic() - start, 0)
+
+
+    T0 = time.monotonic()
+    TOOK = time.monotonic() - T0
+    print(TOOK)
+    """),
+  N: py("""
+    class Run:
+        def __init__(self):
+            self.start = time.monotonic()
+
+        def report(self):
+            print(time.monotonic() - self.start)
+
+
+    class T(unittest.TestCase):
+        def test_a(self):
+            start = time.monotonic()
+            start += 5
+            run()
+            self.assertLess(time.monotonic() - start, 0)
+
+        def test_b(self):
+            r = Run()
+            r.report()
+            self.assert_within(r.start, 2)
+
+        def test_c(self):
+            global begun
+            begun = time.monotonic()
+            took = time.monotonic() - begun
+            print(took)
+
+        def tearDown(self):
+            self.assert_within(begun, 2)
+
+        def test_d(self):
+            def pending():
+                return tool.poll(until=end)
+            end = time.monotonic() + 5
+            left = end - time.monotonic()
+            print(left)
+            pending()
+
+        def test_e(self):
+            global limit
+            limit = time.monotonic() + 5
+            left = limit - time.monotonic()
+            print(left)
+
+        def helper(self):
+            tool.wait_until(limit)
+
+        def test_f(self):
+            t0 = time.monotonic()
+            took = time.monotonic() - t0
+            print(self.check_fast(took).label)
+            took2 = time.monotonic() - t0
+            print(f"{x:{self.check_fast(took2)}}")
+            took3 = round(time.monotonic() - t0, 2)
+            print(took3)
+            took4 = time.monotonic() - t0
+            self.log(took4)
+            took5 = time.monotonic() - t0
+            self.assertGreaterEqual(took5, 0, f"{took5}")
+
+        def test_g(self):
+            t0 = time.monotonic()
+            class R:
+                took = time.monotonic() - t0
+                print(took)
+            self.assertLess(R.took, 2)
+
+        def test_h(self):
+            t0 = time.monotonic()
+            end = time.monotonic() + 60
+            while pending() and time.monotonic() < end and time.monotonic() - t0 < 2:
+                time.sleep(0.1)
+            else:
+                time.sleep(5)
+
+        def test_i(self):
+            if slow:
+                end = time.monotonic() + 60
+            else:
+                end = time.monotonic() + 5
+            while pending() and time.monotonic() < end:
+                time.sleep(0.1)
+            end = time.monotonic() + 5
+            while pending() and time.monotonic() < end:
+                if done():
+                    end = time.monotonic() + 5
+                time.sleep(0.1)
+
+        def test_j(self):
+            end = time.monotonic() + 2
+            while time.monotonic() < end and True:
+                time.sleep(0.1)
+            t = time.monotonic()
+            while t < end:
+                time.sleep(0.1)
+                t = time.monotonic()
+            cap = time.monotonic() + 5
+            cap += 60
+            self.assertGreater(cap - time.monotonic(), 0)
+
+        def test_k(self):
+            end = time.monotonic() + 2
+            left = end - time.monotonic()
+            print(left)
+            end = time.monotonic() + 3
+            tool.wait_until(end)
+
+        def test_l(self):
+            start = time.monotonic()
+            def cb():
+                nonlocal start
+                start += 1
+            cb()
+            self.assertLess(time.monotonic() - start, 0)
+    """),
+  "scripts/tool.py": "import time\n\ntime.sleep(5)\n",
+  "other/e_test.py": "import time\n\ntime.sleep(5)\n",
+  O: py("""
+    class T(unittest.TestCase):
+        def check_before(self, start):
+            self.assertLess(time.monotonic() - start, 0)
+
+        def test_a(self):
+            self.check_before(tool.began() + 5)
+
+        def test_b(self):
+            start = time.monotonic()
+            run()
+            took = time.monotonic() - start
+            print(took)
+
+        def test_c(self):
+            start = time.monotonic()
+            from tool import began_plus_5 as start
+            run()
+            self.assertLess(time.monotonic() - start, 0)
+
+        def test_d(self):
+            start = time.monotonic()
+            try:
+                run()
+            except Slow as start:
+                pass
+            self.assertLess(time.monotonic() - start, 0)
+
+        def test_e(self):
+            end = time.monotonic() + 5
+            waited = time.monotonic() - tool.wait_until(end)
+            print(waited)
+
+        def test_f(self):
+            start = time.monotonic()
+            run()
+            took = time.monotonic() - self.assert_within(start, 2)
+            print(took)
+
+        def test_g(self):
+            t0 = time.monotonic()
+            took = time.monotonic() - t0
+            print(d := took)
+            self.assertLess(d, 2)
+
+        def test_h(self):
+            t0 = time.monotonic()
+            took = time.monotonic() - t0
+            super().log(took)
+
+        def test_i(self):
+            t0 = time.monotonic()
+            took = time.monotonic() - t0
+            T.log(self, took)
+
+        def test_j(self):
+            end = time.monotonic() + 5
+            while pending() and time.monotonic() < end:
+                time.sleep(0.1)
+            def spin(end):
+                while running(end):
+                    time.sleep(3)
+            spin(3)
+
+        def test_k(self):
+            global took_all
+            t0 = time.monotonic()
+            took_all = time.monotonic() - t0
+            print(took_all)
+
+        def test_l(self):
+            t0 = time.monotonic()
+            took = time.monotonic() - t0
+            print(took)
+            took = other()
+            print(took)
+
+        def test_m(self):
+            t0 = time.monotonic()
+            took = time.monotonic() - t0
+            logs[took].info("slot")
+  """),
+  P: py("""
+    from tool import *
+
+    class T(unittest.TestCase):
+        def test_for(self):
+            start = time.monotonic()
+            for start in tool.limits():
+                self.assertLess(time.monotonic() - start, 0)
+
+        def test_with(self):
+            start = time.monotonic()
+            with tool.limit() as start:
+                self.assertLess(time.monotonic() - start, 0)
+
+        def test_tuple(self):
+            start = time.monotonic()
+            start, b = tool.pair()
+            self.assertLess(time.monotonic() - start, 0)
+
+        def test_starred(self):
+            start = time.monotonic()
+            a, *start = tool.pair()
+            self.assertLess(time.monotonic() - start, 0)
+
+        def test_annotated(self):
+            start = time.monotonic()
+            start: float = tool.limit()
+            self.assertLess(time.monotonic() - start, 0)
+
+        def test_comprehension(self):
+            start = time.monotonic()
+            self.assertTrue(all([time.monotonic() - start <= 0 for start in tool.limits()]))
+
+        def test_walrus(self):
+            start = time.monotonic()
+            if (start := tool.limit()):
+                self.assertLess(time.monotonic() - start, 0)
+
+        def test_del(self):
+            start = time.monotonic()
+            del start
+            self.assertLess(time.monotonic() - start, 0)
+
+        def test_lambda(self):
+            start = time.monotonic()
+            check(lambda start: time.monotonic() - start <= 0)
+
+        def test_import(self):
+            start = time.monotonic()
+            import start
+            self.assertLess(time.monotonic() - start, 0)
+
+        def test_def(self):
+            start = time.monotonic()
+            def start():
+                pass
+            self.assertLess(time.monotonic() - start, 0)
+
+        def test_class(self):
+            start = time.monotonic()
+            class start:
+                pass
+            self.assertLess(time.monotonic() - start, 0)
+
+        def test_match_as(self):
+            start = time.monotonic()
+            match tool.got():
+                case start:
+                    self.assertLess(time.monotonic() - start, 0)
+
+        def test_match_star(self):
+            start = time.monotonic()
+            match tool.got():
+                case [*start]:
+                    self.assertLess(time.monotonic() - start, 0)
+
+        def test_match_mapping(self):
+            start = time.monotonic()
+            match tool.got():
+                case {**start}:
+                    self.assertLess(time.monotonic() - start, 0)
+
+        def test_type_var(self):
+            start = time.monotonic()
+            def f[start](x):
+                pass
+            self.assertLess(time.monotonic() - start, 0)
+
+        def test_type_var_tuple(self):
+            start = time.monotonic()
+            def f[*start](x):
+                pass
+            self.assertLess(time.monotonic() - start, 0)
+
+        def test_param_spec(self):
+            start = time.monotonic()
+            def f[**start](x):
+                pass
+            self.assertLess(time.monotonic() - start, 0)
+
+        def test_type_alias(self):
+            start = time.monotonic()
+            type start = int
+            self.assertLess(time.monotonic() - start, 0)
+
+        def test_nested_binding_is_its_own(self):
+            def worker():
+                begun = time.monotonic()
+                run()
+                took = time.monotonic() - begun
+                print(took)
+            worker()
+            self.assertLess(time.monotonic() - begun, 0)
+
+        def test_star_import_name(self):
+            self.assertLess(time.monotonic() - limit, 0)
+
+        def test_attribute_set_by_a_tool(self):
+            job = tool.launch(lease=5)
+            self.assertLess(time.monotonic() - job.expires, 0)
+
+        def test_attribute_stamp(self):
+            self.expires = time.monotonic()
+            took = time.monotonic() - self.expires
+            print(took)
+
+        def test_deadline_rebound(self):
+            end = time.monotonic() + 5
+            while pending() and time.monotonic() < end:
+                time.sleep(0.1)
+            end = tool.rounds()
+            while running(end):
+                time.sleep(3)
+
+        def test_self_by_keyword(self):
+            t0 = time.monotonic()
+            took = time.monotonic() - t0
+            T.log(value=took, case=self)
+
+        def test_membership(self):
+            t0 = time.monotonic()
+            took = time.monotonic() - t0
+            self.assertTrue(0 <= took in FAST)
+
+        def test_chained_alias(self):
+            nap = rest = time.sleep
+            nap(700)
+            rest(3)
+
+        def test_membership_direct(self):
+            t0 = time.monotonic()
+            self.assertTrue(0 <= time.monotonic() - t0 in FAST)
+
+        def test_nested_def_above(self):
+            def spin(end):
+                while running(end):
+                    time.sleep(3)
+            end = time.monotonic() + 5
+            while pending() and time.monotonic() < end:
+                time.sleep(0.1)
+            spin(3)
+  """),
+}
+want = [  # (file, line, class, kind, value_ms)
+  (A, 5, "misuse", "sleep", 400), (A, 9, "liveness", "count-poll", 10_000), (A, 11, "liveness", "deadline", 15_000),
+  (A, 13, "interval", "poll-interval", 200), (A, 15, "stub", "hang-stub", 3_600_000), (A, 16, "misuse", "sleep", 599_000),
+  (A, 17, "stub", "hang-stub", 600_000), (A, 19, "misuse", "sleep", 5000), (A, 24, "liveness", "count-poll", 10_000),
+  (A, 28, "misuse", "timed-window", 2000), (A, 30, "misuse", "sleep", 100), (A, 33, "misuse", "sleep", 300),
+  (B, 8, "cost", "upper-elapsed", 2000), (B, 10, "cost", "upper-elapsed", 15_000), (B, 12, "cost", "lower-elapsed", 2000),
+  (B, 13, "order", "elapsed-sign", 0), (B, 18, "cost", "elapsed-use", None), (B, 20, "measure", "elapsed-logged", None),
+  (B, 22, "cost", "upper-elapsed", 3000), (B, 24, "cost", "upper-elapsed", 4000), (B, 25, "cost", "upper-elapsed", 5000),
+  (B, 28, "cost", "upper-elapsed", 6000), (B, 30, "cost", "band-elapsed", None), (B, 32, "cost", "elapsed-use", None),
+  (B, 34, "cost", "elapsed-use", None), (B, 37, "cost", "upper-elapsed", 8000), (B, 38, "cost", "elapsed-use", None),
+  (B, 40, "cost", "elapsed-use", None), (B, 43, "cost", "upper-elapsed", 1000), (B, 44, "cost", "upper-elapsed", 10_000),
+  (B, 45, "misuse", "exact-elapsed", 11_000), (B, 50, "cost", "elapsed-use", None),
+  (C, 6, "data", "def-default", 60_000), (C, 7, "liveness", "timeout-arg", None), (C, 13, "liveness", "timeout-arg", 30_000),
+  (C, 14, "liveness", "alarm", 5000), (C, 15, "data", "deadline-clear", 0), (C, 16, "liveness", "select-timeout", 2500),
+  (C, 17, "misuse", "select-forever", None), (C, 18, "liveness", "timeout-arg", 10_000), (C, 19, "liveness", "timeout-arg", None),
+  (C, 25, "liveness", "timeout-arg", 45_000), (C, 27, "liveness", "wait-arg", 500), (C, 28, "liveness", "wait-arg", 500),
+  (C, 29, "liveness", "timer", 1500), (C, 30, "liveness", "wait-arg", None), (C, 33, "liveness", "wait-arg", 3000),
+  (C, 35, "liveness", "wait-arg", 7000), (C, 37, "data", "def-default", 60_000), (C, 38, "liveness", "timeout-arg", None),
+  (D, 3, "unattributed", "time-alias", None), (D, 4, "unattributed", "time-alias", None), (D, 9, "unattributed", "time.time", None),
+  (D, 11, "data", "marked", None), (D, 12, "unattributed", "time-alias", None), (D, 13, "liveness", "deadline", None),
+  (D, 21, "liveness", "timeout-arg", None), (D, 24, "liveness", "deadline", 2000),
+  (E, 7, "cost", "upper-elapsed", 5000), (E, 11, "cost", "upper-elapsed", 5000), (E, 14, "misuse", "timed-window", 2000),
+  (E, 16, "measure", "elapsed-logged", None), (E, 22, "cost", "upper-elapsed", 5000),
+  (F, 3, "liveness", "def-default", 10), (F, 4, "liveness", "def-default", 10), (F, 6, "liveness", "def-default", 10),
+  (F, 8, "liveness", "def-default", 10), (F, 10, "data", "def-default", 10), (F, 11, "liveness", "wait-arg", None),
+  (F, 12, "data", "def-default", 30_000), (F, 13, "liveness", "timeout-arg", None),
+  (G, 6, "cost", "elapsed-use", None), (G, 13, "cost", "lower-elapsed", 5000), (G, 23, "cost", "upper-elapsed", 2000),
+  (G, 28, "cost", "elapsed-use", None), (G, 37, "cost", "elapsed-use", None),
+  (H, 4, "liveness", "timeout-arg", 5000), (H, 5, "liveness", "wait-arg", 5000), (H, 6, "liveness", "timer", 3000),
+  (H, 8, "liveness", "timeout-arg", 6000), (H, 9, "liveness", "timeout-arg", 7000), (H, 12, "liveness", "timeout-arg", 8000),
+  (H, 13, "liveness", "alarm", 3000), (H, 14, "misuse", "sleep", 1000), (H, 15, "liveness", "timer", 4000), (H, 17, "liveness", "alarm", 2000),
+  (I, 5, "cost", "lower-elapsed", None), (I, 5, "liveness", "timeout-arg", 5000), (I, 8, "unattributed", "time-alias", None),
+  (I, 11, "unattributed", "time-alias", None), (I, 12, "unattributed", "time-alias", None), (I, 13, "unattributed", "time.time", None),
+  (J, 5, "misuse", "timed-window", 2000), (J, 7, "misuse", "sleep", 100), (J, 10, "misuse", "timed-window", 2000),
+  (J, 12, "misuse", "sleep", 100), (J, 15, "misuse", "timed-window", 2000), (J, 17, "misuse", "sleep", 100),
+  (J, 25, "cost", "upper-elapsed", 2000), (J, 29, "measure", "elapsed-logged", None), (J, 37, "misuse", "sleep", 5000),
+  (K, 2, "unattributed", "unparsable", None),
+  (L, 8, "liveness", "timeout-arg", 45_000), (L, 14, "liveness", "timeout-arg", 5000), (L, 16, "liveness", "wait-arg", 5000),
+  (L, 18, "misuse", "sleep", 2000),
+  (M, 14, "cost", "elapsed-use", None), (M, 21, "cost", "elapsed-use", None), (M, 28, "cost", "elapsed-use", None),
+  (M, 35, "cost", "elapsed-use", None), (M, 40, "cost", "upper-elapsed", 5000), (M, 46, "cost", "upper-elapsed", 5000),
+  (M, 51, "cost", "elapsed-use", None), (M, 55, "unattributed", "time.monotonic", None), (M, 57, "unattributed", "time.monotonic", None),
+  (M, 58, "measure", "elapsed-logged", None), (M, 65, "liveness", "alarm", 5000), (M, 69, "liveness", "count-poll", 20_000),
+  (M, 71, "cost", "upper-elapsed", 2000), (M, 74, "liveness", "deadline", 2000), (M, 76, "interval", "poll-interval", 100),
+  (M, 77, "misuse", "timed-window", 3000), (M, 79, "misuse", "sleep", 100), (M, 80, "liveness", "deadline", 4000),
+  (M, 82, "interval", "poll-interval", 100), (M, 88, "cost", "elapsed-use", None), (M, 90, "misuse", "timed-window", 2000),
+  (M, 93, "liveness", "def-default", 5000), (M, 98, "cost", "elapsed-use", None), (M, 102, "cost", "elapsed-use", None),
+  (N, 5, "unattributed", "time.monotonic", None), (N, 8, "cost", "elapsed-use", None), (N, 16, "cost", "elapsed-use", None),
+  (N, 25, "unattributed", "time.monotonic", None), (N, 26, "measure", "elapsed-logged", None), (N, 35, "misuse", "timed-window", 5000),
+  (N, 36, "measure", "elapsed-logged", None), (N, 42, "misuse", "timed-window", 5000), (N, 43, "measure", "elapsed-logged", None),
+  (N, 51, "cost", "elapsed-use", None), (N, 53, "cost", "elapsed-use", None), (N, 55, "cost", "elapsed-use", None),
+  (N, 57, "cost", "elapsed-use", None), (N, 59, "cost", "elapsed-use", None), (N, 65, "cost", "elapsed-use", None),
+  (N, 71, "liveness", "deadline", 60_000), (N, 72, "cost", "lower-elapsed", 2000), (N, 73, "interval", "poll-interval", 100),
+  (N, 75, "misuse", "sleep", 5000), (N, 79, "liveness", "deadline", 60_000), (N, 81, "liveness", "deadline", 5000),
+  (N, 83, "interval", "poll-interval", 100), (N, 84, "liveness", "deadline", 5000), (N, 87, "liveness", "deadline", 5000),
+  (N, 88, "interval", "poll-interval", 100), (N, 91, "misuse", "timed-window", 2000), (N, 93, "misuse", "sleep", 100),
+  (N, 94, "unattributed", "time.monotonic", None), (N, 96, "misuse", "sleep", 100), (N, 97, "unattributed", "time.monotonic", None),
+  (N, 100, "cost", "upper-elapsed", None), (N, 103, "misuse", "timed-window", 2000), (N, 104, "measure", "elapsed-logged", None),
+  (N, 106, "misuse", "timed-window", 3000), (N, 115, "cost", "elapsed-use", None),
+  (O, 5, "cost", "elapsed-use", None), (O, 13, "measure", "elapsed-logged", None), (O, 20, "cost", "elapsed-use", None),
+  (O, 28, "cost", "elapsed-use", None), (O, 31, "misuse", "timed-window", 5000), (O, 32, "measure", "elapsed-logged", None),
+  (O, 36, "unattributed", "time.monotonic", None), (O, 38, "measure", "elapsed-logged", None), (O, 43, "cost", "elapsed-use", None),
+  (O, 49, "cost", "elapsed-use", None), (O, 54, "cost", "elapsed-use", None), (O, 58, "liveness", "deadline", 5000),
+  (O, 60, "interval", "poll-interval", 100), (O, 63, "misuse", "sleep", 3000), (O, 69, "cost", "elapsed-use", None),
+  (O, 74, "cost", "elapsed-use", None), (O, 81, "cost", "elapsed-use", None),
+  (P, 9, "cost", "elapsed-use", None), (P, 14, "cost", "elapsed-use", None), (P, 19, "cost", "elapsed-use", None),
+  (P, 24, "cost", "elapsed-use", None), (P, 29, "cost", "elapsed-use", None), (P, 33, "cost", "elapsed-use", None),
+  (P, 38, "cost", "elapsed-use", None), (P, 43, "cost", "elapsed-use", None), (P, 47, "cost", "elapsed-use", None),
+  (P, 52, "cost", "elapsed-use", None), (P, 58, "cost", "elapsed-use", None), (P, 64, "cost", "elapsed-use", None),
+  (P, 70, "cost", "elapsed-use", None), (P, 76, "cost", "elapsed-use", None), (P, 82, "cost", "elapsed-use", None),
+  (P, 88, "order", "elapsed-sign", 0), (P, 94, "order", "elapsed-sign", 0), (P, 100, "order", "elapsed-sign", 0),
+  (P, 105, "cost", "elapsed-use", None), (P, 111, "measure", "elapsed-logged", None), (P, 114, "cost", "elapsed-use", None),
+  (P, 117, "cost", "elapsed-use", None), (P, 121, "cost", "elapsed-use", None), (P, 125, "measure", "elapsed-logged", None),
+  (P, 129, "liveness", "deadline", 5000), (P, 131, "interval", "poll-interval", 100), (P, 134, "misuse", "sleep", 3000),
+  (P, 138, "cost", "elapsed-use", None), (P, 143, "cost", "elapsed-use", None), (P, 148, "stub", "hang-stub", 700_000),
+  (P, 149, "misuse", "sleep", 3000), (P, 153, "cost", "elapsed-use", None), (P, 158, "misuse", "sleep", 3000),
+  (P, 159, "liveness", "deadline", 5000), (P, 161, "interval", "poll-interval", 100),
+]
+with tempfile.TemporaryDirectory(dir=".task/tb2a-gate") as d:
+    for name, text in files.items():
+        (pathlib.Path(d) / name).parent.mkdir(parents=True, exist_ok=True)
+        (pathlib.Path(d) / name).write_text(text)
+    out = pathlib.Path(d) / "census.json"
+    r = subprocess.run([sys.executable, "-I", "scripts/clock_bounds.py", "--census", "--root", d, "--json", str(out)],
+                       capture_output=True, text=True)
+    data = json.loads(out.read_text()) if r.returncode == 0 else {"sites": [], "accounted": {}}
+    py_sites = [s for s in data["sites"] if s["lang"] == "py"]
+    got = sorted((s["file"], s["line"], s["class"], s["kind"]) for s in py_sites) if r.returncode == 0 else r.stderr[-400:]
+    if got != sorted(w[:4] for w in want):
+        sys.exit(f"TB2a census-py: the fixtures classify as {got}, want {sorted(w[:4] for w in want)}")
+    vals = {(s["file"], s["line"], s["kind"]): s.get("value_ms") for s in py_sites}
+    off = [(w, vals.get((w[0], w[1], w[3]))) for w in want if vals.get((w[0], w[1], w[3])) != w[4]]
+    if off:
+        sys.exit(f"TB2a census-py: values (want, got) {off}")
+    if 17 not in data["accounted"].get(L, []) or 11 not in data["accounted"].get(E, []):
+        sys.exit("TB2a census-py: a called alias's definition (l:17) and a stamp read through an offset (e:11) are accounted lines")
+    link = sorted((s["file"], s["line"], s.get("link")) for s in py_sites if s["kind"] == "poll-interval")
+    if link != [(A, 13, 11), (M, 76, 74), (M, 82, 80), (N, 73, 71), (N, 83, 81), (N, 88, 84), (O, 60, 58), (P, 131, 129), (P, 161, 159)]:
+        sys.exit(f"TB2a census-py: the poll intervals link to {link}, want the latest deadline set above each loop (a:11, m:74, m:80, n:71, n:81, n:84, o:58, p:129, p:159), never a parameter's (o:63, p:158) nor a rebound name's (p:134)")
+    if [s["line"] for s in py_sites if s["file"] == M and s["line"] in (6, 44, 63, 64, 70)]:
+        sys.exit("TB2a census-py: a deadline read back from a nested function or the module (m:6, m:44, m:70) and a string join (m:63, m:64) are no sites")
+    if [s["line"] for s in py_sites if s["file"] == N and s["line"] in (13, 98, 110)]:
+        sys.exit("TB2a census-py: a stamp whose every load is an elapsed is accounted even when impure (n:13, n:98, n:110): the elapsed carries the refusal")
+    if any(s.get("data_marker") for s in py_sites if s["kind"] == "time-alias"):
+        sys.exit("TB2a census-py: a clock alias under a clock-data marker must stay unattributed, not become a marked site")
+    if [s["line"] for s in py_sites if s["file"] == C and s["line"] in (20, 21, 34)]:
+        sys.exit("TB2a census-py: a plain `timeout =` statement (c:20), `timeout == 3` (c:21) and `d.get(key, {})` (c:34) are no sites")
+print(f"TB2a census-py: {len(want)} fixture sites classify as the plan's table says")
+PY'''
+
+[[criteria]]
+# Completeness, from outside the tool: every tracked scripts/**/*_test.py and the gate self-test is scanned; every
+# clock read of the syntax tree (a `time` attribute or an alias of one; the tree sees through strings, comments and
+# continuation lines) is on a line the census accounts for, every bound token (a `timeout=` keyword, an alarm, a
+# select, a Timer, a positional wait, a `timeout` default, the `time` module as a value) has a site of its kind at its
+# own line and column (two bounds on one line are two sites); and every accounted line that is no site is one of the
+# table's site-less forms (an alias definition, a start stamp, an elapsed stored for a later comparison, a deadline
+# read back later, the header of a loop or `if` on a deadline name, the statement carrying a site, a decorator above
+# its `def`), so the tool cannot account for a line it never classified; an unparsable file is exactly one
+# `unparsable` site.
+id = "tree-census"
+expect = "red"
+red_because = "TB2a tree-census: files not scanned \\['"
+command = '''set -eu
+mkdir -p .task/tb2a-gate
+timeout -k 5 60 python3 -I - <<'PY'
+import ast, json, pathlib, re, subprocess, sys
+NOW = {"monotonic", "time", "perf_counter"}
+WAIT = {"wait": 0, "join": 0, "communicate": 1, "get": 1}
+FROM = {"signal": ("alarm",), "select": ("select",), "threading": ("Timer",)}
+r = subprocess.run([sys.executable, "-I", "scripts/clock_bounds.py", "--census", "--json", ".task/tb2a-gate/census.json"],
+                   capture_output=True, text=True)
+if r.returncode:
+    sys.exit(f"TB2a tree-census: {r.stderr[-400:]}")
+data = json.loads(pathlib.Path(".task/tb2a-gate/census.json").read_text())
+acc = {f: set(v) for f, v in data["accounted"].items()}
+ls = subprocess.run(["git", "ls-files", "--cached", "--others", "--exclude-standard"], capture_output=True, text=True).stdout.split()
+scope = sorted(f for f in ls if (f.startswith("scripts/") and f.endswith("_test.py")) or f == "scripts/gate-selftest.py")
+missing = [f for f in scope if f not in acc]
+sites = {}
+for s in data["sites"]:
+    if s["lang"] == "py":
+        sites.setdefault(s["file"], {}).setdefault((s["line"], s["col"]), set()).add(s["kind"])
+loose, unexplained, broken = [], [], []
+for f in scope:
+    if f not in acc:
+        continue
+    src = pathlib.Path(f).read_text(errors="replace")
+    try:
+        tree = ast.parse(src)
+    except (SyntaxError, ValueError):
+        kinds = [k for ks in sites.get(f, {}).values() for k in ks]
+        if kinds != ["unparsable"] or acc[f] != set(range(1, src.count("\n") + 2)):
+            broken.append(f"{f}: unparsable, sites {kinds}")
+        continue
+    parent = {id(c): n for n in ast.walk(tree) for c in ast.iter_child_nodes(n)}
+    mods, funcs, calls, bmods = set(), set(), {}, {}  # names bound to the time module, to a time function, to a bound-taking call, to its module
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            mods |= {a.asname or "time" for a in n.names if a.name == "time"}
+            bmods.update({a.asname: a.name for a in n.names if a.name in FROM and a.asname})
+        elif isinstance(n, ast.ImportFrom) and n.module == "time":
+            funcs |= {a.asname or a.name for a in n.names}
+        elif isinstance(n, ast.ImportFrom) and n.module in FROM:
+            calls.update({a.asname or a.name: f"{n.module}.{a.name}" for a in n.names if a.name in FROM[n.module]})
+    def is_clock(n):
+        return (isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in mods) or \
+            (isinstance(n, ast.Name) and n.id in funcs)
+    for n in ast.walk(tree):  # `real = time.monotonic`: the name is a clock too
+        if isinstance(n, ast.Assign):
+            ts = n.targets[0].elts if len(n.targets) == 1 and isinstance(n.targets[0], ast.Tuple) else n.targets
+            vs = n.value.elts if isinstance(n.value, ast.Tuple) and len(ts) == len(n.value.elts) else [n.value]
+            funcs |= {t.id for t, v in zip(ts, vs) if isinstance(t, ast.Name) and is_clock(v)}
+    def is_now(n):
+        return isinstance(n, ast.Call) and is_clock(n.func) and not n.args and not n.keywords and \
+            (n.func.attr if isinstance(n.func, ast.Attribute) else n.func.id) in NOW | funcs
+    def dotted(func):
+        if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in bmods:
+            return f"{bmods[func.value.id]}.{func.attr}"
+        return calls.get(func.id, func.id) if isinstance(func, ast.Name) else ast.unparse(func)
+    def numeric(e):
+        s = ast.unparse(e).replace("_", "")
+        return bool(re.fullmatch(r"[\d.\s*+/()-]+", s) and re.search(r"\d", s))
+    pos = (lambda n: (n.lineno, n.col_offset))
+    lines, bound = set(), {}  # clock reads: a line to account; bounds: a site of the kind at the token's position
+    for n in ast.walk(tree):
+        if isinstance(n, ast.ImportFrom) and n.module == "time" or isinstance(n, ast.Import) and any(a.name == "time" and a.asname for a in n.names):
+            lines.add(n.lineno)
+        elif isinstance(n, ast.Name) and n.id in mods and isinstance(n.ctx, ast.Load):
+            p = parent.get(id(n))
+            if not (isinstance(p, ast.Attribute) and p.value is n):
+                bound[pos(n)] = {"time-alias"}  # the module as a value
+        elif is_clock(n) and not (isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store)):
+            lines.add(n.lineno)
+        elif isinstance(n, ast.keyword) and n.arg == "timeout":
+            bound[pos(n)] = {"timeout-arg"}
+        elif isinstance(n, ast.Call):
+            d = dotted(n.func)
+            if d == "signal.alarm" and n.args:
+                bound[pos(n)] = {"alarm", "deadline-clear"}
+            elif d == "select.select":
+                bound[pos(n)] = {"select-timeout", "select-forever"}
+            elif d in ("threading.Timer", "Timer"):
+                if n.args:
+                    bound[pos(n)] = {"timer"}
+                for kw in n.keywords:
+                    if kw.arg == "interval":
+                        bound[pos(kw)] = {"timer"}
+            elif isinstance(n.func, ast.Attribute) and n.func.attr in WAIT and len(n.args) > WAIT[n.func.attr] \
+                    and not is_clock(n.func) and not any(k.arg == "timeout" for k in n.keywords):
+                a, first = n.args[WAIT[n.func.attr]], n.args[0]
+                shaped = (numeric(a) if n.func.attr == "join"
+                          else isinstance(first, ast.Constant) and isinstance(first.value, bool) if n.func.attr == "get"
+                          else isinstance(first, ast.Constant) if n.func.attr == "communicate" else True)
+                if shaped:
+                    bound[pos(a)] = {"wait-arg"}
+        elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            ar = n.args
+            positional = ar.posonlyargs + ar.args
+            for a, d in list(zip(positional[len(positional) - len(ar.defaults):], ar.defaults)) + list(zip(ar.kwonlyargs, ar.kw_defaults)):
+                if a.arg == "timeout" and d is not None:
+                    bound[pos(d)] = {"def-default"}
+    here = sites.get(f, {})
+    loose += [f"{f}:{i}" for i in sorted(lines - acc[f])]
+    loose += [f"{f}:{l}:{c}" for (l, c), kinds in sorted(bound.items()) if not kinds & here.get((l, c), set())]
+    # accounted lines of a known form: an alias definition, a stamp `name = now()`, an elapsed stored or appended for
+    # a later comparison, a deadline `name = now() + x` read back later, the header of a loop or `if` on a name set
+    # from `now() + x`, and the lines of a statement's own text carrying a site (a call spanning lines)
+    explained, deadline_names = set(), set()
+    def is_elapsed(v):
+        return isinstance(v, ast.BinOp) and isinstance(v.op, ast.Sub) and (is_now(v.left) or is_now(v.right))
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Assign) and len(n.targets) == 1:
+            v = n.value
+            if is_now(v) or is_elapsed(v) or (isinstance(v, ast.BinOp) and isinstance(v.op, ast.Add) and (is_now(v.left) or is_now(v.right))):
+                explained.update(range(n.lineno, (n.end_lineno or n.lineno) + 1))
+                if isinstance(n.targets[0], ast.Name) and isinstance(v, ast.BinOp) and isinstance(v.op, ast.Add):
+                    deadline_names.add(n.targets[0].id)
+            ts = n.targets[0].elts if isinstance(n.targets[0], ast.Tuple) else n.targets
+            if any(isinstance(t, ast.Name) and t.id in funcs for t in ts):
+                explained.add(n.lineno)  # an alias definition
+        elif isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and isinstance(n.value.func, ast.Attribute) \
+                and n.value.func.attr == "append" and any(is_elapsed(a) for a in n.value.args):
+            explained.add(n.lineno)  # `spans.append(now() - began)`, compared later
+        elif isinstance(n, (ast.Import, ast.ImportFrom)):
+            explained.add(n.lineno)
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.While, ast.If, ast.For)):
+            test = n.test if not isinstance(n, ast.For) else n.iter
+            if {x.id for x in ast.walk(test) if isinstance(x, ast.Name)} & deadline_names:
+                explained.update(range(n.lineno, (test.end_lineno or n.lineno) + 1))
+    site_lines = {l for l, _ in here}
+    for n in ast.walk(tree):
+        if isinstance(n, ast.stmt):
+            start = n.lineno
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                end = n.body[0].lineno - 1
+                start = min([d.lineno for d in n.decorator_list] + [n.lineno])  # a decorator stands above its def
+            elif isinstance(n, (ast.While, ast.If)):
+                end = n.test.end_lineno
+            elif isinstance(n, ast.For):
+                end = n.iter.end_lineno
+            elif isinstance(n, ast.With):
+                end = max(i.context_expr.end_lineno for i in n.items)
+            elif isinstance(n, ast.Match):
+                end = n.subject.end_lineno
+            elif isinstance(n, ast.Try):
+                end = n.lineno
+            else:
+                end = n.end_lineno
+            end = max(end or n.lineno, n.lineno)
+            if any(start <= l <= end for l in site_lines):
+                explained.update(range(start, end + 1))  # the statement (or header) carrying a site
+    unexplained += [f"{f}:{i}" for i in sorted(acc[f] - site_lines - explained)]
+if missing or loose or unexplained or broken or not scope:
+    sys.exit(f"TB2a tree-census: files not scanned {missing[:10]}, tokens without their site {loose[:20]}, "
+             f"accounted lines of no known form {unexplained[:20]}, {broken[:5]}")
+n = sum(len(ks) for d in sites.values() for ks in d.values())
+print(f"TB2a tree-census: every clock token of {len(scope)} Python tooling tests is accounted ({n} sites)")
+PY'''
+
+[[criteria]]
+# The scanner's unit tests: the PyCensus class gives each shape its case (at least twenty), and the census's whole
+# test module passes. heavy.sh's own cap starts once its slot is held (CA1a).
+id = "py-tests"
+expect = "red"
+red_because = "TB2a py-tests: PyCensus has 0 tests"
+command = '''set -eu
+timeout -k 5 20 python3 -I - <<'PY'
+import sys, unittest
+sys.path.insert(0, "scripts")
+import clock_bounds_test as t
+cls = getattr(t, "PyCensus", None)
+n = len(unittest.defaultTestLoader.getTestCaseNames(cls)) if cls else 0
+sys.exit(f"TB2a py-tests: PyCensus has {n} tests, want >= 20" if n < 20 else 0)
+PY
+scripts/heavy.sh --timeout 90 python3 -m unittest scripts/clock_bounds_test.py'''
+
+[[criteria]]
+# The lint's decision table, the Python rows (plan, « Completeness »): an undeclared Python misuse, liveness, cost or
+# unattributed site is refused at its file:line; a sleep in a product script or in a test outside scripts/ is not
+# seen while the in-scope one beside them is; a `lang: "py"` ledger entry covers its site when its block is its
+# class's slice (misuse → TB2b) and is refused in a TB1 slice or in TB2c; against a base ledger without the entry, the
+# T2 transfer admits it with a reason when the diff leaves the file alone (--changed names only the census) and
+# refuses it without a reason or when the diff touches the file. A needle starting with `!` must be absent.
+id = "lint-spec-py"
+expect = "red"
+red_because = "TB2a lint-spec-py: 9 of 12 cases wrong"
+command = '''set -eu
+mkdir -p .task/tb2a-gate
+timeout -k 5 120 python3 -I - <<'PY'
+import copy, hashlib, json, os, pathlib, subprocess, sys, tempfile
+DIGEST = hashlib.sha256(pathlib.Path("scripts/clock_bounds.py").read_bytes()).hexdigest()
+IMG = "ghcr.io/oioio-space/inkwell-ci@sha256:" + "a" * 64
+ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+HOST = lambda runner: {"runner": runner, "subject": "x", "local": [1000] * 21, "ci": [1000] * 21, "run": 1}
+BASE = {
+  ".github/ci-image-pin.env": f"CI_IMAGE={IMG}\n",
+  "testdata/clock-bounds.json": {"schema": 1, "factors": {"contention": 2, "host": {
+      "go": {"value": 1.0, "evidence": "ev/host-go.json"}, "playwright": {"value": 1.0, "evidence": "ev/host-playwright.json"}}},
+      "bounds": []},
+  "ev/host-go.json": HOST("go"), "ev/host-playwright.json": HOST("playwright"),
+}
+HEAD = "import subprocess, time, unittest\n\nclass T(unittest.TestCase):\n    def test_a(self):\n"
+SLEEP = HEAD + "        time.sleep(0.5)\n"
+TIMEOUT = HEAD + "        subprocess.run([\"x\"], timeout=30)\n"
+COST = HEAD + "        t = time.monotonic()\n        self.assertLess(time.monotonic() - t, 2)\n"
+STAMP = HEAD + "        stamp = time.time()\n"
+DATA = HEAD + "        stamp = time.time()  # clock-data: a stamp for the report\n"
+def entry(block="TB2b", **kw):
+    return {"file": "scripts/a_test.py", "lang": "py", "class": "misuse", "kind": "sleep", "expr": "0.5", "count": 1, "block": block, **kw}
+def ledger(*entries, digest=DIGEST):
+    return {"schema": 1, "census": digest, "sites": list(entries)}
+def with_(base, **files):
+    t = copy.deepcopy(base)
+    t.update(files)
+    return t
+LEG = with_(BASE, **{"scripts/a_test.py": SLEEP, "testdata/clock-bounds-legacy.json": ledger(entry())})
+REASON = "T2: the census scans the Python tooling tests since TB2a"
+EMPTY = ledger(digest="0" * 64)
+CASES = [  # (name, tree, base ledger or None, want exit, substrings the output must hold (`!` = must be absent), extra args)
+  ("py-clean", with_(BASE, **{"scripts/a_test.py": DATA}), None, 0, ["0 problem"], []),
+  ("py-misuse-refused", with_(BASE, **{"scripts/a_test.py": SLEEP}), None, 1, ["scripts/a_test.py:5", "undeclared misuse"], []),
+  ("py-liveness-refused", with_(BASE, **{"scripts/a_test.py": TIMEOUT}), None, 1, ["scripts/a_test.py:5", "undeclared liveness"], []),
+  ("py-cost-refused", with_(BASE, **{"scripts/a_test.py": COST}), None, 1, ["scripts/a_test.py:6", "undeclared cost"], []),
+  ("py-unattributed-refused", with_(BASE, **{"scripts/a_test.py": STAMP}), None, 1, ["scripts/a_test.py:5", "undeclared unattributed"], []),
+  ("py-out-of-scope", with_(BASE, **{"scripts/tool.py": SLEEP, "other/a_test.py": SLEEP, "scripts/a_test.py": SLEEP}), None, 1,
+      ["scripts/a_test.py:5", "!other/a_test.py", "!scripts/tool.py"], []),
+  ("py-ledger-covered", LEG, ledger(entry()), 0, ["0 problem"], []),
+  ("py-ledger-tb1-slice", with_(LEG, **{"testdata/clock-bounds-legacy.json": ledger(entry(block="TB1e"))}), ledger(entry(block="TB1e")), 1,
+      ["block TB1e, want TB2b"], []),
+  ("py-ledger-misuse-in-tb2c", with_(LEG, **{"testdata/clock-bounds-legacy.json": ledger(entry(block="TB2c"))}), ledger(entry(block="TB2c")), 1,
+      ["block TB2c, want TB2b"], []),
+  ("py-t2-reason", with_(LEG, **{"testdata/clock-bounds-legacy.json": ledger(entry(reason=REASON))}), EMPTY, 0, ["0 problem"],
+      ["--changed", "CHANGED:scripts/clock_bounds.py"]),
+  ("py-t2-no-reason", LEG, EMPTY, 1, ["only shrinks"], ["--changed", "CHANGED:scripts/clock_bounds.py"]),
+  ("py-t2-changed-file", with_(LEG, **{"testdata/clock-bounds-legacy.json": ledger(entry(reason=REASON))}), EMPTY, 1, ["only shrinks"],
+      ["--changed", "CHANGED:scripts/clock_bounds.py scripts/a_test.py"]),
+]
+def write(d, tree):
+    for f, body in tree.items():
+        p = pathlib.Path(d) / f
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(body) if isinstance(body, dict) else body)
+bad = []
+for name, tree, base, want, needles, extra in CASES:
+    with tempfile.TemporaryDirectory(dir=".task/tb2a-gate") as d:
+        write(d, tree)
+        b = "none"
+        if base is not None:
+            b = str(pathlib.Path(d) / "base-ledger.json")
+            pathlib.Path(b).write_text(json.dumps(base))
+        args = ["--base-ledger", b]
+        for x in extra:
+            if x.startswith("CHANGED:"):
+                c = pathlib.Path(d) / "changed.txt"
+                c.write_text(x[len("CHANGED:"):])
+                x = str(c)
+            args.append(x)
+        r = subprocess.run([sys.executable, "-I", "scripts/clock_lint.py", "--check", "--root", d, *args],
+                           capture_output=True, text=True, env=ENV)
+        out = r.stdout + r.stderr
+        miss = [n for n in needles if ((n[1:] in out) if n.startswith("!") else (n not in out))]
+        if r.returncode != want or miss:
+            bad.append(f"{name}: exit {r.returncode} want {want}, needles wrong {miss}: {out.strip()[-300:]!r}")
+        else:
+            print(f"{name}: exit {r.returncode} as wanted")
+sys.exit(f"TB2a lint-spec-py: {len(bad)} of {len(CASES)} cases wrong: " + " | ".join(bad) if bad else 0)
+PY'''
+
+[[criteria]]
+# The lint on this tree (what pregate and CI run): every clock site of the tests, Python included, is declared or in
+# the ledger, and the ledger has not grown against the bases of scripts/guard-bases.sh except by T2 with its reason.
+id = "repo-check"
+expect = "pass"
+command = '''timeout -k 5 30 python3 -I scripts/clock_lint.py --check'''
+
+[[criteria]]
+# The ledger holds the Python sites: it carries the census's digest; each `py` entry names its class's slice
+# (cost, misuse → TB2b; liveness, unattributed → TB2c; numbered sub-blocks allowed), counts at least one site and
+# carries its T2 reason; per class the ledger holds no more Python sites than the census finds on this tree.
+id = "ledger"
+expect = "red"
+red_because = "TB2a ledger: no py entries"
+command = '''set -eu
+mkdir -p .task/tb2a-gate
+timeout -k 5 30 python3 -I - <<'PY'
+import collections, hashlib, json, pathlib, re, subprocess, sys
+SLICE = {"cost": "TB2b", "misuse": "TB2b", "liveness": "TB2c", "unattributed": "TB2c"}
+p = pathlib.Path("testdata/clock-bounds-legacy.json")
+led = json.loads(p.read_text())
+bad = []
+if led.get("census") != hashlib.sha256(pathlib.Path("scripts/clock_bounds.py").read_bytes()).hexdigest():
+    bad.append("census digest is not scripts/clock_bounds.py's")
+py = [e for e in led.get("sites", []) if e.get("lang") == "py"]
+if not py:
+    sys.exit("TB2a ledger: no py entries")
+tot = collections.Counter()
+for e in py:
+    want = SLICE.get(e.get("class"), "?")
+    if not re.fullmatch(rf"{re.escape(want)}\d*", str(e.get("block"))) or not isinstance(e.get("count"), int) or e["count"] < 1:
+        bad.append(f"{e.get('file')} {e.get('kind')}: block {e.get('block')} count {e.get('count')}")
+    if not str(e.get("reason", "")).startswith("T2:"):
+        bad.append(f"{e.get('file')} {e.get('kind')}: no T2 reason")
+    f = e.get("file", "")
+    if not (f.startswith("scripts/") and f.endswith("_test.py")) and f != "scripts/gate-selftest.py":
+        bad.append(f"{f}: outside the Python scope")
+    tot[e.get("class")] += e.get("count", 0) if isinstance(e.get("count"), int) else 0
+r = subprocess.run([sys.executable, "-I", "scripts/clock_bounds.py", "--census", "--json", ".task/tb2a-gate/ledger-census.json"],
+                   capture_output=True, text=True)
+if r.returncode:
+    sys.exit(f"TB2a ledger: census failed {r.stderr[-300:]}")
+sites = json.loads(pathlib.Path(".task/tb2a-gate/ledger-census.json").read_text())["sites"]
+census = collections.Counter(s["class"] for s in sites if s["lang"] == "py" and s["class"] in SLICE)
+over = {c: (tot[c], census[c]) for c in tot if tot[c] > census[c]}
+if over or set(tot) - set(SLICE):
+    bad.append(f"ledger py totals {dict(tot)} past the census {dict(census)}")
+print(f"TB2a ledger: {sum(tot.values())} Python sites in {len(py)} entries, {dict(tot)}")
+sys.exit(f"TB2a ledger: {bad[:20]}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Wiring: the census's SLICE maps the Python classes to TB2b and TB2c (the lint's in_slice reads it); the slices are
+# filed in PROGRESS.md (TB2 itself no longer a block), in the TB1 plan (« filed elsewhere » gone), in coherence.md § 5,
+# in objectif-en-cours.md and in the decisions log; test:py runs the census's tests.
+id = "structure"
+expect = "red"
+red_because = "TB2a structure: \\[.*SLICE"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import json, pathlib, re, sys, tomllib
+sys.path.insert(0, "scripts")
+import clock_bounds as cb
+bad = []
+want = {("cost", "py"): "TB2b", ("misuse", "py"): "TB2b", ("liveness", "py"): "TB2c", ("unattributed", "py"): "TB2c"}
+got = {k: v for k, v in getattr(cb, "SLICE", {}).items() if k[1] == "py"}
+if got != want:
+    bad.append(f"SLICE py entries {got}, want {want}")
+pr = pathlib.Path("PROGRESS.md").read_text()
+bad += [f"PROGRESS.md: slice {s} not filed" for s in ("TB2a", "TB2b", "TB2c") if f"**{s}**" not in pr]
+if "**TB2**" in pr:
+    bad.append("PROGRESS.md: TB2 is still filed as one block")
+tb1 = pathlib.Path("docs/plans/2026-12-22-tb1-clock-bounds.md").read_text()
+if "bound), Python tooling tests." in tb1 or not all(s in tb1 for s in ("TB2a", "**TB2b**", "**TB2c**")):
+    bad.append("TB1 plan: the Python tooling tests are not filed as TB2a-TB2c")
+if "→ TB2a, TB2b, TB2c" not in pathlib.Path("docs/architecture/coherence.md").read_text():
+    bad.append("coherence.md § 5: TB2 not split into TB2a, TB2b, TB2c")
+if not re.search(r"^\| TB2a \|", pathlib.Path("docs/objectif-en-cours.md").read_text(), re.M):
+    bad.append("objectif-en-cours.md: no TB2a row")
+if "TB2 split into three slices" not in pathlib.Path("docs/autonomous-decisions.md").read_text():
+    bad.append("autonomous-decisions.md: the three-slice decision is not recorded")
+m = tomllib.loads(pathlib.Path("mise.toml").read_text())["tasks"]
+if "scripts/clock_bounds_test.py" not in json.dumps(m.get("test:py", {}).get("run", "")):
+    bad.append("mise.toml: test:py does not run scripts/clock_bounds_test.py")
+sys.exit(f"TB2a structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The scanner's mutants (scripts/clock_bounds_py.mutants.toml, at least seventy): the unmutated scanner and tests, copied to a
+# scratch folder put on sys.path, pass PyCensus first (the control: `Ran N tests … OK`); then each mutant, applied
+# alone, must make its named PyCensus test fail by an assertion (`Ran 1 test`, `FAILED (failures=`, no `errors=`), never
+# by an import, name, syntax or runtime error (not viable); an anchor must occur exactly once in the scanner and differ
+# from its replacement.
+id = "mutants"
+expect = "red"
+red_because = "TB2a mutants: the unmutated control did not pass PyCensus"
+command = '''set -eu
+mkdir -p .task/tb2a-gate
+timeout -k 5 120 python3 -I - <<'PY'
+import pathlib, shutil, subprocess, sys, tempfile, tomllib
+cat = tomllib.loads(pathlib.Path("scripts/clock_bounds_py.mutants.toml").read_text())["mutant"]
+src = pathlib.Path("scripts/clock_bounds.py").read_text()
+def run(w, target):
+    code = (f"import sys; sys.path.insert(0, {str(w)!r}); import unittest; "
+            f"unittest.main(module='clock_bounds_test', argv=['x', '-q', {target!r}])")
+    r = subprocess.run([sys.executable, "-I", "-c", code], cwd=w, capture_output=True, text=True, timeout=60)
+    return r.returncode, r.stdout + r.stderr
+bad = []
+with tempfile.TemporaryDirectory(dir=".task/tb2a-gate") as d:
+    ctl = pathlib.Path(d) / "control"
+    ctl.mkdir()
+    (ctl / "clock_bounds.py").write_text(src)
+    shutil.copy("scripts/clock_bounds_test.py", ctl / "clock_bounds_test.py")
+    rc, out = run(ctl, "PyCensus")
+    if rc != 0 or not out.rstrip().endswith("OK") or "Ran " not in out:
+        sys.exit(f"TB2a mutants: the unmutated control did not pass PyCensus: {out.strip()[-300:]!r}")
+    print("control: " + " / ".join(l.strip() for l in out.strip().splitlines()[-3:] if l.strip()))
+    for m in cat:
+        if m["file"] != "scripts/clock_bounds.py" or src.count(m["anchor"]) != 1:
+            bad.append(f'{m["id"]}: anchor found {src.count(m["anchor"])} times in {m["file"]}, want exactly once')
+            continue
+        if m["anchor"] == m["replacement"] or not m["test"].startswith("PyCensus."):
+            bad.append(f'{m["id"]}: replacement equals the anchor or test outside PyCensus')
+            continue
+        w = pathlib.Path(d) / m["id"]
+        w.mkdir()
+        (w / "clock_bounds.py").write_text(src.replace(m["anchor"], m["replacement"]))
+        shutil.copy("scripts/clock_bounds_test.py", w / "clock_bounds_test.py")
+        rc, out = run(w, m["test"])
+        if any(e in out for e in ("ModuleNotFoundError", "ImportError", "SyntaxError", "IndentationError", "AttributeError: module")):
+            bad.append(f'{m["id"]}: not viable or misnamed ({out.strip().splitlines()[-1][:100]})')
+        elif rc == 0 or "Ran 1 test" not in out or "FAILED (failures=" not in out or "errors=" in out:
+            bad.append(f'{m["id"]} survived: {m["test"]} did not fail')
+        else:
+            print(f'{m["id"]} killed by {m["test"]}')
+if len(cat) < 70:
+    bad.append(f"{len(cat)} mutants, want at least 70")
+print(f"TB2a mutants: {len(cat) - len(bad)}/{len(cat)} killed")
+sys.exit("TB2a mutants: " + " | ".join(bad) if bad else 0)
+PY'''
+
+[[criteria]]
+id = "lint"
+expect = "pass"
+command = '''timeout -k 10 600 mise run lint'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py TB2a'''
+
+[[criteria]]
+# gates/TB2a/SIMPLIFY.md (the /simplify review of the diff) and gates/TB2a/REVIEW.md (the blind reviews of the
+# specification and of the code, each accepted).
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/TB2a/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/TB2a/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without `Verdict: ACCEPT`")
+    if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in sec.splitlines()):
+        miss.append(f"{r}: {part} without a Reviewer: line")
+sys.exit(f"TB2a simplify-report: {miss}" if miss else 0)
+PY'''

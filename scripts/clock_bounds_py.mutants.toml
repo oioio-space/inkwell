@@ -1,0 +1,813 @@
+# TB2a mutants of the census's Python scanner (gates/TB2a.toml, criterion « mutants »): each is a small change of
+# scripts/clock_bounds.py that the named PyCensus test (scripts/clock_bounds_test.py) alone must catch. The gate copies
+# the two files into a scratch folder, runs the unmutated PyCensus as a control (must pass), then applies one mutant at
+# a time (anchor found exactly once, replacement different) and requires the named test to fail by an assertion
+# (`FAILED (failures=`), never by an import, a syntax or a runtime error. Plan: docs/plans/2026-12-29-tb2a-clock-census-python.md.
+# P1-P26: the scanner's rules as of the second review; P27-P46: the third review's shapes (a read-back deadline, forwarded
+# defaults, uses of a stored elapsed anywhere, every region of the tree, a bound nested in an elapsed, the module as a value);
+# P47-P62: the fourth review's proofs (a measure or an order proved from every load of a plain local name, a stamp consumed
+# only by elapsed reads, deadlines found through enclosing scopes and judged from their own line, module aliases, lambda
+# defaults, range steps, grouped bounds); P63-P75: the fifth review's proofs (a stamp's stores and loads over its whole scope,
+# an attribute by its last component, a class body in a function, a helper named like a log, the clock reads of a deadline's
+# own test, a name's life per block, a deadline extended in its own loop, constants and the deadline's own compare in a test,
+# a loop's `else:`, an augmented deadline); P76-P83: the sixth review's proofs (every binder of a name — a parameter, an
+# import, `except … as`, a `def`, a `class`, a match capture — is a store of unknown value and the first binding scope is
+# the one judged, a load handed to a call is outside its elapsed, a log reached through a call or handed `self`, a walrus
+# in a log); P84-P91: the seventh review's catalogue (a scope's own bindings, a rebound deadline, an order on a plain name
+# only, `self` by keyword, a membership test, a chained alias, a shared name's file-wide bindings).
+
+[[mutant]]
+id = "P1"
+file = "scripts/clock_bounds.py"
+rule = "a sleep of ten minutes or more is a hang stub; one second under it is a misuse"
+test = "PyCensus.test_sleeps_by_context"
+anchor = "        if secs is not None and secs >= PY_HANG_S * 1000:"
+replacement = "        if secs is not None and secs > PY_HANG_S * 1000:"
+
+[[mutant]]
+id = "P2"
+file = "scripts/clock_bounds.py"
+rule = "a sleep in a range loop is a count-bounded poll only when the loop can leave early (break or return)"
+test = "PyCensus.test_a_poll_without_a_failure_is_a_sleep_and_an_else_failure_counts"
+anchor = '''            if isinstance(loop, ast.For) and isinstance(loop.iter, ast.Call) and ast.unparse(loop.iter.func) == "range" \
+                    and self.leaves_early(loop):  # bounded by its count, as in Go'''
+replacement = '''            if isinstance(loop, ast.For) and isinstance(loop.iter, ast.Call) and ast.unparse(loop.iter.func) == "range":'''
+
+[[mutant]]
+id = "P3"
+file = "scripts/clock_bounds.py"
+rule = "a count-bounded poll's value is the count times the step"
+test = "PyCensus.test_sleeps_by_context"
+anchor = "                value = int(count) * secs if count.isdigit() and secs is not None else None"
+replacement = "                value = secs"
+
+[[mutant]]
+id = "P4"
+file = "scripts/clock_bounds.py"
+rule = "a sleep in a loop is a poll interval only under a liveness deadline, not under a timed window"
+test = "PyCensus.test_sleeps_by_context"
+anchor = '                if d is not None and d[1] == "liveness":'
+replacement = '                if d is not None:'
+
+[[mutant]]
+id = "P5"
+file = "scripts/clock_bounds.py"
+rule = "a loop on the clock alone, whose exit does not fail, is a timed window, not a deadline"
+test = "PyCensus.test_sleeps_by_context"
+anchor = '''                    failing |= self.has_state(test, name) or self.fails_after(later)'''
+replacement = '''                    failing = True'''
+
+[[mutant]]
+id = "P6"
+file = "scripts/clock_bounds.py"
+rule = "a deadline stored on an attribute is an injected bound: liveness"
+test = "PyCensus.test_data_uses_aliases_and_injected_deadlines"
+anchor = "        failing = isinstance(target, ast.Attribute)"
+replacement = "        failing = False"
+
+[[mutant]]
+id = "P7"
+file = "scripts/clock_bounds.py"
+rule = "a timeout= keyword in a call is a liveness site"
+test = "PyCensus.test_timeouts_alarms_selects_and_waits"
+anchor = '''        for kw in node.keywords:
+            if kw.arg == "timeout":'''
+replacement = '''        for kw in node.keywords:
+            if kw.arg == "timeout_":'''
+
+[[mutant]]
+id = "P8"
+file = "scripts/clock_bounds.py"
+rule = "signal.alarm(0) clears a deadline (data); any other alarm is a liveness bound"
+test = "PyCensus.test_timeouts_alarms_selects_and_waits"
+anchor = '''            self.add(node, *(("data", "deadline-clear") if py_ms(arg) == 0 else ("liveness", "alarm")), arg)'''
+replacement = '''            self.add(node, *(("data", "deadline-clear") if py_ms(arg) != 0 else ("liveness", "alarm")), arg)'''
+
+[[mutant]]
+id = "P9"
+file = "scripts/clock_bounds.py"
+rule = "select.select without a timeout waits forever: a misuse"
+test = "PyCensus.test_timeouts_alarms_selects_and_waits"
+anchor = '''                self.add(node, "misuse", "select-forever", "")'''
+replacement = '''                self.add(node, "liveness", "select-forever", "")'''
+
+[[mutant]]
+id = "P10"
+file = "scripts/clock_bounds.py"
+rule = "`.get(key, default)` is a dictionary default, not a wait: only `q.get(True, t)` is"
+test = "PyCensus.test_a_duration_parameter_is_data_only_when_every_use_is_a_bound"
+anchor = '''                  else isinstance(first, ast.Constant) and isinstance(first.value, bool) if f.attr == "get"'''
+replacement = '''                  else True if f.attr == "get"'''
+
+[[mutant]]
+id = "P11"
+file = "scripts/clock_bounds.py"
+rule = "`sep.join(parts)`, `os.path.join(\"/tmp\", name)` and `t.join(name)` are no waits: a join needs a numeric literal"
+test = "PyCensus.test_a_duration_parameter_is_data_only_when_every_use_is_a_bound"
+anchor = '''        shaped = (py_ms(ast.unparse(arg)) is not None if f.attr == "join"'''
+replacement = '''        shaped = (True if f.attr == "join"'''
+
+[[mutant]]
+id = "P12"
+file = "scripts/clock_bounds.py"
+rule = "a Timer's delay is a liveness bound"
+test = "PyCensus.test_timeouts_alarms_selects_and_waits"
+anchor = '''            self.add(node, "liveness", "timer", ast.unparse(node.args[0]))'''
+replacement = '''            self.add(node, "misuse", "timer", ast.unparse(node.args[0]))'''
+
+[[mutant]]
+id = "P13"
+file = "scripts/clock_bounds.py"
+rule = "`now() - 300` is a timestamp (data or unattributed), never an elapsed cost"
+test = "PyCensus.test_data_uses_aliases_and_injected_deadlines"
+anchor = '''        if py_ms(ast.unparse(other)) is not None:
+            return  # `time.time() - 300`'''
+replacement = '''        if py_ms(ast.unparse(other)) is not None:
+            pass  # `time.time() - 300`'''
+
+[[mutant]]
+id = "P14"
+file = "scripts/clock_bounds.py"
+rule = "an assertion is read on its failing side: assertLess(d, x) bounds d from above"
+test = "PyCensus.test_elapsed_shapes"
+anchor = '''PY_ASSERT_OP = {"assertLess": ">=", '''
+replacement = '''PY_ASSERT_OP = {"assertLess": "<", '''
+
+[[mutant]]
+id = "P15"
+file = "scripts/clock_bounds.py"
+rule = "assertFalse states its failing side as written; the other assert methods are inverted"
+test = "PyCensus.test_elapsed_shapes"
+anchor = '''                    return a.func.attr != "assertFalse"'''
+replacement = '''                    return True'''
+
+[[mutant]]
+id = "P16"
+file = "scripts/clock_bounds.py"
+rule = "`x if d < 2 else self.fail()` states the passing side: the bound is read inverted"
+test = "PyCensus.test_an_elapsed_time_is_a_cost_unless_it_is_only_logged"
+anchor = '''                    return self.fails(orelse) and not self.fails(body)'''
+replacement = '''                    return False'''
+
+[[mutant]]
+id = "P17"
+file = "scripts/clock_bounds.py"
+rule = "a stored elapsed that is logged and also used elsewhere is a cost, not a measure"
+test = "PyCensus.test_elapsed_shapes"
+anchor = '''        elif logged and not used:'''
+replacement = '''        elif logged:'''
+
+[[mutant]]
+id = "P18"
+file = "scripts/clock_bounds.py"
+rule = "a `timeout` default is data only when every use of the parameter is on a wait site"
+test = "PyCensus.test_a_duration_parameter_is_data_only_when_every_use_is_a_bound"
+anchor = '''                    ok &= on_site'''
+replacement = '''                    ok = ok'''
+
+[[mutant]]
+id = "P19"
+file = "scripts/clock_bounds.py"
+rule = "`deadline = now() + x` read back only in an elapsed is a stamp for that elapsed, not a window"
+test = "PyCensus.test_stamps_logs_and_windows_are_proved_over_every_store_and_load"
+anchor = '''            if loads and all(self.in_elapsed(u) for u in loads):  # every load, wherever it stands, is an elapsed'''
+replacement = '''            if loads:  # every load, wherever it stands, is an elapsed'''
+
+[[mutant]]
+id = "P20"
+file = "scripts/clock_bounds.py"
+rule = "`import time as clock` makes `clock.sleep` a sleep"
+test = "PyCensus.test_a_clock_reached_through_any_alias_form_is_read"
+anchor = '''                        self.alias[a.asname or "time"] = "time"
+                        if a.asname:
+                            self.alias_defs.append((node, a.asname))'''
+replacement = '''                        self.alias["time"] = "time"'''
+
+[[mutant]]
+id = "P21"
+file = "scripts/clock_bounds.py"
+rule = "`from time import sleep as nap` makes `nap(1)` a sleep"
+test = "PyCensus.test_a_clock_reached_through_any_alias_form_is_read"
+anchor = '''                    self.alias[a.asname or a.name] = f"time.{a.name}"
+                    self.alias_defs.append((node, a.asname or a.name))'''
+replacement = '''                    self.alias[a.name] = f"time.{a.name}"
+                    self.alias_defs.append((node, a.name))'''
+
+[[mutant]]
+id = "P22"
+file = "scripts/clock_bounds.py"
+rule = "an unparsable test is one refused site, never silently empty"
+test = "PyCensus.test_unparsable_text_is_one_refused_site"
+anchor = '''            fs.add((getattr(e, "lineno", None) or 1) - 1, 0, "unattributed", "unparsable", str(e).split("(")[0].strip())'''
+replacement = '''            fs.add((getattr(e, "lineno", None) or 1) - 1, 0, "data", "unparsable", str(e).split("(")[0].strip())'''
+
+[[mutant]]
+id = "P23"
+file = "scripts/clock_bounds.py"
+rule = "the scope is the tooling tests: a product script under scripts/ is not scanned"
+test = "PyCensus.test_strings_and_comments_are_blanked_and_scope_is_the_tooling_tests"
+anchor = '''    return sorted(f for f in files if (f.startswith("scripts/") and f.endswith("_test.py")) or f == "scripts/gate-selftest.py")'''
+replacement = '''    return sorted(f for f in files if (f.startswith("scripts/") and f.endswith(".py")) or f == "scripts/gate-selftest.py")'''
+
+[[mutant]]
+id = "P24"
+file = "scripts/clock_bounds.py"
+rule = "a method's `timeout` default is a site like a module-level def's"
+test = "PyCensus.test_a_duration_parameter_is_data_only_when_every_use_is_a_bound"
+anchor = '''        for fn in self.funcs + [n for n in ast.walk(self.tree) if isinstance(n, ast.Lambda)]:  # every def and lambda'''
+replacement = '''        for fn in [f for f in self.funcs if f.col_offset == 0]:  # every def and lambda'''
+
+[[mutant]]
+id = "P25"
+file = "scripts/clock_bounds.py"
+rule = "a `global` or `nonlocal` name is no plain local: its stored elapsed is a cost, never a measure"
+test = "PyCensus.test_a_measure_or_an_order_needs_its_proof"
+anchor = '''        if not local or self.shared(stmt.targets[0].id):'''
+replacement = '''        if not local:'''
+
+[[mutant]]
+id = "P26"
+file = "scripts/clock_bounds.py"
+rule = "an unused clock alias is a refused `time-alias` site, not silence"
+test = "PyCensus.test_data_uses_aliases_and_injected_deadlines"
+anchor = '''                self.add(node, "unattributed", "time-alias", self.alias[name] if self.alias[name] != "time" else name)'''
+replacement = '''                self.fs.accounted.add(node.lineno - 1)'''
+
+[[mutant]]
+id = "P27"
+file = "scripts/clock_bounds.py"
+rule = "`deadline - now()` compared is the elapsed it states (x - b), never a sign check"
+test = "PyCensus.test_a_deadline_read_back_is_judged_as_the_elapsed_it_states"
+anchor = '''                return [(PY_FLIP[op], f"({x}) - ({b})") for op, b in ops]'''
+replacement = '''                return ops'''
+
+[[mutant]]
+id = "P28"
+file = "scripts/clock_bounds.py"
+rule = "`now() - (start + x)` compared is the elapsed offset by x, never a sign check"
+test = "PyCensus.test_a_deadline_read_back_is_judged_as_the_elapsed_it_states"
+anchor = '''            return [(op, f"({x}) + ({b})") for op, b in ops]  # elapsed - x <op> b  ⇔  elapsed <op> x + b'''
+replacement = '''            return ops  # elapsed - x <op> b  ⇔  elapsed <op> x + b'''
+
+[[mutant]]
+id = "P29"
+file = "scripts/clock_bounds.py"
+rule = "a deadline read in a loop's test is waited on, not a stamp"
+test = "PyCensus.test_windows_stay_windows_and_with_blocks_are_read_once"
+anchor = '''        if not tests and isinstance(stmt, (ast.While, ast.If, ast.For)) and head is not None \
+                and any(n is use for n in ast.walk(head)):
+            return False'''
+replacement = '''        if not tests and isinstance(stmt, (ast.While, ast.If, ast.For)) and head is not None \
+                and any(n is use for n in ast.walk(head)):
+            return True'''
+
+[[mutant]]
+id = "P30"
+file = "scripts/clock_bounds.py"
+rule = "a default is data only when its use is a wait site the scanner reports (one predicate for both)"
+test = "PyCensus.test_a_default_forwarded_to_no_site_is_refused"
+anchor = '''                        (isinstance(p, ast.Call) and self.wait_arg(p) is n)'''
+replacement = '''                        (isinstance(p, ast.Call) and n in p.args)'''
+
+[[mutant]]
+id = "P31"
+file = "scripts/clock_bounds.py"
+rule = "a sign check beside another use of a stored elapsed is a cost"
+test = "PyCensus.test_every_use_of_a_stored_elapsed_counts_wherever_it_is"
+anchor = '''            if (cls == "order" and (used or not order_ok)) or kind == "elapsed-use":'''
+replacement = '''            if (cls == "order" and not order_ok) or kind == "elapsed-use":'''
+
+[[mutant]]
+id = "P32"
+file = "scripts/clock_bounds.py"
+rule = "an order needs a pure stamp: every assignment of the start is `now()` (`limit = t0 + 5` gives a cost)"
+test = "PyCensus.test_a_measure_or_an_order_needs_its_proof"
+anchor = '''        order_ok = plain and isinstance(other, ast.Name) and pure.get(other.id, False)  # an order needs a plain name holding a pure stamp'''
+replacement = '''        order_ok = plain and isinstance(other, ast.Name)  # an order needs a plain name holding a pure stamp'''
+
+[[mutant]]
+id = "P33"
+file = "scripts/clock_bounds.py"
+rule = "a log whose receiver uses the value (`logs[took].info(…)`) is a use, not a log"
+test = "PyCensus.test_bindings_and_operands_are_proofs_too"
+anchor = '''        if names & self.names_in(f) or any(isinstance(z, ast.Call) for z in ast.walk(f)) \
+                or any(isinstance(a, ast.Name) and a.id in ("self", "cls") for a in handed):
+            return False'''
+replacement = '''        if any(isinstance(z, ast.Call) for z in ast.walk(f)) \
+                or any(isinstance(a, ast.Name) and a.id in ("self", "cls") for a in handed):
+            return False'''
+
+[[mutant]]
+id = "P34"
+file = "scripts/clock_bounds.py"
+rule = "a call outside every function (module level, a class body) is scanned like one inside"
+test = "PyCensus.test_bounds_behind_long_strings_and_multi_line_calls_are_seen"
+anchor = '''            if isinstance(n, ast.Call) and id(n) not in self.done:
+                self.scan_call(n)'''
+replacement = '''            if isinstance(n, ast.Call) and id(n) not in self.done and self.func_of(n) is not None:
+                self.scan_call(n)'''
+
+[[mutant]]
+id = "P35"
+file = "scripts/clock_bounds.py"
+rule = "one walk over the whole tree: a class body, a decorator, a default, a match case, a lambda"
+test = "PyCensus.test_every_region_of_the_tree_is_visited"
+anchor = '''        nodes = list(ast.walk(self.tree))  # one walk'''
+replacement = '''        nodes = [n for n in ast.walk(self.tree) if getattr(n, "lineno", 0) and self.func_of(n) is not None]  # one walk'''
+
+[[mutant]]
+id = "P36"
+file = "scripts/clock_bounds.py"
+rule = "an elapsed consumes its clock read only: a bound nested in the other operand keeps its site"
+test = "PyCensus.test_a_bound_nested_in_an_elapsed_and_the_module_as_a_value_are_seen"
+anchor = '''        self.mark(now)
+        scope = self.scope_of(node)'''
+replacement = '''        self.mark(node)
+        scope = self.scope_of(node)'''
+
+[[mutant]]
+id = "P37"
+file = "scripts/clock_bounds.py"
+rule = "the `time` module used as a value is a refused alias"
+test = "PyCensus.test_a_bound_nested_in_an_elapsed_and_the_module_as_a_value_are_seen"
+anchor = '''                    self.add(n, "unattributed", "time-alias", "time")  # the module as a value'''
+replacement = '''                    self.fs.accounted.add(n.lineno - 1)  # the module as a value'''
+
+[[mutant]]
+id = "P38"
+file = "scripts/clock_bounds.py"
+rule = "the clock-data marker is a comment, never text inside a string"
+test = "PyCensus.test_a_bound_nested_in_an_elapsed_and_the_module_as_a_value_are_seen"
+anchor = '''        return bool(re.search(r"clock-data:\s*\S", self.comments.get(lineno, "")))'''
+replacement = '''        return bool(re.search(r"clock-data:\s*\S", self.fs.raw[lineno - 1] if lineno - 1 < len(self.fs.raw) else ""))'''
+
+[[mutant]]
+id = "P39"
+file = "scripts/clock_bounds.py"
+rule = "an inner loop's break does not leave the outer loop"
+test = "PyCensus.test_windows_stay_windows_and_with_blocks_are_read_once"
+anchor = '''            if isinstance(n, (ast.For, ast.While, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                continue
+            todo.extend(ast.iter_child_nodes(n))'''
+replacement = '''            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                continue
+            todo.extend(ast.iter_child_nodes(n))'''
+
+[[mutant]]
+id = "P40"
+file = "scripts/clock_bounds.py"
+rule = "a stored elapsed compared later is judged at its comparison, with its bound, not as a bare use"
+test = "PyCensus.test_windows_stay_windows_and_with_blocks_are_read_once"
+anchor = '''            found = self.compare_ops(head, n, None) if head is not None else []'''
+replacement = '''            found = []'''
+[[mutant]]
+id = "P41"
+file = "scripts/clock_bounds.py"
+rule = "`not now() >= end` is the window's own clock test, not a state predicate"
+test = "PyCensus.test_windows_stay_windows_and_with_blocks_are_read_once"
+anchor = '''        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            return self.has_state(test.operand, name)'''
+replacement = '''        if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+            return True'''
+
+[[mutant]]
+id = "P42"
+file = "scripts/clock_bounds.py"
+rule = "a failure after a loop counts only when unconditional (not inside a nested `if`)"
+test = "PyCensus.test_windows_stay_windows_and_with_blocks_are_read_once"
+anchor = '''        for s in stmts:
+            if isinstance(s, ast.Raise):'''
+replacement = '''        for s in [n for st in stmts for n in ast.walk(st)]:
+            if isinstance(s, ast.Raise):'''
+
+[[mutant]]
+id = "P43"
+file = "scripts/clock_bounds.py"
+rule = "a default behind `/` pairs with its own parameter"
+test = "PyCensus.test_a_default_forwarded_to_no_site_is_refused"
+anchor = '''        positional = args.posonlyargs + args.args'''
+replacement = '''        positional = args.args'''
+
+[[mutant]]
+id = "P44"
+file = "scripts/clock_bounds.py"
+rule = "a Timer's delay given by keyword is a bound"
+test = "PyCensus.test_every_region_of_the_tree_is_visited"
+anchor = '''                if kw.arg == "interval":'''
+replacement = '''                if kw.arg == "interval_":'''
+
+[[mutant]]
+id = "P45"
+file = "scripts/clock_bounds.py"
+rule = "`from signal import alarm` makes `alarm(n)` a bound"
+test = "PyCensus.test_every_region_of_the_tree_is_visited"
+anchor = '''            elif isinstance(node, ast.ImportFrom) and node.module in PY_FROM:'''
+replacement = '''            elif isinstance(node, ast.ImportFrom) and node.module in ():'''
+
+[[mutant]]
+id = "P46"
+file = "scripts/clock_bounds.py"
+rule = "a stamp read by a nested callback or through an offset is accounted, not an unattributed token"
+test = "PyCensus.test_a_deadline_read_back_is_judged_as_the_elapsed_it_states"
+anchor = '''        pure = {ast.unparse(n): self.stamp(n, node) for n in ast.walk(other)
+                if isinstance(n, (ast.Name, ast.Attribute)) and self.deadline_of(ast.unparse(n), node) is None}'''
+replacement = '''        pure = {}'''
+
+[[mutant]]
+id = "P47"
+file = "scripts/clock_bounds.py"
+rule = "a second value stored under the name is a use: the loads may read either, so no measure"
+test = "PyCensus.test_a_measure_or_an_order_needs_its_proof"
+anchor = '''                    used = True  # a second value under the name: the loads may read either'''
+replacement = '''                    pass  # a second value under the name: the loads may read either'''
+
+[[mutant]]
+id = "P48"
+file = "scripts/clock_bounds.py"
+rule = "every load of the stored name in the function counts, nested functions included"
+test = "PyCensus.test_every_use_of_a_stored_elapsed_counts_wherever_it_is"
+anchor = '''        for n in ast.walk(scope):  # every load of the name in the function, nested functions included'''
+replacement = '''        for n in [x for x in ast.walk(scope) if isinstance(x, ast.Name) and self.func_of(x) is scope]:  # every load in the function'''
+
+[[mutant]]
+id = "P49"
+file = "scripts/clock_bounds.py"
+rule = "a stamp is consumed only when every load of its name is inside an elapsed (`mid - start` keeps the token)"
+test = "PyCensus.test_a_stamp_is_consumed_only_by_elapsed_reads"
+anchor = '''            consumed = bool(hits) and all(self.in_elapsed(n, tests=True) for n in loads)'''
+replacement = '''            consumed = bool(hits)'''
+
+[[mutant]]
+id = "P50"
+file = "scripts/clock_bounds.py"
+rule = "a stamp is pure only when every store of its name (an augmented assignment included) is `= now()`"
+test = "PyCensus.test_a_measure_or_an_order_needs_its_proof"
+anchor = '''            return consumed and all(any(n is h.targets[0] for h in hits) for n in stores)  # every store is `= now()`'''
+replacement = '''            return consumed  # every store is `= now()`'''
+
+[[mutant]]
+id = "P51"
+file = "scripts/clock_bounds.py"
+rule = "a deadline is found from a nested function through the enclosing functions and the module"
+test = "PyCensus.test_a_measure_or_an_order_needs_its_proof"
+anchor = '''        scopes = [a for a in self.ancestors(at) if isinstance(a, (ast.FunctionDef, ast.AsyncFunctionDef))] + [self.tree]
+        for scope in scopes:
+            key = scope.lineno if scope is not self.tree else 0'''
+replacement = '''        scopes = [a for a in self.ancestors(at) if isinstance(a, (ast.FunctionDef, ast.AsyncFunctionDef))][:1]
+        for scope in scopes:
+            key = scope.lineno if scope is not self.tree else 0'''
+
+[[mutant]]
+id = "P52"
+file = "scripts/clock_bounds.py"
+rule = "a name reused for a second window names, from each line, the latest deadline set above it"
+test = "PyCensus.test_windows_stay_windows_and_with_blocks_are_read_once"
+anchor = '''            above = [d for d in self.deadlines.get((key, name), []) if d[0] <= at.lineno]'''
+replacement = '''            above = self.deadlines.get((key, name), [])'''
+
+[[mutant]]
+id = "P53"
+file = "scripts/clock_bounds.py"
+rule = "a comparison around the clock or naming the deadline is the clock test, never a state"
+test = "PyCensus.test_windows_stay_windows_and_with_blocks_are_read_once"
+anchor = '''        return not self.now_in(test) and name not in self.names_in(test)'''
+replacement = '''        return True'''
+
+[[mutant]]
+id = "P54"
+file = "scripts/clock_bounds.py"
+rule = "a deadline is judged by the loops and ifs up to the next assignment of its name, not by a later window's"
+test = "PyCensus.test_windows_stay_windows_and_with_blocks_are_read_once"
+anchor = '''                if not (stmt.lineno < later.lineno < until or own_loop) or not isinstance(later, (ast.While, ast.If, ast.For)):'''
+replacement = '''                if not (stmt.lineno < later.lineno or own_loop) or not isinstance(later, (ast.While, ast.If, ast.For)):'''
+
+[[mutant]]
+id = "P55"
+file = "scripts/clock_bounds.py"
+rule = "a lambda's `timeout=` default is a site like a def's"
+test = "PyCensus.test_module_aliases_lambda_defaults_steps_and_joins"
+anchor = '''        for fn in self.funcs + [n for n in ast.walk(self.tree) if isinstance(n, ast.Lambda)]:  # every def and lambda'''
+replacement = '''        for fn in self.funcs:  # every def and lambda'''
+
+[[mutant]]
+id = "P56"
+file = "scripts/clock_bounds.py"
+rule = "`import signal as sig` makes `sig.alarm` the alarm"
+test = "PyCensus.test_module_aliases_lambda_defaults_steps_and_joins"
+anchor = '''                    elif a.name in PY_FROM and a.asname:
+                        self.mod_alias[a.asname] = a.name'''
+replacement = '''                    elif a.name in PY_FROM and a.asname:
+                        pass'''
+
+[[mutant]]
+id = "P57"
+file = "scripts/clock_bounds.py"
+rule = "a count-bounded poll over `range(a, b, step)` counts its iterations, not its last argument"
+test = "PyCensus.test_module_aliases_lambda_defaults_steps_and_joins"
+anchor = '''                count = str(len(range(*map(int, rargs)))) if rargs and all(a.isdigit() for a in rargs) else ", ".join(rargs)'''
+replacement = '''                count = rargs[-1] if rargs and all(a.isdigit() for a in rargs) else ", ".join(rargs)'''
+
+[[mutant]]
+id = "P58"
+file = "scripts/clock_bounds.py"
+rule = "a remainder's bound keeps its arithmetic grouped: `limit - now() > 2 + 1` with x = 5 is 2 s, not 4 s"
+test = "PyCensus.test_module_aliases_lambda_defaults_steps_and_joins"
+anchor = '''                return [(PY_FLIP[op], f"({x}) - ({b})") for op, b in ops]'''
+replacement = '''                return [(PY_FLIP[op], f"{x} - {b}") for op, b in ops]'''
+
+[[mutant]]
+id = "P59"
+file = "scripts/clock_bounds.py"
+rule = "a log whose argument holds a call at any depth around or beside the value (`print(fmt(took))`, `print(self.check(took).label)`) is a use"
+test = "PyCensus.test_stamps_logs_and_windows_are_proved_over_every_store_and_load"
+anchor = '''            if names & self.names_in(a) and any(isinstance(z, (ast.Call, ast.NamedExpr, ast.Yield, ast.YieldFrom, ast.Await)) for z in ast.walk(a)):'''
+replacement = '''            if names & self.names_in(a) and isinstance(a, ast.Call):'''
+
+[[mutant]]
+id = "P60"
+file = "scripts/clock_bounds.py"
+rule = "a loop on the clock alone is a deadline when its exit fails (`while … else: self.fail()`), a window otherwise"
+test = "PyCensus.test_windows_stay_windows_and_with_blocks_are_read_once"
+anchor = '''                    failing |= self.has_state(test, name) or self.fails_after(later)'''
+replacement = '''                    failing |= self.has_state(test, name)'''
+
+[[mutant]]
+id = "P61"
+file = "scripts/clock_bounds.py"
+rule = "an `if` on a deadline is a liveness bound only when its body fails; a log is a window"
+test = "PyCensus.test_windows_stay_windows_and_with_blocks_are_read_once"
+anchor = '''                    failing |= self.fails(later.body)'''
+replacement = '''                    failing = True'''
+
+[[mutant]]
+id = "P62"
+file = "scripts/clock_bounds.py"
+rule = "an attribute or module target is a cost at the store, never followed as a measure"
+test = "PyCensus.test_a_measure_or_an_order_needs_its_proof"
+anchor = '''            and isinstance(stmt.targets[0], ast.Name) and scope is not self.tree'''
+replacement = '''            and isinstance(stmt.targets[0], ast.Name)'''
+
+[[mutant]]
+id = "P63"
+file = "scripts/clock_bounds.py"
+rule = "a `global` or `nonlocal` start's loads are the whole file's (a stamp asserted in tearDown keeps its token)"
+test = "PyCensus.test_stamps_logs_and_windows_are_proved_over_every_store_and_load"
+anchor = '''            if isinstance(start, ast.Name) and not self.shared(start.id) else [self.tree]'''
+replacement = '''            if isinstance(start, ast.Name) else [self.tree]'''
+
+[[mutant]]
+id = "P64"
+file = "scripts/clock_bounds.py"
+rule = "an attribute stamp is matched by its last component whatever the receiver (`self.start`, `r.start`)"
+test = "PyCensus.test_stamps_logs_and_windows_are_proved_over_every_store_and_load"
+anchor = '''        if isinstance(start, ast.Attribute):
+            return isinstance(n, ast.Attribute) and n.attr == start.attr'''
+replacement = '''        if isinstance(start, ast.Attribute):
+            return isinstance(n, ast.Attribute) and ast.unparse(n) == ast.unparse(start)'''
+
+[[mutant]]
+id = "P65"
+file = "scripts/clock_bounds.py"
+rule = "a deadline is a stamp only when every load, on any line (a nested def written above included), is an elapsed"
+test = "PyCensus.test_stamps_logs_and_windows_are_proved_over_every_store_and_load"
+anchor = '''            loads = [n for n in ast.walk(wide) if isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load)]'''
+replacement = '''            loads = [n for n in ast.walk(wide) if isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load) and n.lineno > stmt.lineno]'''
+
+[[mutant]]
+id = "P66"
+file = "scripts/clock_bounds.py"
+rule = "a `global` deadline's loads are the whole file's"
+test = "PyCensus.test_stamps_logs_and_windows_are_proved_over_every_store_and_load"
+anchor = '''            wide = self.tree if self.shared(name) else scope'''
+replacement = '''            wide = scope'''
+
+[[mutant]]
+id = "P67"
+file = "scripts/clock_bounds.py"
+rule = "a method of `self` or `cls` named like a log is a test helper, not a log"
+test = "PyCensus.test_stamps_logs_and_windows_are_proved_over_every_store_and_load"
+anchor = '''        if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in ("self", "cls"):
+            return False'''
+replacement = '''        if isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in ("self", "cls"):
+            pass'''
+
+[[mutant]]
+id = "P68"
+file = "scripts/clock_bounds.py"
+rule = "a name stored in a class body inside a function is no plain local: a cost"
+test = "PyCensus.test_stamps_logs_and_windows_are_proved_over_every_store_and_load"
+anchor = '''            and not any(isinstance(a, ast.ClassDef) and self.func_of(a) is scope for a in self.ancestors(stmt))  # a class body in a function is no local'''
+replacement = '''            and True  # a class body in a function is no local'''
+
+[[mutant]]
+id = "P69"
+file = "scripts/clock_bounds.py"
+rule = "a deadline consumes only the clock reads compared with its name: another elapsed in the same test keeps its site"
+test = "PyCensus.test_stamps_logs_and_windows_are_proved_over_every_store_and_load"
+anchor = '''                    if isinstance(cmp, ast.Compare) and name in self.names_in(cmp):'''
+replacement = '''                    if isinstance(cmp, ast.Compare):'''
+
+[[mutant]]
+id = "P70"
+file = "scripts/clock_bounds.py"
+rule = "a name's life ends at its next assignment in the same block, not in another branch"
+test = "PyCensus.test_stamps_logs_and_windows_are_proved_over_every_store_and_load"
+anchor = '''            until = min([s.lineno for s in block if s.lineno > stmt.lineno and isinstance(s, ast.Assign)'''
+replacement = '''            until = min([s.lineno for s in self.statements(scope) if s.lineno > stmt.lineno and isinstance(s, ast.Assign)'''
+
+[[mutant]]
+id = "P71"
+file = "scripts/clock_bounds.py"
+rule = "a deadline extended inside its own poll loop is judged by that loop"
+test = "PyCensus.test_stamps_logs_and_windows_are_proved_over_every_store_and_load"
+anchor = '''                own_loop = isinstance(later, (ast.While, ast.For)) and stmt in self.statements(later)  # extended inside'''
+replacement = '''                own_loop = False  # extended inside'''
+
+[[mutant]]
+id = "P72"
+file = "scripts/clock_bounds.py"
+rule = "a constant in a loop test (`and True`) is no state"
+test = "PyCensus.test_stamps_logs_and_windows_are_proved_over_every_store_and_load"
+anchor = '''        if isinstance(test, ast.Constant):
+            return False'''
+replacement = '''        if isinstance(test, ast.Constant):
+            return True'''
+
+[[mutant]]
+id = "P73"
+file = "scripts/clock_bounds.py"
+rule = "a comparison naming the deadline (`t < end`) is the clock test, not a state"
+test = "PyCensus.test_stamps_logs_and_windows_are_proved_over_every_store_and_load"
+anchor = '''        return not self.now_in(test) and name not in self.names_in(test)'''
+replacement = '''        return not self.now_in(test)'''
+
+[[mutant]]
+id = "P74"
+file = "scripts/clock_bounds.py"
+rule = "a loop's `else:` runs once after it: a sleep there is no poll interval"
+test = "PyCensus.test_stamps_logs_and_windows_are_proved_over_every_store_and_load"
+anchor = '''            if isinstance(a, (ast.For, ast.While)) and prev not in a.orelse:'''
+replacement = '''            if isinstance(a, (ast.For, ast.While)):'''
+
+[[mutant]]
+id = "P75"
+file = "scripts/clock_bounds.py"
+rule = "an augmented deadline (`limit += 60`) has no value"
+test = "PyCensus.test_stamps_logs_and_windows_are_proved_over_every_store_and_load"
+anchor = '''            if any(isinstance(n, ast.AugAssign) and self.same(n.target, target) for n in ast.walk(wide)):
+                x = f"{x} += …"  # the deadline moves later: no value'''
+replacement = '''            if False:
+                x = f"{x} += …"  # the deadline moves later: no value'''
+
+[[mutant]]
+id = "P76"
+file = "scripts/clock_bounds.py"
+rule = "a parameter binds its name: a start named like a parameter is that parameter, of unknown value (`ast.arg`)"
+test = "PyCensus.test_bindings_and_operands_are_proofs_too"
+anchor = '''        if isinstance(n, ast.arg):
+            return {n.arg}'''
+replacement = '''        if isinstance(n, ast.arg):
+            return set()'''
+
+[[mutant]]
+id = "P77"
+file = "scripts/clock_bounds.py"
+rule = "an import binds its name (`from tool import x as start`): no pure stamp"
+test = "PyCensus.test_bindings_and_operands_are_proofs_too"
+anchor = '''        if isinstance(n, ast.alias):
+            return {n.asname or n.name.split(".")[0]}'''
+replacement = '''        if isinstance(n, ast.alias):
+            return set()'''
+
+[[mutant]]
+id = "P78"
+file = "scripts/clock_bounds.py"
+rule = "`except … as start`, a `def`, a `class` or a match capture binds its name: no pure stamp"
+test = "PyCensus.test_every_row_of_the_binding_catalogue_holds"
+anchor = '''        if isinstance(n, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return {n.name} - {None}'''
+replacement = '''        if isinstance(n, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            return set()'''
+
+[[mutant]]
+id = "P79"
+file = "scripts/clock_bounds.py"
+rule = "a stamp's purity reads every binder of the name, not only the `Store`/`Del` contexts"
+test = "PyCensus.test_bindings_and_operands_are_proofs_too"
+anchor = '''            stores = (self.binders if scope is self.tree and self.shared(start.id) else self.own_binders)(scope, start.id) \
+                if isinstance(start, ast.Name) else \
+                [n for n in ast.walk(scope) if self.same(n, start) and isinstance(n.ctx, (ast.Store, ast.Del))]  # a shared name: the file's'''
+replacement = '''            stores = [n for n in ast.walk(scope) if self.same(n, start) and isinstance(n.ctx, (ast.Store, ast.Del))]'''
+
+[[mutant]]
+id = "P80"
+file = "scripts/clock_bounds.py"
+rule = "a function that binds a deadline's name otherwise (a parameter) hides the outer deadline from its loops"
+test = "PyCensus.test_bindings_and_operands_are_proofs_too"
+anchor = '''            if self.binders(scope, name):
+                return None  # bound here by something else: not an outer deadline'''
+replacement = '''            if False:
+                return None  # bound here by something else: not an outer deadline'''
+
+[[mutant]]
+id = "P81"
+file = "scripts/clock_bounds.py"
+rule = "a load is inside an elapsed only through `+`/`-` arithmetic: handed to a call first, it leaves the proof"
+test = "PyCensus.test_bindings_and_operands_are_proofs_too"
+anchor = '''            if not (isinstance(a, ast.BinOp) and isinstance(a.op, (ast.Add, ast.Sub))):
+                return False'''
+replacement = '''            if isinstance(a, ast.stmt):
+                return False'''
+
+[[mutant]]
+id = "P82"
+file = "scripts/clock_bounds.py"
+rule = "a log reached through a call (`super().log(took)`) or handed `self`/`cls` (`T.log(self, took)`) is a use"
+test = "PyCensus.test_bindings_and_operands_are_proofs_too"
+anchor = '''        if names & self.names_in(f) or any(isinstance(z, ast.Call) for z in ast.walk(f)) \
+                or any(isinstance(a, ast.Name) and a.id in ("self", "cls") for a in handed):
+            return False'''
+replacement = '''        if names & self.names_in(f):
+            return False'''
+
+[[mutant]]
+id = "P83"
+file = "scripts/clock_bounds.py"
+rule = "a walrus, a `yield` or an `await` around the value in a log argument is a use (`print(d := took)`)"
+test = "PyCensus.test_bindings_and_operands_are_proofs_too"
+anchor = '''            if names & self.names_in(a) and any(isinstance(z, (ast.Call, ast.NamedExpr, ast.Yield, ast.YieldFrom, ast.Await)) for z in ast.walk(a)):'''
+replacement = '''            if names & self.names_in(a) and any(isinstance(z, ast.Call) for z in ast.walk(a)):'''
+
+[[mutant]]
+id = "P84"
+file = "scripts/clock_bounds.py"
+rule = "a nested function's or a class body's bindings are its own, not the enclosing function's (`own_binders`)"
+test = "PyCensus.test_every_row_of_the_binding_catalogue_holds"
+anchor = '''            if home is scope and not any(isinstance(a, ast.ClassDef) and self.func_of(a) is scope and a is not n for a in self.ancestors(n)):'''
+replacement = '''            if True:'''
+
+[[mutant]]
+id = "P85"
+file = "scripts/clock_bounds.py"
+rule = "a deadline rebound by its scope before the loop (`end = tool.rounds()`) no longer bounds it"
+test = "PyCensus.test_every_row_of_the_binding_catalogue_holds"
+anchor = '''                if any(last[0] < n.lineno <= at.lineno and self.stmt_of(n).lineno not in set_at'''
+replacement = '''                if False and any(last[0] < n.lineno <= at.lineno and self.stmt_of(n).lineno not in set_at'''
+
+[[mutant]]
+id = "P86"
+file = "scripts/clock_bounds.py"
+rule = "an order stands on a plain name only: an attribute (`job.expires`) may be set by a tool"
+test = "PyCensus.test_every_row_of_the_binding_catalogue_holds"
+anchor = '''        order_ok = plain and isinstance(other, ast.Name) and pure.get(other.id, False)  # an order needs a plain name holding a pure stamp'''
+replacement = '''        order_ok = plain and pure.get(ast.unparse(other), False)  # an order needs a plain name holding a pure stamp'''
+
+[[mutant]]
+id = "P87"
+file = "scripts/clock_bounds.py"
+rule = "a log handed `self` or `cls` by keyword or in a starred list is a helper"
+test = "PyCensus.test_every_row_of_the_binding_catalogue_holds"
+anchor = '''        handed = [e for a in args for e in (a.elts if isinstance(a, (ast.List, ast.Tuple)) else [a.value] if isinstance(a, ast.Starred) else [a])]'''
+replacement = '''        handed = list(stmt.value.args)'''
+
+[[mutant]]
+id = "P88"
+file = "scripts/clock_bounds.py"
+rule = "a membership or identity test beside a comparison (`0 <= took in FAST`) is another use, not an order"
+test = "PyCensus.test_every_row_of_the_binding_catalogue_holds"
+anchor = '''                    if op == "in":
+                        if is_subject(a) or is_subject(b):
+                            ops.append(("in", ast.unparse(b if is_subject(a) else a)))
+                        continue'''
+replacement = '''                    if op == "in":
+                        continue'''
+
+[[mutant]]
+id = "P89"
+file = "scripts/clock_bounds.py"
+rule = "an `in` among the operators classifies the elapsed as a cost `elapsed-use`, never by the other bound"
+test = "PyCensus.test_every_row_of_the_binding_catalogue_holds"
+anchor = '''    if "in" in o:
+        return "cost", "elapsed-use"  # a membership or identity test beside the comparison: another use'''
+replacement = '''    if False:
+        return "cost", "elapsed-use"  # a membership or identity test beside the comparison: another use'''
+
+[[mutant]]
+id = "P90"
+file = "scripts/clock_bounds.py"
+rule = "a chained alias (`nap = rest = time.sleep`) binds every target"
+test = "PyCensus.test_every_row_of_the_binding_catalogue_holds"
+anchor = '''                values = node.value.elts if isinstance(node.value, ast.Tuple) and len(targets) == len(node.value.elts) else [node.value] * len(targets)'''
+replacement = '''                values = node.value.elts if isinstance(node.value, ast.Tuple) and len(targets) == len(node.value.elts) else [node.value]'''
+
+[[mutant]]
+id = "P91"
+file = "scripts/clock_bounds.py"
+rule = "a `global` or `nonlocal` name's bindings are the whole file's, judged at the module"
+test = "PyCensus.test_stamps_logs_and_windows_are_proved_over_every_store_and_load"
+anchor = '''            stores = (self.binders if scope is self.tree and self.shared(start.id) else self.own_binders)(scope, start.id) \
+                if isinstance(start, ast.Name) else \
+                [n for n in ast.walk(scope) if self.same(n, start) and isinstance(n.ctx, (ast.Store, ast.Del))]  # a shared name: the file's'''
+replacement = '''            stores = self.own_binders(scope, start.id) \
+                if isinstance(start, ast.Name) else \
+                [n for n in ast.walk(scope) if self.same(n, start) and isinstance(n.ctx, (ast.Store, ast.Del))]  # a shared name: the file's'''

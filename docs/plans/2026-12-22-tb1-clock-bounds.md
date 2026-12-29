@@ -527,7 +527,9 @@ their test or lifted into a config, then `frontend/e2e` (502), `frontend/e2e/ux`
   and timed windows waits on a state; then Biome's `noPlaywrightWaitForTimeout` is turned on.
 
 Out of the census, filed elsewhere: the netsim judge's timing bounds (audit zone 6, NC2b), `go test -timeout` flags
-in mise tasks (the binary's bound, under FR1's caps; read here only as the Go nesting bound), Python tooling tests.
+in mise tasks (the binary's bound, under FR1's caps; read here only as the Go nesting bound). The Python tooling
+tests entered the census with TB2a (2026-12-29, `docs/plans/2026-12-29-tb2a-clock-census-python.md`): slices **TB2b** (Python cost
+and misuse) and **TB2c** (Python liveness and unattributed), the same rule, `lang: "py"` in the ledger.
 
 ## Rejected alternatives
 
