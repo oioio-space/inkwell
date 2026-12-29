@@ -6,7 +6,7 @@
       "command": "timeout -k 5 20 python3 -I - <<'PY'\nimport pathlib, re, sys\nbad = []\nnorm = lambda s: re.sub(r\"\\s+\", \" \", s)\nwhole = pathlib.Path(\"docs/protocol/spec.md\").read_text()\nsec = whole.split(\"### 8.2 \", 1)[-1].split(\"### 8.3 \", 1)[0]\nn = norm(sec)\nneed = {\n    \"\u00a78.2.1: the replacement criterion is the admission lock\":\n        \"**remplace** sa requ\u00eate pr\u00e9c\u00e9dente qui attend le verrou d'admission et que l'h\u00f4te n'a pas encore commenc\u00e9 \u00e0 d\u00e9cider\",\n    \"\u00a78.2.1: the three waiters\":\n        \"Attendent ce verrou : un Redeem, l'Ask d'un membre (d\u00e9cid\u00e9 sans demander \u00e0 personne, IV-2) et un Ask qu'une \"\n        \"personne a accept\u00e9 ; l'Ask d'un inconnu n'y entre qu'\u00e0 l'accord et, d'ici l\u00e0, ne remplace rien.\",\n    \"\u00a78.2.1: Busy for a stranger's second Ask\":\n        \"Un Ask d'un inconnu dont un Ask attend d\u00e9j\u00e0 la r\u00e9ponse d'une personne re\u00e7oit `3 Busy` (le premier finit par IV-4)\",\n    \"IV-3's opening names a member's Ask\":\n        \"L'h\u00f4te d\u00e9cide les Redeem, les Ask d'un membre et les Ask accept\u00e9s **un \u00e0 la fois**\",\n    \"\u00a78.2.5: the machine's IV-3 arrow\":\n        \"lue \u2500\u2500\u25ba (Redeem, Ask d'un membre) d\u00e9cision IV-3 \u2500\u2500\u25ba Welcome | Refused\",\n}\nbad += [k for k, v in need.items() if v not in n]\nfor gone in (\"Cela vaut pour Redeem\", \"L'h\u00f4te d\u00e9cide les Redeem et les Ask accept\u00e9s\"):\n    if gone in norm(whole):\n        bad.append(f\"spec.md: the old wording \u00ab {gone} \u00bb is still there\")\nif \"# Bloc MB2 :\" not in pathlib.Path(\"docs/protocol/CHANGES.md\").read_text():\n    bad.append(\"CHANGES.md: no \u00ab Bloc MB2 \u00bb entry\")\nplan = pathlib.Path(\"docs/plans/2026-12-22-mb1-member-budget-test.md\").read_text()\nif \"MB2\" not in plan.split(\"## Open points\", 1)[-1].split(\"## Sources\", 1)[0]:\n    bad.append(\"MB1 plan: the open point does not carry MB2\")\nsys.exit(f\"MB2 spec: {bad}\" if bad else 0)\nPY",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 0.20542194694280624,
+      "duration_seconds": 0.06119922400012001,
       "log": "gates/MB2/spec.log"
     },
     {
@@ -14,7 +14,7 @@
       "command": "rc=0\nmkdir -p .task/mb2\nINKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^IV1' ./scripts/heavy.sh --timeout -k 10 1200 ./scripts/tla-check.sh > .task/mb2/tla.log 2>&1 || rc=$?\ngrep -q 'IV1MemberAskNoSupersede: violation detected (SupersededSilent)' .task/mb2/tla.log || { echo \"MB2 tla: no IV1MemberAskNoSupersede run violating SupersededSilent\"; rc=1; }\nfor s in IV1Redeem IV1Ask IV1Reinvite IV1PQRedeem IV1PQAsk; do\n  grep -q \"$s: no error (exhaustive, liveness checked)\" .task/mb2/tla.log || { echo \"MB2 tla: $s is not exhaustively green\"; rc=1; }\ndone\nn=$(grep -c '\u2713 IV1' .task/mb2/tla.log)\n[ \"$n\" -eq 101 ] || { echo \"MB2 tla: $n IV1 runs instead of 101\"; rc=1; }\ntail -n 12 .task/mb2/tla.log\nexit $rc",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 809.323994994862,
+      "duration_seconds": 271.8073010899998,
       "log": "gates/MB2/tla.log"
     },
     {
@@ -22,7 +22,7 @@
       "command": "timeout -k 5 20 python3 -I - <<'PY'\nimport pathlib, re, sys\nbad = []\nread = lambda p: pathlib.Path(p).read_text() if pathlib.Path(p).is_file() else \"\"\ninv = read(\"docs/protocol/tla/Invitation.tla\")\nif len(re.findall(r\"^Enqueue\\(d, s\\) ==$\", inv, re.M)) != 1:\n    bad.append(\"Invitation.tla: no Enqueue(d, s)\")\nif inv.count(\"/\\\\ Enqueue(d, s)\") != 2:\n    bad.append(\"Invitation.tla: Enqueue is not called by exactly the Redeem and member's-Ask branches\")\nif len(re.findall(r\"^SupersededSilent == ~supersededDecided$\", inv, re.M)) != 1:\n    bad.append(\"Invitation.tla: no SupersededSilent invariant\")\nif \"supersededDecided' = (supersededDecided \\\\/ (newest[d] # s /\\\\ KeyOK(d, s)))\" not in inv:\n    bad.append(\"Invitation.tla: HostCommit does not record a superseded decision\")\nif \"newest' = [newest EXCEPT ![d] = s]\" not in inv:\n    bad.append(\"Invitation.tla: Enqueue does not track the newest request\")\nmut = read(\"docs/protocol/tla/mutants/InvitationMemberAskNoSupersede.cfg\")\nsound = read(\"docs/protocol/tla/InvitationAsk.cfg\")\nstrip = lambda t: [re.sub(r\"\\\\\\*.*\", \"\", l).strip() for l in t.splitlines()]\noverrides = [l for l in strip(mut) if \" <- \" in l]\nif overrides != [\"Supersedes <- Off\"]:\n    bad.append(f\"mutants/InvitationMemberAskNoSupersede.cfg: overrides {overrides} instead of Supersedes <- Off alone\")\nconsts = lambda t: sorted(l for l in strip(t) if re.fullmatch(r\"\\w+ = .+\", l))\nif consts(mut) != consts(sound):\n    bad.append(\"mutants/InvitationMemberAskNoSupersede.cfg: constants differ from InvitationAsk.cfg\")\nif \"MI22\" not in read(\"docs/protocol/tla/mutants/InvitationMutants.tla\"):\n    bad.append(\"mutants/InvitationMutants.tla: no MI22 note\")\nif not re.search(r\"^MemberAskNoSupersede SupersededSilent$\", read(\"scripts/tla-check.sh\"), re.M):\n    bad.append(\"tla-check.sh: the mutant is not registered\")\nfor cfg in (\"InvitationRedeem\", \"InvitationAsk\", \"InvitationReinvite\", \"InvitationPQRedeem\", \"InvitationPQAsk\"):\n    if not re.search(r\"^  SupersededSilent$\", read(f\"docs/protocol/tla/{cfg}.cfg\"), re.M):\n        bad.append(f\"{cfg}.cfg: S13 not in INVARIANTS\")\nrd = read(\"docs/protocol/tla/README.md\")\nif \"SupersededSilent\" not in rd or \"MemberAskNoSupersede\" not in rd:\n    bad.append(\"README.md: no S13 or MI22 row\")\nsys.exit(f\"MB2 structure: {bad}\" if bad else 0)\nPY",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 0.1210289599839598,
+      "duration_seconds": 0.03466473499975109,
       "log": "gates/MB2/structure.log"
     },
     {
@@ -30,7 +30,7 @@
       "command": "./scripts/heavy.sh timeout -k 10 120 python3 -m unittest scripts/tla_shards_test.py",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 9.356261529959738,
+      "duration_seconds": 2.329765043000407,
       "log": "gates/MB2/tooling.log"
     },
     {
@@ -38,7 +38,7 @@
       "command": "cd protocol && ../scripts/heavy.sh --timeout -k 10 300 go test -count=1 -timeout=240s ./...",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 120.43760706204921,
+      "duration_seconds": 35.76198839500012,
       "log": "gates/MB2/protocol.log"
     },
     {
@@ -46,7 +46,7 @@
       "command": "timeout -k 10 600 mise run lint",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 13.163283695001155,
+      "duration_seconds": 4.032479431999491,
       "log": "gates/MB2/lint.log"
     },
     {
@@ -54,7 +54,7 @@
       "command": "timeout -k 10 60 mise run inventory",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 11.500668318010867,
+      "duration_seconds": 7.523816344000807,
       "log": "gates/MB2/inventory.log"
     },
     {
@@ -62,7 +62,7 @@
       "command": "timeout -k 10 180 python3 -I scripts/candidate_run.py MB2",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 1.9477301500737667,
+      "duration_seconds": 1.4367534719995092,
       "log": "gates/MB2/github.log"
     },
     {
@@ -70,7 +70,7 @@
       "command": "timeout -k 5 20 python3 -I - <<'PY'\nimport pathlib, re, sys\nmiss = []\np = pathlib.Path(\"gates/MB2/SIMPLIFY.md\")\nt = p.read_text() if p.is_file() else \"\"\nmiss += [f\"{p}: {h}\" for h in [\"## Applied\", \"## Set aside\", \"## Verified\"] if h not in t]\nif not any(l.startswith(\"Reviewer: \") and l[10:].strip() for l in t.splitlines()):\n    miss.append(f\"{p}: Reviewer: line\")\nr = pathlib.Path(\"gates/MB2/REVIEW.md\")\nrt = r.read_text() if r.is_file() else \"\"\nfor part in (\"## Specification\", \"## Code\"):\n    sec = rt.split(part, 1)[1].split(\"\\n## \", 1)[0] if part in rt else \"\"\n    if not re.search(r\"^Verdict: ACCEPT\", sec, re.M):\n        miss.append(f\"{r}: {part} without \u00ab Verdict: ACCEPT \u00bb\")\n    if not re.search(r\"^Reviewer: \\S\", sec, re.M):\n        miss.append(f\"{r}: {part} without a \u00ab Reviewer: \u00bb line\")\nsys.exit(f\"MB2 simplify-report: {miss}\" if miss else 0)\nPY",
       "status": "pass",
       "exit_code": 0,
-      "duration_seconds": 0.11890749097801745,
+      "duration_seconds": 0.03364498300015839,
       "log": "gates/MB2/simplify-report.log"
     }
   ],
@@ -87,29 +87,29 @@
   },
   "sha256": {
     "gates/MB2/FREEZE.md": "4c1a71fc8e1bb0b913711046b31299d8464ac856477f536697091568b905d430",
-    "gates/MB2/GITHUB.md": "6d94c6463bac8394b61f8a323b4a3ee837d6c422f57046c721ba3aa367fcf7e0",
-    "gates/MB2/REHEARSAL.md": "9f2c24fd87e79e400ef940455c6ef7ef1142184e20debc4b01a778b84a42eaff",
+    "gates/MB2/GITHUB.md": "4de29be588108e4b651bd4f4e1429d9fef55d3ee226a721478cf7ddd18b2ec36",
+    "gates/MB2/REHEARSAL.md": "32f44b922a282dcd6be0033ba88cfa33e740bdcef384392c8e15a592dac429c5",
     "gates/MB2/REVIEW.md": "6951888ec87c899a1f6826563dc46567fd68669ef595cce71df791c9ecdaf5a4",
     "gates/MB2/SIMPLIFY.md": "092faffe68c16e42647576ea7c41b31f250a9432ee1e0939ea6249652f1f6642",
     "gates/MB2/base-guard.log": "50ea50faefbce25f3d43fad7d8655c2dd9cc658fae655e06ef3c70070978c829",
     "gates/MB2/github.log": "dbd23db9cde288f45fc7556c1d8452b003c7b5a85609fe2a19a562dc1e50c3df",
     "gates/MB2/inventory.log": "a0974dccf94599785fd5913f43b25fcd85a3c7b2399541d19d0c69e182d967fc",
-    "gates/MB2/lint.log": "8a65c8b8f6bb413567b00ffd9966794a7865d9291a150d2b36a4c2fb58ae9cda",
-    "gates/MB2/protocol.log": "80bf603dce894f534b405f9a34121d19661a106e96e7c402729f051a8eb38c94",
-    "gates/MB2/resume/github.json": "d9723d5c0dad0500b216f07d05081f77ee8ed9bfe2ae3e91aa3efc923254bb41",
-    "gates/MB2/resume/inventory.json": "14d5e2c50c6a651ddd6c11258f43d21375091b8e4c60a75782b5dd301ea098c3",
-    "gates/MB2/resume/lint.json": "083a1d8e57fdd99c94b1e73b4d275c640faed296d442ed77b937e72af8124d30",
-    "gates/MB2/resume/protocol.json": "05cc7d82dfdf5a7220d3a999f84e9cbd2f237353cebf78130a545564596da655",
-    "gates/MB2/resume/simplify-report.json": "906c92aee09822c54e946127ca4a4b7b7a81c74c5e95f94e3c0f66effaac4701",
-    "gates/MB2/resume/spec.json": "23a439a9fa175b61d74b7df4ef38521c5278aced77dba8ec4ebc3c5530274a1a",
-    "gates/MB2/resume/structure.json": "475482a1a6da9d1e9a91bfa2945c6e7edb80a793c048fc9d50c1252dfdabdcc2",
-    "gates/MB2/resume/tla.json": "48767cee5a969ad94f135458d622891dd266d9653be384e6675432c417161a31",
-    "gates/MB2/resume/tooling.json": "6514cb13e4f4c05930ca71eda946fcce6f73c63b47ed9235eca08a431ae85eff",
+    "gates/MB2/lint.log": "a0b94b15c5301845e2e75ebc09078a96628ce991b22659872e988fefe35f4303",
+    "gates/MB2/protocol.log": "991a10c71b93b17de2a0dcc4a4e31160aae1ef234295bce1f06370accd11f349",
+    "gates/MB2/resume/github.json": "5abd1e53d99fa44ece42483d8b3ebc7ec51c15a14cc6c42140f3a9ca2aed26fc",
+    "gates/MB2/resume/inventory.json": "f19341dcb6ebe4599fa348450095ff962d41ce4f7d1d69da80e7e603d31526d0",
+    "gates/MB2/resume/lint.json": "a5c3046483c65a27fbf5c1300f09fe70376c96d10e04dea582b807ffea3a8729",
+    "gates/MB2/resume/protocol.json": "24ad4a2dabb4b4208b119c6ff4a32eb33864745abde8c2134d1bf36db4b35be7",
+    "gates/MB2/resume/simplify-report.json": "ec4ca80475830eb596b821c2d643c4bb2da8bd1e8e310d42a227570f5c525bd9",
+    "gates/MB2/resume/spec.json": "ecea683329b73a09352a0790ddec92ab33b30f44670839bb44f2226d87735d93",
+    "gates/MB2/resume/structure.json": "0ea30ad886ab6300a85542ca8e709035ad85ac244cf90cc3e1de26174787a79c",
+    "gates/MB2/resume/tla.json": "4efb030929ebbc47832f7af6c73a0921adb083fe879d65797ab59e6006e040af",
+    "gates/MB2/resume/tooling.json": "e9ae88daddf445f9817e209ac4e65514adb4782574ec11ec7371a7b566cc9e7b",
     "gates/MB2/simplify-report.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "gates/MB2/spec.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "gates/MB2/structure.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "gates/MB2/tla.log": "5649134d490fdd48fb010cc2aa234c176fd37e8fbfba15904efa013497383802",
-    "gates/MB2/tooling.log": "f52b531d7a6ed9b895f39d6f4da1cec283e7ba668170c08fc829b0ac13a3105b"
+    "gates/MB2/tooling.log": "fcd33d1b73725349589fb2d61cf56a8e23fac67ce2b8ad634679bb7e5b687a71"
   },
   "status": "pass",
   "deferrals": [],
@@ -117,14 +117,14 @@
   "deferred_obligations": [],
   "base_guard": {
     "ref": "main",
-    "base": "40d9eeaec7f9d9b3283dbc6a920cb94aa2b4107f",
+    "base": "8cfb15f2c4441d6831544c4fd8f259c3c9d2e0ab",
     "source_sha256": "4b3646d6b7af45f9dc454cf9aed01a7ca9d6e75d96f241894a83633533657d91",
     "exit_code": 0,
     "status": "pass",
     "log": "gates/MB2/base-guard.log"
   },
   "runner": {
-    "source": "base 40d9eeaec7f9d9b3283dbc6a920cb94aa2b4107f",
+    "source": "base 8cfb15f2c4441d6831544c4fd8f259c3c9d2e0ab",
     "sha256": "aad5da553027d6aa408d6669da0f1c0ff4c945fc92ba700bd76cbf77376d0c73"
   },
   "guard_overrides": [
