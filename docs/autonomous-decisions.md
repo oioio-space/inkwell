@@ -1704,3 +1704,23 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   one hour with two review rounds. The digest pin (a normalised SHA-256 of the file, with the change undone, equal to
   `main`'s) is a reusable pattern for test-only changes; a candidate for the `new-gate` skill, stated here as a lesson and
   not filed as an item.
+
+## 2026-12-29 — LOB2 retrospective: the in-process loader check, durations, slips, what each one becomes
+
+- Decision: LOB2's retrospective (rule « Amélioration continue ») records the slips and the artefact each one became; the
+  block closes with `gates/LOB2.json` 12/12, freeze `4f20249c`, witness `60c3d1fe`, candidate run `52606204713`.
+- Durations: specification 18:50 to 20:52, with two blind Opus review rounds (round 1 REJECT with 4 must-fix; round 2 REJECT
+  on one comment line, M5); implementation by Sonnet 20:48 to 20:52; rehearsal 20:52 to 20:56 (one run, 0 findings); freeze
+  20:57; `/simplify` 20:57 to 20:59 (8 cleanups in `check.go`); blind code review 20:59 to 21:04 (ACCEPT, 2 should applied);
+  witness commit 21:06; `done` and the candidate after it.
+- Slip (a): a comment in a gate criterion that contained « go test » tripped rule G-3 of `scripts/gate.py`, which reads the
+  words as a hand-named test run, so the gate could not start. It became an item of GI1 (`PROGRESS.md`, still open): G-3 will ignore
+  TOML comments and string literals that are not commands.
+- Slip (b): the guard-override id of `scripts/block_done.py` went stale after the review fix S2, because the ids are
+  content-based. It became an integrator rule: re-run the guard before every commit, and write the overrides last.
+- Slip (c): the implementer brief gave `python3 -I -m unittest scripts/block_done_test.py`, which cannot import under `-I`;
+  the `discover -s scripts -p` form works. It became the corrected brief template.
+- What went right: one root cause for three symptoms (a wall-clock bound on a compilation, a cache that answered after a
+  change to the checker alone, 52 test cases that never ran); the reviewer's differential test (15 000 mutated trees, identical
+  exit code, stdout and stderr); the SHA-256 pin of `check_test.go`, which made a weakened checker fail the gate; gremlins on
+  the new package at 100 % (78 killed, 0 lived, 1 not covered).
