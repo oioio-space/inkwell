@@ -29,3 +29,21 @@ Frozen: `gates/MB4.toml` (criteria `plan`, `named`, `structure`, `release`, `go-
 `simplify-report`) and `gates/MB4/REHEARSAL.md` (first rehearsal, 0 findings).
 
 Verdict: ACCEPT
+
+## Code
+
+Reviewer: dispatched Orca worker, Claude Opus (`model=opus effort=medium`), blind (report in the integrator's scratchpad,
+`mb4/code-review-report.md`), on `git diff HEAD` over the freeze commit 62a2438a (`internal/invite/mb1_test.go`), read
+with the helpers it calls and MB3's precedent (`internal/invite/admission_test.go:232-234`). The same worker did the
+`/simplify` pass, which changed no code.
+
+- round 1 (ACCEPT: 0 must-fix, 0 should, 2 notes): both sites have the precedent's form; the release is deferred before
+  any goroutine can wait on the channel; the deferred call after `free()` is a no-op (`sync.OnceFunc`); each `free()`
+  stands exactly where `close` stood. No assertion is lost or weakened: the `structure` digest equals `main`'s (9c61f9f8)
+  and the diff shows no other line. No `timeout=`, no clock assertion. Criteria `structure`, `named` and `release`
+  replayed verbatim, exit 0 each (G1, G2: 25 failures on their own check, no panic, no race); the package passes under
+  `-race`; gofmt and vet clean. N1 (note): `<-held.entered`, `<-first` and `wg.Wait` still end in a deadlock panic if the
+  host never answers; stated by the plan as MB1's design, accepted. N2 (note): the digest ignores comments, so it does
+  not prove them unchanged; read in the diff, only the two new ones are added. No action for either.
+
+Verdict: ACCEPT

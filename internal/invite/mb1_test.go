@@ -64,6 +64,8 @@ func TestMB1_1SupersededAskNotCharged(t *testing.T) {
 			t.Fatal(err)
 		}
 		release := make(chan struct{})
+		free := sync.OnceFunc(func() { close(release) })
+		defer free() // on a failed check, Carol is released, so the bubble does not end with a blocked goroutine
 		// Carol's signature: it waits, then fails, so the list (and Bob's Welcome) stays as it is.
 		p.beforeIssue = func(trust.Op) error {
 			<-release
@@ -82,7 +84,7 @@ func TestMB1_1SupersededAskNotCharged(t *testing.T) {
 		if n := invite.DecisionsWaiting(p.host); n != 4 {
 			t.Fatalf("%d requests wait for the admission lock, want the four", n)
 		}
-		close(release)
+		free()
 		wg.Wait()
 		answered := 0
 		for i, ok := range served {
@@ -128,6 +130,8 @@ func TestMB1_2StreamingWelcomeHoldsReservation(t *testing.T) {
 		p.member(t, bob)
 		ask := budgetOfTwo(t, p, bob)
 		held := &heldReply{entered: make(chan struct{}), release: make(chan struct{})}
+		free := sync.OnceFunc(func() { close(held.release) })
+		defer free() // on a failed check, the held stream is released too
 		first := make(chan bool, 1)
 		go func() { first <- ask(held) }()
 		<-held.entered // decided and reserved: the stream is being written, the admission lock released
@@ -137,7 +141,7 @@ func TestMB1_2StreamingWelcomeHoldsReservation(t *testing.T) {
 		if w := (&answerLog{}); ask(w) || len(w.writes) != 0 {
 			t.Error("IV-8: with one Welcome streaming and one served, a third was not reset: the streaming one holds no reservation")
 		}
-		close(held.release)
+		free()
 		if !<-first {
 			t.Fatal("the held Welcome reported no answer once released")
 		}
