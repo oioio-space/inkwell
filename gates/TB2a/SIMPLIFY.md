@@ -32,6 +32,15 @@ proposal re-read and replayed by the integrator before being applied.
   `async for` and `try … except*` like their plain forms, so a site in such a header accounts for its own line, not
   the whole body.
 
+Late change, after the code review (commit « fix(gate-guard) », 2026-12-29), read on the four angles by the
+integrator: `scripts/gate-guard.py` learns that a criterion writing fixtures under its own temporary tree names them
+inside strings (`in_strings_only`). Reuse: `quoted_literal_only` kept for designed absences (a whole literal, GG1's
+rule) and the new test beside it, because the fixture forms (`"scripts/a_test.py:5"`, `"!scripts/tool.py"`, two paths
+in one string) are not whole literals; the `tempfile` marker and the string test are shared by `dependencies` and
+`unresolved` through one helper. Simplification: the `unresolved` condition rewritten as two guards (skip, then
+problem) instead of one compound boolean. Efficiency: one `rfind` per mention, nothing else. Altitude: the rule
+lives in the guard (the root), not in an edit of the frozen gate nor in a per-gate exemption.
+
 ## Set aside
 
 - A `py_census(body)` test helper (22 edits for 25 characters each, just before the correctness review).

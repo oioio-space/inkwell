@@ -140,6 +140,17 @@ document ; retirer une règle : raison et date restent en une ligne là où elle
   vers un dépôt extérieur au projet, texte envoyé en amont), une dépense au-delà des budgets déjà accordés (méthode
   v2), le retrait d'une garantie promise ; on le lui demande et on avance sur le reste.
 
+**Amélioration continue, du programme et du processus (règle de l'utilisatrice, 2026-12-22, précisée le
+2026-12-29 ; W117) :** en autonomie et au fil de l'eau, dès qu'une amélioration juste et performante se présente,
+l'intégratrice l'applique sans attendre qu'on la lui demande, qu'elle touche le programme (conception, performance,
+sécurité, interface, dette) ou la façon de concevoir (méthode, portes, scripts, hooks, briefs, routage, sa propre
+mémoire) ; au juste besoin démontré (une mesure, un écart constaté, une source), jamais une cérémonie de plus, et
+jamais au prix d'une preuve ou d'une garantie. Mécanique : à chaque fusion, une rétrospective courte du bloc
+(durées des étapes, écarts, attentes) ; chaque écart réel devient un script, un contrôle, un gabarit de brief, une
+règle ou une mémoire, et corrige rétroactivement ce qui en découlait ; une amélioration du programme hors du bloc
+en cours entre dans la liste de `PROGRESS.md` (bloc de cohérence) ou se fait sur-le-champ si elle en est la cause
+racine ; le tout consigné dans `docs/autonomous-decisions.md` et dit en une ligne à l'utilisatrice.
+
 **Research-first :** toute réponse technique non triviale se fonde sur des sources externes actuelles (web, GitHub via
 `scripts/ghx.sh`, docs officielles), **puis va au-delà** (critiquer, envisager du neuf, comparer, recommander le
 meilleur, citer) ; toute décision technique nouvelle s'écrit avec ses sources dans `docs/plans/` ou `docs/adr/` ; de
