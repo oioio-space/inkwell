@@ -4879,6 +4879,16 @@
       "id": "c6a05290cae50363a8d49174b029685b73a7c0bd97b0547e95526eecc3a15aeb",
       "reason": "scripts/metrics_hooks_test.py: gate dependency changed (TB1c1: the two `# clock-bound: py-qpush-stub-run` markers on the subject test's `timeout=30` lines; no test changed)",
       "decision": "docs/plans/2026-12-29-tb1c1-clock-harness.md"
+    },
+    {
+      "id": "362d8ce0cec2701ee704b1ae72586121ecb1694c6fa4740264472ded50db6728",
+      "reason": "mise.toml: timeout expression removed or rewritten: the test:py run list (TB1c1: the perf and scripts entries, uncapped on main, get `heavy.sh --timeout -k 5 600` and `--timeout -k 5 1800`, from their measured runs on the shared CI runner, 91-100 s and 538-710 s; the gate-selftest and gate-guard entries keep their caps; no cap was raised: a cap was added)",
+      "decision": "docs/plans/2026-12-29-tb1c1-clock-harness.md"
+    },
+    {
+      "id": "dc8bfb2b55f6a9ad8b6fc714d961a2bfe56122ff5433bbfed6a852f8e003080d",
+      "reason": "scripts/metrics_hooks_test.py: timeout increased: the two `timeout=30` lines of the subject test only gained the `# clock-bound: py-qpush-stub-run` marker; the value is 30 on both sides (the guard reads a changed timeout line as an increase)",
+      "decision": "docs/plans/2026-12-29-tb1c1-clock-harness.md"
     }
   ]
 }
