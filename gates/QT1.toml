@@ -1,0 +1,525 @@
+# Frozen acceptance for QT1 (light, tooling; W110, 2026-12-14): `mise run quotas` reads the live state and return date
+# of each executor instead of the static dates of its renewal file (stale since 2026-11-14), and reads them all:
+# Antigravity, Grok, Codex, each Gemini model, OpenRouter, Groq, Cloudflare, Orca (which exposes none). The bash script
+# and its file give way to scripts/quotas.py, one reader per executor, with an injectable transport: `--replay FILE`
+# answers from a recorded scenario, so no criterion needs the network or consumes quota. No application code: no
+# gremlins (no protocol/* code), no benchstat, no interface. Plan: docs/plans/2026-12-29-qt1-live-quotas.md.
+#
+# Red on the base (main plus this freeze) for the right reason: structure because the static file, its variable and the
+# bash script are still there and no reader exists; behaviour, live, readers and no-key because the program they run
+# does not exist. plan, lint-env and lint pass on the base; inventory, github and simplify-report run after the
+# candidate. No suite criterion: nothing imports the program, and `github` runs `test:py` on the exact tree.
+# The readers' proof is behaviour and live, whose scenarios are this gate's own; readers only shows that the unit
+# tests run on the recorded cases and can fail.
+#
+# Caps (G-1): plan 20 + structure 20 + behaviour 120 + live 60 + readers 150 + no-key 90 + lint-env 60 + lint 400
+# + inventory 60 + github 180 + simplify-report 20 = 1180 s <= 1200 s (max_minutes 20). Measured before the freeze:
+# gates/QT1/FREEZE.md.
+raw_results = ["docs/plans/2026-12-29-qt1-live-quotas.md", "gates/QT1/*"]
+max_minutes = 20
+
+[[criteria]]
+# The need with its evidence, the research, the decision, the specification, the mutants, the guard findings and the
+# sources are written where the next reader looks.
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2026-12-29-qt1-live-quotas.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Need", "## Research", "## Decision", "## Specification", "## Mutants", "## Gate", "## Guard",
+                    "## Sources") if h not in t]
+sys.exit(f"QT1 plan: {p} lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# The new shape: the static file, its variable and the bash script are gone (from the tree, the variable inventory and
+# the operating manual), the mise task runs the program, test:py runs its tests, and each executor has its reader.
+id = "structure"
+expect = "red"
+red_because = "QT1 structure: \\['scripts/quotas\\.toml still exists'.*QUOTAS_FILE.*no reader read_antigravity"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys, tomllib
+def text(p):
+    p = pathlib.Path(p)
+    return p.read_text() if p.is_file() else ""
+bad = []
+for name in ("quotas.toml", "quotas.sh"):
+    if pathlib.Path("scripts", name).exists():
+        bad.append(f"scripts/{name} still exists")
+prog, env = text("scripts/" + "quotas.py"), text(".env.reference")
+for where, t in ((".env.reference", env), ("scripts/quotas.py", prog)):
+    if "QUOTAS_FILE" in t:
+        bad.append(f"{where} still holds QUOTAS_FILE")
+for where in (".env.reference", "docs/executors.md", "docs/exigences.md"):
+    if "quotas." + "sh" in text(where):
+        bad.append(f"{where} still names the bash script")
+if "`grok usage` its limit" in text("docs/executors.md"):
+    bad.append("docs/executors.md still says `grok usage` shows the limit")
+for reader in ("antigravity", "grok", "codex", "gemini", "openrouter", "groq", "cloudflare", "orca"):
+    if not re.search(rf"(?m)^def read_{reader}\(", prog):
+        bad.append(f"no reader read_{reader}")
+declared = set(re.findall(r"(?m)^(\w+)=", env))
+for var in ("GEMINI_MODELS", "GROQ_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "CLOUDFLARE_API_TOKEN",
+            "CLOUDFLARE_ACCOUNT_ID"):
+    if var not in declared:
+        bad.append(f".env.reference does not declare {var}")
+if "GEMINI_MODEL" in declared:
+    bad.append(".env.reference still declares GEMINI_MODEL")
+tasks = tomllib.loads(text("mise.toml"))["tasks"]
+if tasks["quotas"]["run"] != "python3 -I scripts/" + "quotas.py":
+    bad.append(f"mise task quotas runs {tasks['quotas']['run']!r}")
+if "scripts/quotas_test.py" not in " ".join(tasks["test:py"]["run"]):
+    bad.append("mise test:py does not run scripts/quotas_test.py")
+sys.exit(f"QT1 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The specification (plan, QT1-1..QT1-9) run black-box: this criterion writes its own recorded scenarios and reads the
+# lines the program prints. Nothing is requested, no command runs, HOME is the scenario's.
+id = "behaviour"
+expect = "red"
+red_because = "QT1 behaviour: scripts/quotas\\.py does not exist"
+command = '''timeout -k 5 120 python3 -I - <<'PY'
+import json, os, pathlib, re, subprocess, sys, tempfile
+prog = pathlib.Path("scripts/quotas.py").resolve()
+if not prog.is_file():
+    sys.exit("QT1 behaviour: scripts/quotas.py does not exist")
+top = tempfile.TemporaryDirectory()
+root = pathlib.Path(top.name)
+NOW = "2026-12-29T22:00:00+01:00"
+MODELS = "m-ok m-day m-min m-bare m-503 m-gone"
+KEYS = {"GROQ_API_KEY": "fake", "GEMINI_API_KEY": "fake", "OPENROUTER_API_KEY": "fake",
+        "CLOUDFLARE_API_TOKEN": "fake", "CLOUDFLARE_ACCOUNT_ID": "acct", "GEMINI_MODELS": MODELS}
+bad = []
+
+def gem(model, status, body="{}"):
+    return {"url": f"models/{model}:generateContent", "status": status, "body": body}
+
+def quota(ident, delay=None):
+    details = [{"@type": "type.googleapis.com/google.rpc.QuotaFailure", "violations": [{"quotaId": ident}]}]
+    if delay:
+        details.append({"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": delay})
+    return {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "details": details}}
+
+def agy(remaining):
+    bucket = {"window": "weekly", "remaining_fraction": remaining, "reset_time": "2027-01-05T21:05:18Z"}
+    return {"status": "SUCCESS", "command": {"name": "usage", "data": {"groups": [
+        {"name": "Gemini Models", "buckets": [bucket]}]}}}
+
+def openrouter(used, free):
+    return [{"url": "/api/v1/key", "status": 200, "body": {"data": {"limit_remaining": 90.35,
+             "free_model_daily_requests": {"used": 1000 - free, "limit": 1000, "remaining": free}}}},
+            {"url": "/api/v1/credits", "status": 200, "body": {"data": {"total_credits": 10, "total_usage": used}}}]
+
+def record(stamp, limits):
+    return json.dumps({"timestamp": stamp, "type": "event_msg",
+                       "payload": {"type": "token_count", "rate_limits": limits}}) + "\n"
+
+def codex(home, name, age, *records):
+    d = home / ".codex/sessions/2026/12/22"
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / f"rollout-{name}.jsonl"
+    f.write_text("".join(records))
+    os.utime(f, (1798000000 + age, 1798000000 + age))
+
+def grok(home, *turns):
+    d = home / ".grok/logs"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "unified.jsonl").write_text("".join(json.dumps(
+        {"ts": ts, "msg": f"shell.turn.inference_{what}", "ctx": ctx}) + "\n" for ts, what, ctx in turns))
+
+def run(label, scenario, env=KEYS, extra=(), code=0):
+    path = root / f"{label}.json"
+    path.write_text(json.dumps(scenario))
+    base = {"PATH": os.environ["PATH"], "HOME": str(root / "not-home"), "TZ": "Europe/Paris"}
+    p = subprocess.run([sys.executable, "-I", str(prog), "--replay", str(path), *extra], env={**base, **env},
+                       capture_output=True, text=True, cwd=root)
+    lines = {}
+    for line in p.stdout.splitlines():
+        m = re.match(r"(\S+)\s+(\S+)(?:\s+(.*?))?\s*$", line)
+        if m:
+            lines[m[1]] = f"{m[2]} {m[3] or ''}".strip()
+    if p.returncode != code:
+        bad.append(f"{label}: exit {p.returncode}: {(p.stdout + p.stderr)[-300:]}")
+    return lines
+
+def want(label, got, expected):
+    for name, pattern in expected.items():
+        if not re.search(pattern, got.get(name, "")):
+            bad.append(f"{label} {name}: {got.get(name)!r} does not match {pattern!r}")
+
+full = root / "a"
+# As in the real logs, a record without window follows the 100 % one, in the same file and in a newer one.
+EMPTY = {"limit_id": "premium", "primary": None, "secondary": None, "credits": {"has_credits": False}}
+codex(full, "old", 0, record("2026-12-22T20:20:08Z", {"limit_id": "codex", "secondary": None, "primary":
+      {"used_percent": 100.0, "window_minutes": 43200, "resets_at": 1800077344}}),
+      record("2026-12-22T20:20:09Z", EMPTY))
+codex(full, "new", 60, record("2026-12-22T20:20:21Z", EMPTY))
+grok(full, ("2026-12-20T22:28:50Z", "done", {}), ("2026-12-21T15:26:16Z", "failed", {"status_code": 402}))
+got = run("a", {"now": NOW, "home": "a", "commands": {"agy": {"code": 0, "stdout": agy(0.42)}}, "http": [
+    gem("m-ok", 200), gem("m-day", 429, quota("GenerateRequestsPerDayPerProjectPerModel-FreeTier", "1s")),
+    gem("m-min", 429, quota("GenerateRequestsPerMinutePerProjectPerModel-FreeTier", "90s")), gem("m-bare", 429),
+    gem("m-503", 503),
+    {"url": "https://api.groq.com/openai/v1/chat/completions", "status": 200, "headers": {"x-ratelimit-limit-requests": "100",
+     "x-ratelimit-remaining-requests": "99", "x-ratelimit-reset-requests": "14m24s",
+     "x-ratelimit-limit-tokens": "8000", "x-ratelimit-remaining-tokens": "7927"}},
+    {"url": "https://api.cloudflare.com/client/v4/accounts/acct/ai/run/@cf/openai/gpt-oss-120b", "status": 429}, *openrouter(9.65, 1000)]})
+want("a", got, {
+    "antigravity/gemini-models": r"^ok .*weekly.*42% left.*resets 2027-01-05 22:05",
+    "grok": r"^exhausted .*back unknown.*402.*2026-12-21 16:26",
+    "codex": r"^exhausted .*back 2027-01-16 06:29.*100%",
+    "gemini/m-ok": r"^ok\b",
+    "gemini/m-day": r"^exhausted .*back 2026-12-30 09:00",
+    "gemini/m-min": r"^exhausted .*back 2026-12-29 22:01",
+    "gemini/m-bare": r"^exhausted .*back unknown",
+    "gemini/m-503": r"^unavailable .*503",
+    "gemini/m-gone": r"^unavailable .*no answer",
+    "groq": r"^ok (?!.*today).*99/100.*2026-12-29 22:14.*tokens left 7927/8000",
+    "cloudflare": r"^exhausted .*back 2026-12-30 01:00",
+    "openrouter": r"^ok .*\$0\.35.*1000/1000",
+    "orca": r"^unknown .*no quota"})
+
+other = root / "b"
+codex(other, "one", 0, record("2026-12-29T20:00:00Z", {"limit_id": "codex",
+      "primary": {"used_percent": 100.0, "window_minutes": 300, "resets_at": 1798570800},
+      "secondary": {"used_percent": 12.0, "window_minutes": 10080, "resets_at": 1798925400}}))
+grok(other, ("2026-12-21T15:26:16Z", "failed", {"status_code": 402}), ("2026-12-28T09:00:00Z", "done", {}))
+got = run("b", {"now": NOW, "home": "b", "commands": {"agy": {"code": 0, "stdout": agy(0)}}, "http": [
+    {"url": "https://api.groq.com/openai/v1/chat/completions", "status": 429, "headers": {"retry-after": "90"}}, *openrouter(10, 0)]})
+want("b", got, {
+    "antigravity/gemini-models": r"^exhausted .*back 2027-01-05 22:05",
+    "grok": r"^ok .*2026-12-28 10:00",
+    "codex": r"^ok .*reset.*12% used",
+    "groq": r"^exhausted .*back 2026-12-29 22:01",
+    "openrouter": r"^exhausted .*back 2026-12-30 01:00",
+    "cloudflare": r"^unavailable .*no answer"})
+
+# The latest of two exhausted windows wins; each model group has its own line; a refusal with 429 counts.
+both = root / "g"
+codex(both, "one", 0, record("2026-12-29T20:00:00Z", {"limit_id": "codex",
+      "primary": {"used_percent": 100.0, "window_minutes": 300, "resets_at": 1798668000},
+      "secondary": {"used_percent": 100.0, "window_minutes": 10080, "resets_at": 1798925400}}))
+grok(both, ("2026-12-28T09:00:00Z", "done", {}), ("2026-12-29T09:00:00Z", "failed", {"status_code": 429}))
+groups = {"status": "SUCCESS", "command": {"name": "usage", "data": {"groups": [
+    {"name": "Gemini Models", "buckets": [{"window": "weekly", "remaining_fraction": 0.8,
+                                           "reset_time": "2027-01-05T21:05:18Z"}]},
+    {"name": "Claude Models", "buckets": [
+        {"window": "weekly", "remaining_fraction": 0, "reset_time": "2027-01-05T21:05:18Z"},
+        {"window": "five_hour", "remaining_fraction": 0, "reset_time": "2026-12-30T01:00:00Z"}]}]}}}
+got = run("g", {"now": NOW, "home": "g", "commands": {"agy": {"code": 0, "stdout": groups}}})
+want("g", got, {
+    "antigravity/gemini-models": r"^ok .*80% left",
+    "antigravity/claude-models": r"^exhausted .*back 2027-01-05 22:05",
+    "codex": r"^exhausted .*back 2027-01-02 22:30",
+    "grok": r"^exhausted .*429.*2026-12-29 10:00"})
+
+got = run("c", {"now": NOW, "home": "c", "commands": {"agy": {"code": 3, "stderr":
+                "Individual quota reached. Resets in 2h42m39s."}}})
+want("c", got, {"antigravity": r"^exhausted .*back 2026-12-30 00:42", "codex": r"^unknown\b"})
+# A spent credit alone is not exhaustion (free requests answer at zero); a negative balance is (402, free models
+# included), and so is a spent key cap, with its own remedy.
+got = run("d", {"now": NOW, "home": "d", "commands": {"agy": {"timeout": True}}, "http": openrouter(10, 5)})
+want("d", got, {"antigravity": r"^unknown .*no answer", "openrouter": r"^ok .*\$0\.00.*5/1000"})
+got = run("h", {"now": NOW, "home": "h", "http": openrouter(10.40, 995)})
+want("h", got, {"openrouter": r"^exhausted back unknown \(add credit\).*-0\.40"})
+capped = openrouter(1, 995)
+capped[0]["body"]["data"]["limit_remaining"] = 0
+got = run("i", {"now": NOW, "home": "i", "http": capped})
+want("i", got, {"openrouter": r"^exhausted back unknown \(raise the key cap or wait for its reset\).*cap left \$0\.00"})
+uncapped = openrouter(1, 995)
+uncapped[0]["body"]["data"]["limit_remaining"] = None
+got = run("n", {"now": NOW, "home": "n", "http": uncapped})
+want("n", got, {"openrouter": r"^ok .*credit left \$9\.00"})
+got = run("e", {"now": NOW, "home": "e", "http": [gem("gemini-3.8-flash", 200)]}, env={})
+want("e", got, {n: r"^not-configured\b" for n in ("antigravity", "grok", "gemini", "openrouter", "groq",
+                                                  "cloudflare")})
+got = run("j", {"now": NOW, "home": "j", "http": [gem("gemini-3.8-flash", 200), gem("gemini-3.5-flash-lite", 200)]},
+          env={"GEMINI_API_KEY": "fake"})
+want("j", got, {"gemini/gemini-3.8-flash": r"^ok\b", "gemini/gemini-3.5-flash-lite": r"^ok\b"})
+# A reader that fails (an HTTP 200 answer without its fields): exit 1, its line says error, the others still report.
+got = run("k", {"now": NOW, "home": "k", "http": [{"url": "/api/v1/key", "status": 200, "body": {"data": {}}},
+              {"url": "/api/v1/credits", "status": 200, "body": {"data": {}}}]}, code=1)
+want("k", got, {"openrouter": r"^error\b", "groq": r"^unavailable\b", "orca": r"^unknown\b", "codex": r"^unknown\b"})
+
+# A Gemini probe costs one of the model's 20 daily requests: what was learnt is reused, never past the time it says
+# the model comes back, an unanswered probe is asked again, and --fresh asks everything again.
+env = {"GEMINI_API_KEY": "fake", "GEMINI_MODELS": "m-ok m-day m-min m-503 m-gone"}
+first = [gem("m-ok", 200), gem("m-day", 429, quota("GenerateRequestsPerDayPerProjectPerModel-FreeTier")),
+         gem("m-min", 429, quota("GenerateRequestsPerMinutePerProjectPerModel-FreeTier", "90s")), gem("m-503", 503)]
+day = r"^exhausted .*back 2026-12-30 09:00"
+seen = r"checked 2026-12-29 22:00"
+back_up = [gem("m-min", 200), gem("m-gone", 200)]
+for label, now, http, extra, expected in (
+        ("f1", NOW, first, (), {"gemini/m-ok": r"^ok\b", "gemini/m-day": day,
+                                "gemini/m-min": r"^exhausted .*back 2026-12-29 22:01", "gemini/m-gone": r"^unavailable\b"}),
+        ("f2", "2026-12-29T22:30:00+01:00", back_up, (), {"gemini/m-ok": r"^ok\b.*" + seen, "gemini/m-day": day,
+                                "gemini/m-min": r"^ok\b", "gemini/m-503": r"^unavailable .*503.*" + seen,
+                                "gemini/m-gone": r"^ok\b"}),
+        ("f3", "2026-12-30T01:00:00+01:00", [], (), {"gemini/m-ok": r"^unavailable\b", "gemini/m-day": day,
+                                "gemini/m-503": r"^unavailable .*no answer"}),
+        ("f4", "2026-12-30T09:01:00+01:00", [gem("m-day", 200)], (), {"gemini/m-day": r"^ok\b"}),
+        ("f5", "2026-12-30T09:02:00+01:00", [], ("--fresh",), {"gemini/m-day": r"^unavailable\b"})):
+    want(label, run(label, {"now": now, "home": "f", "http": http}, env, extra), expected)
+sys.exit(f"QT1 behaviour: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The program as `mise run quotas` runs it, without --replay, offline: HOME is a temporary directory holding session
+# logs, PATH holds only a fake agy and a fake grok, the proxy is a closed local port, the keys are fake and
+# GEMINI_MODELS is unset. Real clock. The fake keys never reach stdout, stderr or a file written under HOME.
+id = "live"
+expect = "red"
+red_because = "QT1 live: scripts/quotas\\.py does not exist"
+command = '''timeout -k 5 60 python3 -I - <<'PY'
+import datetime, json, os, pathlib, re, subprocess, sys, tempfile, zoneinfo
+prog = pathlib.Path("scripts/quotas.py").resolve()
+if not prog.is_file():
+    sys.exit("QT1 live: scripts/quotas.py does not exist")
+top = tempfile.TemporaryDirectory()
+root = pathlib.Path(top.name)
+home, bin_ = root / "home", root / "bin"
+bin_.mkdir(parents=True)
+for name, body in (("agy", "echo 'Individual quota reached. Resets in 2h.' >&2\nexit 3\n"), ("grok", "exit 0\n")):
+    (bin_ / name).write_text("#!/bin/sh\n" + body)
+    (bin_ / name).chmod(0o755)
+logs = home / ".codex/sessions/2026/12/22"
+logs.mkdir(parents=True)
+(logs / "rollout-live.jsonl").write_text("".join(json.dumps({"timestamp": "2026-12-22T20:20:08Z",
+    "payload": {"rate_limits": {"primary": p, "secondary": None}}}) + "\n" for p in
+    ({"used_percent": 100.0, "window_minutes": 43200, "resets_at": 4102444800}, None)))
+(home / ".grok/logs").mkdir(parents=True)
+(home / ".grok/logs/unified.jsonl").write_text(json.dumps({"ts": "2026-12-21T15:26:16Z",
+    "msg": "shell.turn.inference_failed", "ctx": {"status_code": 402}}) + "\n")
+inputs = {f: f.read_bytes() for f in root.rglob("*") if f.is_file()}
+KEYS = {k: f"QT1live-{k}-QT1" for k in ("GROQ_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "CLOUDFLARE_API_TOKEN",
+                                    "CLOUDFLARE_ACCOUNT_ID")}
+closed = "http://127.0.0.1:9"
+env = {"PATH": str(bin_), "HOME": str(home), "TZ": "Europe/Paris", "HTTPS_PROXY": closed, "https_proxy": closed, **KEYS}
+start = datetime.datetime.now().astimezone()
+p = subprocess.run([sys.executable, "-I", str(prog)], env=env, capture_output=True, text=True, cwd=root)
+bad = []
+if p.returncode != 0:
+    bad.append(f"exit {p.returncode}: {(p.stdout + p.stderr)[-300:]}")
+lines = {}
+for line in p.stdout.splitlines():
+    m = re.match(r"(\S+)\s+(\S+)(?:\s+(.*?))?\s*$", line)
+    if m:
+        lines[m[1]] = f"{m[2]} {m[3] or ''}".strip()
+for name, pattern in {"grok": r"^exhausted .*402", "codex": r"^exhausted .*back 2100-01-01 01:00",
+        "gemini/gemini-3.8-flash": r"^unavailable .*no answer", "gemini/gemini-3.5-flash-lite": r"^unavailable .*no answer",
+        "openrouter": r"^unavailable .*no answer", "groq": r"^unavailable .*no answer",
+        "cloudflare": r"^unavailable .*no answer", "orca": r"^unknown .*no quota"}.items():
+    if not re.search(pattern, lines.get(name, "")):
+        bad.append(f"{name}: {lines.get(name)!r} does not match {pattern!r}")
+m = re.match(r"exhausted back (\d{4}-\d\d-\d\d \d\d:\d\d)", lines.get("antigravity", ""))
+want = start + datetime.timedelta(hours=2)
+if not m or abs(datetime.datetime.strptime(m[1], "%Y-%m-%d %H:%M").replace(tzinfo=zoneinfo.ZoneInfo("Europe/Paris")) - want) > datetime.timedelta(minutes=3):
+    bad.append(f"antigravity: {lines.get('antigravity')!r} is not back in two hours")
+said = p.stdout + p.stderr + "".join(f.read_text(errors="replace") for f in root.rglob("*")
+                                     if f.is_file() and inputs.get(f) != f.read_bytes())
+if "QT1" in said:
+    bad.append("a key is printed or written")
+sys.exit(f"QT1 live: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The unit tests of the readers run offline and pass, on recorded fixtures that cover: answered, 429, 503, no answer
+# in time, « Resets in » and a Codex session log; and they can fail: with every line of report() turned into `ok`, at
+# least one assertion fails.
+id = "readers"
+expect = "red"
+red_because = "QT1 readers: scripts/quotas_test\\.py does not exist"
+command = '''set -eu
+timeout -k 10 150 python3 -I - <<'PY'
+import json, pathlib, re, shutil, subprocess, sys, tempfile
+if not pathlib.Path("scripts/quotas_test.py").is_file():
+    sys.exit("QT1 readers: scripts/quotas_test.py does not exist")
+r = subprocess.run(["./scripts/heavy.sh", "--timeout", "-k", "5", "120", "python3", "-I", "-m", "unittest", "discover",
+                    "-v", "-s", "scripts", "-p", "quotas_test.py"], capture_output=True, text=True)
+passed = len(re.findall(r"(?m) \.\.\. ok$", r.stderr))
+if r.returncode != 0 or passed < 6 or re.search(r"skipped", r.stderr):
+    sys.exit(f"QT1 readers: exit {r.returncode}, {passed} tests passed: {r.stderr[-600:]}")
+found = set()
+top = pathlib.Path("scripts/testdata/quotas")
+for f in top.glob("*.json"):
+    s = json.loads(f.read_text())
+    found |= {str(e.get("status")) for e in s.get("http", [])}
+    for c in s.get("commands", {}).values():
+        if c.get("timeout"):
+            found.add("no-answer")
+        if "Resets in" in json.dumps(c):
+            found.add("resets-in")
+if any('"rate_limits"' in f.read_text() for f in top.rglob("rollout-*.jsonl")):
+    found.add("codex-log")
+miss = sorted({"200", "429", "503", "no-answer", "resets-in", "codex-log"} - found)
+if miss:
+    sys.exit(f"QT1 readers: the fixtures cover no {miss}")
+source = pathlib.Path("scripts/quotas.py").read_text()
+mutant = ("_real = report\n\n\ndef report(world):\n    lines, failed = _real(world)\n"
+          "    return [(name, \"ok\", \"\") for name, _, _ in lines], failed\n\n\n")
+guard = 'if __name__ == "__main__":'
+if source.count(guard) != 1:
+    sys.exit("QT1 readers: the program has no single main guard")
+with tempfile.TemporaryDirectory() as tmp:
+    d = pathlib.Path(tmp) / "scripts"
+    shutil.copytree("scripts/testdata", d / "testdata")
+    shutil.copy("scripts/quotas_test.py", d)
+    (d / "quotas.py").write_text(source.replace(guard, mutant + guard))
+    m = subprocess.run(["./scripts/heavy.sh", "--timeout", "-k", "5", "60", "python3", "-I", "-m", "unittest",
+                        "discover", "-s", str(d), "-p", "quotas_test.py"], capture_output=True, text=True)
+if m.returncode == 0 or "AssertionError" not in m.stderr:
+    sys.exit("QT1 readers: the tests do not fail on a reader that always says ok")
+print(f"QT1 readers: {passed} tests passed on fixtures covering {sorted(found)}; the ok-everything mutant fails")
+PY'''
+
+[[criteria]]
+# No key is ever printed or kept: fake keys, each starting and ending with QT1, are in the environment and echoed back by every
+# recorded answer (bodies, headers, command errors, logs, answers no reader can parse); not even their first eight
+# characters, nor their last four, reach the output or any file the program writes under the scenario root. `live`
+# checks the same on the real path. `http_request`, which carries the keys, is checked against a local server: what
+# it sends, what it returns for a 200 and a 429, and that it follows no redirect.
+# The committed fixtures hold no key.
+id = "no-key"
+expect = "red"
+red_because = "QT1 no-key: scripts/quotas\\.py does not exist"
+command = '''timeout -k 5 90 python3 -I - <<'PY'
+import http.server, json, os, pathlib, re, subprocess, sys, tempfile, threading
+prog = pathlib.Path("scripts/quotas.py").resolve()
+if not prog.is_file():
+    sys.exit("QT1 no-key: scripts/quotas.py does not exist")
+top = tempfile.TemporaryDirectory()
+root = pathlib.Path(top.name)
+S = {"GROQ_API_KEY": "QT1gsk_fakegroqQT1", "GEMINI_API_KEY": "QT1AIzafakegeminiQT1",
+     "OPENROUTER_API_KEY": "QT1sk-or-v1-fakerouterQT1", "CLOUDFLARE_API_TOKEN": "QT1cf-faketokenQT1",
+     "CLOUDFLARE_ACCOUNT_ID": "QT1fakeaccountQT1"}
+hidden = [*S.values(), "QT1prefix", "QT1label"]
+echo = " ".join(hidden)
+home = root / "h"
+(home / ".grok/logs").mkdir(parents=True)
+(home / ".grok/logs/unified.jsonl").write_text(json.dumps({"ts": "2026-12-21T15:26:16Z",
+    "msg": "shell.turn.inference_failed", "ctx": {"status_code": 402, "key_prefix": "QT1prefix", "message": echo}}) + "\n")
+(home / ".codex/sessions/2026/12/22").mkdir(parents=True)
+(home / ".codex/sessions/2026/12/22/rollout-x.jsonl").write_text(json.dumps({"timestamp": echo, "payload":
+    {"rate_limits": {"limit_id": echo, "primary": {"used_percent": echo, "window_minutes": 300, "resets_at": 1}}}}) + "\n")
+def answers(status, body, headers):
+    return [{"url": u, "status": status, "headers": headers, "body": body} for u in
+            ("generativelanguage", "https://api.groq.com/openai/v1/chat/completions",
+             "https://api.cloudflare.com/client/v4/accounts/QT1fakeaccountQT1/ai/run/@cf/openai/gpt-oss-120b", "/api/v1/key", "/api/v1/credits")]
+names = ("x-ratelimit-limit-requests", "x-ratelimit-remaining-requests", "x-ratelimit-reset-requests", "retry-after")
+heads = {n: echo for n in names}
+quota = {"error": {"message": echo, "details": [{"violations": [{"quotaId": "PerDay " + echo}]}]}}
+data = {"data": {"label": "QT1label " + echo, "total_credits": echo, "total_usage": 1, "limit_remaining": echo}}
+before = {f: f.read_bytes() for f in root.rglob("*") if f.is_file()}
+cases = [answers(200, echo, heads), answers(429, quota, heads), answers(500, echo, heads), answers(200, data, heads),
+         answers(200, {"data": {"label": "QT1label", "total_credits": 2, "total_usage": 1}}, heads)]
+printed = ""
+given = {}
+env = {"PATH": os.environ["PATH"], "HOME": str(root / "not-home"), "TZ": "Europe/Paris",
+       "GEMINI_MODELS": "m", **S}
+for i, http_answers in enumerate(cases):
+    path = root / f"{i}.json"
+    given[path] = None
+    path.write_text(json.dumps({"now": "2026-12-29T22:00:00+01:00", "home": "h", "http": http_answers,
+        "commands": {"agy": {"code": 1, "stdout": echo, "stderr": "Resets in " + echo},
+                     "grok": {"code": 1, "stderr": echo}}}))
+    p = subprocess.run([sys.executable, "-I", str(prog), "--replay", str(path), "--fresh"], env=env,
+                       capture_output=True, text=True, cwd=root)
+    printed += p.stdout + p.stderr
+    if "orca" not in p.stdout or "Traceback" in p.stderr:
+        sys.exit(f"QT1 no-key: case {i} did not report every executor (exit {p.returncode})")
+printed += "".join(f.read_text(errors="replace") for f in root.rglob("*")
+                   if f.is_file() and f not in given and before.get(f) != f.read_bytes())
+leaks = [f"value {n} is printed or written" for n, v in enumerate(hidden) if v in printed]
+if "QT1" in printed:
+    leaks.append("part of a key is printed or written")
+
+seen = []
+class Server(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/elsewhere":
+            seen.append(self.headers.get("Authorization"))
+            self.send_response(200)
+        else:
+            self.send_response(302)
+            self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/elsewhere")
+        self.end_headers()
+    def do_POST(self):
+        received = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
+        out = json.dumps({"auth": self.headers.get("Authorization"), "body": received}).encode()
+        self.send_response(int(self.path[1:]))
+        self.send_header("X-RateLimit-Probe", "99")
+        self.send_header("Content-Length", str(len(out)))
+        self.end_headers()
+        self.wfile.write(out)
+    def log_message(self, *args):
+        pass
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Server)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+sys.path.insert(0, str(prog.parent))
+sys.dont_write_bytecode = True
+for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"):
+    os.environ.pop(name, None)
+import quotas
+url = f"http://127.0.0.1:{server.server_port}/"
+status = quotas.http_request("GET", url, {"Authorization": "Bearer x"})[0]
+for code in (200, 429):
+    got = quotas.http_request("POST", url + str(code), {"Authorization": "Bearer x"}, b"hi")
+    seen_header = got[1].get("x-ratelimit-probe")
+    if (got[0], seen_header, got[2]) != (code, "99", '{"auth": "Bearer x", "body": "hi"}'):
+        leaks.append(f"http_request: a {code} does not give (status, lower-case headers, body) of what was sent")
+server.shutdown()
+if seen or status != 302:
+    leaks.append(f"a redirect is followed (status {status}, {len(seen)} requests elsewhere)")
+
+real = re.compile(r"gsk_[A-Za-z0-9]{20}|AIza[\w-]{30}|sk-or-v1-[0-9a-f]{20}|xai-[A-Za-z0-9]{20}|[\w.+-]+@[\w-]+\.[a-z]{2}")
+fixtures = [f for f in pathlib.Path("scripts/testdata/quotas").rglob("*") if f.is_file()]
+leaks += [f"{f} holds a key or an address" for f in fixtures if real.search(f.read_text(errors="replace"))]
+if not fixtures:
+    leaks.append("no fixture under scripts/testdata/quotas")
+sys.exit(f"QT1 no-key: {leaks}" if leaks else 0)
+PY'''
+
+[[criteria]]
+id = "lint-env"
+expect = "pass"
+command = '''timeout -k 10 60 mise run lint:env'''
+
+[[criteria]]
+id = "lint"
+expect = "pass"
+command = '''timeout -k 10 400 mise run lint'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py QT1'''
+
+[[criteria]]
+# The /simplify report, and the blind reviews: the plan and gate before the freeze, the code after, each section with
+# its verdict and reviewer.
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/QT1/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/QT1/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"QT1 simplify-report: {miss}" if miss else 0)
+PY'''
