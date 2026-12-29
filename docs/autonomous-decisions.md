@@ -1753,3 +1753,48 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
 - Slip (c): the first Sonnet implementation passed every frozen criterion, but ten of eleven decision-rule mutants survived
   its unit tests. The frozen `behaviour` criterion proves each rule once; `test:py` protects the rules afterwards only if each
   rule has a named test, which the code-review brief now demands.
+
+## 2026-12-30 — Product first: the open blocks reordered by their effect on the person using the application
+
+- The user's two sentences, verbatim, at 00:19 and 00:20 (Europe/Paris): « Tu fais quoi en ce moment ? Toujours de l'outillage ? »
+  (the integrator had just merged QT1 and was specifying TB2c); then « Fait les meilleurs choix pour avoir une application de qualité, en autonome ».
+- Decision: the open blocks are ordered as follows in `PROGRESS.md` « Cap à long terme » (it replaces the order of 2026-12-02 for
+  what is still open; each block keeps its own line in the table):
+  0. `main` green and pushed first, always; a block begun is finished before another opens (unchanged).
+  1. TY1 (typed text held outside the document until the next render: the editor core).
+  2. CL2 (stale Automerge heads on an in-place merge: convergence).
+  3. SB2 in the order already written (1 Ubuntu 24.04 as installed, W69, the R1 criterion; then 2 to 4), then BR1.
+  4. FM1 remaining (FM1b-6c, FM1b-6, FM1b-4c, FM1b-2d, FM1b-4j1, FM1c; WIRE1 findings A1 and A2; the binary half of G-0b).
+  5. SR1 (search in the editor, A4), PEO1 (« Retirer », A3).
+  6. AD1 and OI3 (both blocking R1), NI6, DROP1, PU1e, TX1, RLY1, ES3, HS1.
+  7. PR1, HB1, RP1 reporting, ERR1, PVC1, HA1, MR2b, VR3, LF0d.
+  8. OBS2, EX0b3, PF3, FE1r with ML1, REL1, DU1.
+  9. UX1, W65, S13, EF1, LK1, SH1, PRS1, NAV1, PT4.
+  10. COH1a, COH1b, COH1c, PB1, the two-person walkthrough with the package, then the R1 acceptance list.
+  11. Tooling, only in gaps (waiting for a gate, a GitHub run or a session) or when it blocks a product block: TB2c (specification
+      written 2026-12-30, uncommitted in its worktree; review, rehearsal, freeze and code at resumption), GI1, INV2, MB5, the NC2 stack (NC2, NC2b, NC2c, NC2m; frozen 2026-12-21, to resume or archive),
+      WC1h2, WC1h3, TB1a to TB1g, GB1, ORC3, CA1, TLA2, RACE1, CI3i, CI3j, CI1b, E2E5, E2E4h, AB1, RG1, QA1, LP2, UP1, TM1b, CG6w,
+      UXD1, E2E3, E2E3h, RT2, closing of WIRE1, residual R-1 of CL1.
+- Reasons:
+  (a) The rule of 2026-12-22, « product before new tooling » (memory `feedback-serial-blocks`), and the decision of 2026-12-29,
+  « TB2c moves behind the product blocks », said the same thing, yet the ordered list still put four tooling blocks (TB2c, GI1,
+  INV2, MB5) before every product block. This entry makes the list say what the rule says.
+  (b) R1 is « une application utilisable par des collaborateurs de confiance » (`docs/exigences.md`, release R1). The ranking
+  criterion is the effect on that person: the editor core (TY1, CL2) first, then the install criterion (SB2, Ubuntu 24.04, W69),
+  then the class-A WIRE1 findings (FM1, PEO1, SR1), then the blocks that block R1 (AD1, OI3), then the visible features, then
+  coherence, then the acceptance list.
+  (c) Tooling keeps its value, but only in gaps, as the rule « Autonomie » and the serial-blocks memory say. Tooling that blocks a
+  product block moves up to that block.
+- Alternatives set aside:
+  - Keep the order of 2026-12-02: it would spend the next days on four tooling blocks before any product block.
+  - Interleave one tooling block per product block: keeps the cost of tooling on the critical path of every product block.
+  - Stop TB2c now: its specification is half written by a worker; freezing it costs one commit and keeps the work, while its
+    implementation waits. Chosen instead, with the exception below.
+- TB2c exception: a block begun is finished before another opens, but TB2c's step 1 ends with a blind review and a
+  rehearsal (14 criteria, 2 630 s) whose value would decay before the code is written (its implementation needs about
+  4 h 30 of exclusive measurement and the spec worker found that six bounds run only in tests the CI image skips, so
+  the ledger cannot reach zero: the goal must be amended first). The written plan, gate, FREEZE.md and objective row
+  stay uncommitted in the worktree `inkwell-TB2c`, archived under `~/inkwell-archive/2026-12-30/TB2c-spec`; review,
+  rehearsal, freeze and code resume together at item 11. The NC2 stack stays frozen as it was (branches `NC2`, `NC2b`).
+- Documents touched by this decision: `PROGRESS.md` (paragraph and list in « Cap à long terme », three lines in « Travaux en
+  cours »), `docs/exigences.md` (row W119), and this file.

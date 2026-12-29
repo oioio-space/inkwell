@@ -269,6 +269,7 @@ Rien n'est « fait » sans tests verts et sans une passe `ux-walkthrough` réuss
 | L3 | 2026-10-25 | Versionner en SemVer | Objectif final, D1, ADR 0025 (à venir) ; bloc R1 | 🧪 reste : premier tag SemVer signé |
 | L4 | 2026-10-25 | Icône moderne, fluide, agréable, représentative | `build/icons/` | ✅ « les traits qui se rejoignent » choisie |
 | L5 | 2026-10-25 | **But :** une release GitHub testée et fonctionnelle à 100 % (exécutable seul, deb, rpm) qui s'installe proprement | Objectif final PKG-01…12, D1 ; bloc R1 | 🔨 reste : dépend de L1, L2, L3 ; aucune release testée |
+| W119 | 2026-12-30 | « Tu fais quoi en ce moment ? Toujours de l'outillage ? » (00:19), puis « Fait les meilleurs choix pour avoir une application de qualité, en autonome » (00:20) : l'outillage passe après les blocs produit | `PROGRESS.md`, « Cap à long terme », ordre du 2026-12-30 ; `docs/autonomous-decisions.md` | ✅ ordre réécrit le 2026-12-30 ; s'applique à chaque ouverture de bloc |
 
 ## Questions ouvertes
 
