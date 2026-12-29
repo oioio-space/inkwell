@@ -1,0 +1,185 @@
+# Frozen acceptance for MB3 (light, test only; open point of MB1's specification review, 2026-12-22):
+# TestNewerRequestSupersedes (internal/invite/admission_test.go, rule IV-3) observes « n requests of Bob wait for the
+# admission lock Carol holds » by polling invite.DecisionsWaiting every millisecond under a 10 s time.Now() deadline,
+# a wall-clock liveness bound a loaded runner can trip without any defect in the host, listed by TB1 in the ledger of
+# undeclared bounds (testdata/clock-bounds-legacy.json: liveness, deadline, 10 * time.Second). The fix is in the test
+# only: it runs in a synctest.Test bubble and each wait becomes synctest.Wait() plus an exact DecisionsWaiting check,
+# as TestMB1_1SupersededAskNotCharged does on the same seam; the ledger is rewritten (--write-ledger) and drops the
+# retired entry. The test proves a protocol rule, so the gate proves it still does: MB1's mutants F1 and F3 of IV-3
+# (internal/invite/mb3.mutants.toml) must be killed by this test alone. No production line changes: no gremlins (no
+# protocol/* code), no benchstat, no interface. Plan: docs/plans/2026-12-29-mb3-synctest-supersede.md.
+#
+# Red on the base (main plus this freeze) for the right reason: structure because the test still polls under the
+# deadline and runs in no bubble; clock-ledger because the ledger still carries the deadline entry of that file;
+# go-mutants because on F3 today's test hangs until its cap instead of failing (its older request waits forever; the
+# run event exists, no fail event: « F3 survived »). plan, named, repeat and lint pass on the base (the test exists and passes today); inventory,
+# github and simplify-report run after the candidate.
+#
+# Caps (G-1): plan 20 + named 240 + repeat 300 + structure 20 + clock-ledger 60 + go-mutants 150 + lint 600
+# + inventory 60 + github 180 + simplify-report 20 = 1 650 s <= 1 680 s (max_minutes 28). Measured before the freeze:
+# gates/MB3/FREEZE.md.
+raw_results = ["docs/plans/2026-12-29-mb3-synctest-supersede.md", "gates/MB3/*"]
+max_minutes = 28
+
+[[criteria]]
+# The need, the cause with its evidence, the fix, the rejected alternatives and the sources are written where the
+# next reader looks.
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2026-12-29-mb3-synctest-supersede.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Need", "## Cause, with evidence", "## Fix", "### Rejected alternatives", "## Sources") if h not in t]
+sys.exit(f"MB3 plan: {p} lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# The test passes under -race; a -run that matches nothing fails here; the go test -json stream is kept as evidence.
+id = "named"
+expect = "pass"
+command = '''set -eu
+mkdir -p gates/MB3
+rc=0
+./scripts/heavy.sh --timeout -k 10 240 go test -count=1 -race -timeout=200s -json -run '^TestNewerRequestSupersedes$' ./internal/invite/ > gates/MB3/named.json 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+passed, failed = set(), set()
+for line in pathlib.Path("gates/MB3/named.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(e, dict) and e.get("Test"):
+        {"pass": passed, "fail": failed}.get(e.get("Action"), set()).add(e["Test"])
+if "TestNewerRequestSupersedes" not in passed or failed or sys.argv[1] != "0":
+    sys.exit(f"MB3 named: exit {sys.argv[1]}, passed {sorted(passed)}, failed {sorted(failed)}")
+print("MB3 named passed: TestNewerRequestSupersedes")
+PY'''
+
+[[criteria]]
+# 50 runs under -race sample the runtime's schedules (the proof that the count is exact on every schedule is the
+# plan's: the lock is a bubble channel); every run must pass. Today, 50 runs: a 3 s package run, 4 s for the command.
+id = "repeat"
+expect = "pass"
+command = '''set -eu
+mkdir -p gates/MB3
+rc=0
+./scripts/heavy.sh --timeout -k 10 300 go test -count=50 -race -timeout=260s -json -run '^TestNewerRequestSupersedes$' ./internal/invite/ > gates/MB3/repeat.json 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+passes, fails = 0, 0
+for line in pathlib.Path("gates/MB3/repeat.json").read_text().splitlines():
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    if isinstance(e, dict) and e.get("Test") == "TestNewerRequestSupersedes":
+        passes += e.get("Action") == "pass"
+        fails += e.get("Action") == "fail"
+if passes != 50 or fails or sys.argv[1] != "0":
+    sys.exit(f"MB3 repeat: exit {sys.argv[1]}, passes {passes}, failures {fails}")
+print("MB3 repeat: 50 passes")
+PY'''
+
+[[criteria]]
+# The test's body (its func to the closing brace, comments stripped) is one synctest.Test bubble; a synctest.Wait() is
+# followed by an exact, fatal check of DecisionsWaiting; no clock use (time.), loop or yield is left (so no deadline,
+# no poll); and the IV-3 assertions stay: the Welcome read for the newer request, Bob's single signature and Add.
+id = "structure"
+expect = "red"
+red_because = "MB3 structure: \\['admission_test.go: TestNewerRequestSupersedes is not one synctest.Test bubble'"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+src = pathlib.Path("internal/invite/admission_test.go").read_text()
+m = re.search(r"^func TestNewerRequestSupersedes\(t \*testing\.T\) \{\n(.*?)^\}\n", src, re.S | re.M)
+code = re.sub(r"//[^\n]*", "", m.group(1) if m else "")
+miss = []
+if not code.startswith("\tsynctest.Test(t, func(t *testing.T) {\n") or not code.rstrip().endswith("})"):
+    miss.append("admission_test.go: TestNewerRequestSupersedes is not one synctest.Test bubble")
+if not re.search(r"synctest\.Wait\(\)\n\s*if (\w+) := invite\.DecisionsWaiting\(p\.host\); \1 != \w+ \{\n\s*t\.Fatalf?\(", code):
+    miss.append("admission_test.go: no synctest.Wait() followed by an exact fatal check of DecisionsWaiting")
+if re.search(r"\btime\.|^\s*for\b|Gosched", code, re.M):
+    miss.append("admission_test.go: TestNewerRequestSupersedes still uses a clock, a loop or a yield")
+for text in ("ReadWelcomeV2(", "bobSigned != 1 || addsOf(p.list, bob.Public()) != 1"):
+    if text not in code:
+        miss.append(f"admission_test.go: TestNewerRequestSupersedes lost its IV-3 assertion ({text})")
+sys.exit(f"MB3 structure: {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# The converted test still tests IV-3 by itself: MB1's mutants F1 (a waiting request is not superseded) and F3 (a
+# superseded request keeps the admission token) are applied through go test -overlay and TestNewerRequestSupersedes
+# must fail on each, in its own go test -json events. Each run's cap counts its wait for a heavy.sh slot.
+id = "go-mutants"
+expect = "red"
+red_because = "F3 survived: TestNewerRequestSupersedes did not fail"
+command = '''set -eu
+timeout -k 10 150 python3 -I - <<'PY'
+import pathlib, sys, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+run = {"pkg": "./internal/invite", "tests": ["TestNewerRequestSupersedes"], "cap": 60}
+want = {"F1": [run], "F3": [run]}
+catp = pathlib.Path("internal/invite/mb3.mutants.toml")
+cat = tomllib.loads(catp.read_text()).get("mutant", []) if catp.is_file() else []
+bad = [f"{m.get('id')}: file {m.get('file')}, expected internal/invite/flow.go" for m in cat
+       if m.get("file") != "internal/invite/flow.go"]
+bad += go_mutants.run(catp, want)
+sys.exit(f"MB3 go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# TB1's ledger of undeclared bounds no longer carries the retired deadline entry of admission_test.go (the ledger only
+# shrinks; rewritten with --write-ledger, so its census digest is current), and the clock lint passes on the tree.
+id = "clock-ledger"
+expect = "red"
+red_because = "MB3 clock-ledger: testdata/clock-bounds-legacy.json still lists internal/invite/admission_test.go deadline"
+command = '''set -eu
+python3 -I - <<'PY'
+import json, pathlib, sys
+led = json.loads(pathlib.Path("testdata/clock-bounds-legacy.json").read_text())
+left = [e for e in led["sites"] if isinstance(e, dict) and e.get("file") == "internal/invite/admission_test.go" and e.get("kind") == "deadline"]
+if left:
+    sys.exit("MB3 clock-ledger: testdata/clock-bounds-legacy.json still lists internal/invite/admission_test.go deadline " + json.dumps(left))
+PY
+timeout -k 5 50 python3 -I scripts/clock_lint.py --check'''
+
+[[criteria]]
+id = "lint"
+expect = "pass"
+command = '''timeout -k 10 600 mise run lint'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py MB3'''
+
+[[criteria]]
+# The /simplify report, and the blind reviews: the plan and gate before the freeze, the code after, each section with
+# its verdict and reviewer.
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+miss = []
+p = pathlib.Path("gates/MB3/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss += [f"{p}: {h}" for h in ["## Applied", "## Set aside", "## Verified"] if h not in t]
+if not any(l.startswith("Reviewer: ") and l[10:].strip() for l in t.splitlines()):
+    miss.append(f"{p}: Reviewer: line")
+r = pathlib.Path("gates/MB3/REVIEW.md")
+rt = r.read_text() if r.is_file() else ""
+for part in ("## Specification", "## Code"):
+    sec = rt.split(part, 1)[1].split("\n## ", 1)[0] if part in rt else ""
+    if not re.search(r"^Verdict: ACCEPT", sec, re.M):
+        miss.append(f"{r}: {part} without « Verdict: ACCEPT »")
+    if not re.search(r"^Reviewer: \S", sec, re.M):
+        miss.append(f"{r}: {part} without a « Reviewer: » line")
+sys.exit(f"MB3 simplify-report: {miss}" if miss else 0)
+PY'''

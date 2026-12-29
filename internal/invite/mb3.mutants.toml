@@ -1,0 +1,22 @@
+# MB3 Go mutants (gates/MB3.toml, criterion « go-mutants »): the converted TestNewerRequestSupersedes must still test
+# rule IV-3 by itself (plan docs/plans/2026-12-29-mb3-synctest-supersede.md, « Fix »). F1 and F3 are MB1's mutants of
+# the same rule (internal/invite/mb1.mutants.toml), kept there for TestMB1_1; a separate catalogue is needed because
+# go_mutants.check requires a want map naming every id of its catalogue. The gate applies each through
+# `go test -overlay` (anchor found exactly once, replacement different) and requires the named test to fail in its own
+# `go test -json` events.
+
+[[mutant]]
+id = "F1"
+file = "internal/invite/flow.go"
+rule = "IV-3: a waiting request is not superseded by a newer one of the same device (only a stream's end fails the lock)"
+test = "TestNewerRequestSupersedes"
+anchor = "if ok && (!newest || ctx.Err() != nil) {"
+replacement = "if ok && ctx.Err() != nil {"
+
+[[mutant]]
+id = "F3"
+file = "internal/invite/flow.go"
+rule = "IV-3: a superseded request keeps the admission token it won (every later request waits forever)"
+test = "TestNewerRequestSupersedes"
+anchor = "\t\t<-h.deciding\n\t\tok = false\n"
+replacement = "\t\tok = false\n"
