@@ -6,7 +6,7 @@ efficiency, altitude) reviewed in one pass, without subagents.
 
 ## Applied
 
-Nothing. The `structure` criterion pins the release form and the digest of the rest of the file (comments and blank
+Nothing [done]. The `structure` criterion pins the release form and the digest of the rest of the file (comments and blank
 lines apart), so only the names and comments of the release lines could change, and none needs to: `free` is the name
 of the precedent (`internal/invite/admission_test.go:233`), and each comment says why the call is deferred.
 
