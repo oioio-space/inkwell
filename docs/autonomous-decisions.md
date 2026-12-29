@@ -1724,3 +1724,32 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   change to the checker alone, 52 test cases that never ran); the reviewer's differential test (15 000 mutated trees, identical
   exit code, stdout and stderr); the SHA-256 pin of `check_test.go`, which made a weakened checker fail the gate; gremlins on
   the new package at 100 % (78 killed, 0 lived, 1 not covered).
+
+## 2026-12-29 — QT1 retrospective: live quotas per executor, the guard's two bases, what each slip became
+
+- Decision: QT1's retrospective (rule « Amélioration continue ») records the durations, the review rounds and the slips and
+  the artefact each one became; the block closes with the freeze commit `a40181e4` and the witness commit `d0dbbe81`, the
+  gate manifest to come.
+- Durations (Europe/Paris, 2026-12-29): specification by a Sonnet worker and blind Opus review in three rounds, with the
+  implementation, roughly 22:05 to 22:40 (round 1 REJECT with 5 must-fix: no live path, the real Codex log shape, the
+  OpenRouter negative balance, key-leak paths, a Gemini verdict outliving its return time; round 2 REJECT with 2 must-fix:
+  request and response fidelity of the `no-key` server, and the key-cap wording; round 3 ACCEPT); rehearsal, three runs,
+  and freeze 22:40 to 22:45 (freeze commit `a40181e4` at about 22:45); `/simplify` by Opus at medium 22:45 to 22:48;
+  code review round 1 22:48 to 22:53 (blind Opus at high: REJECT with 2 must-fix and 4 should, 9 notes); fixes by Sonnet,
+  test first, 22:53 to 22:56; round 2 and fixes 22:56 to 23:01; witness commit `d0dbbe81` at 23:02.
+- Implementation: a Sonnet implementer wrote the code uncommitted during the specification review; the reviewer proved the
+  red state on a clean export. `/simplify`: 17 findings, 11 applied, 6 set aside; the readers run in a thread pool, 3.5 s
+  to 1.0 s offline. Code review round 1: an HTTP exception escaping `http_request` with the Gemini cache written after the
+  loop, and an Antigravity `remaining_amount` bucket skipped. Round 2 ACCEPT, with one should (five rules without a unit
+  test). Result: 33 unit tests, 33 of 33 mutants killed.
+- Slip (a): the rehearsal's guard base is a synthetic base plus a delta commit, while the gate checks the real freeze commit.
+  The guard therefore left the two new gate dependencies, `scripts/quotas.py` and `scripts/quotas_test.py`, uncovered on the
+  freeze base in the first two rehearsals; their content-based override ids were written twice (once for the rehearsal base,
+  then re-id'd for the freeze commit before the witness commit). Candidate: `guard_reid.py` adds an override for both bases at
+  once, or the gate accepts the rehearsal's base for new dependencies. Filed under GI1 (hooks and gate hygiene) in
+  `PROGRESS.md`.
+- Slip (b): two Haiku scribes ended without `worker_done`; they had finished their work and reported it in their last output.
+  Harmless; the integrator closed them.
+- Slip (c): the first Sonnet implementation passed every frozen criterion, but ten of eleven decision-rule mutants survived
+  its unit tests. The frozen `behaviour` criterion proves each rule once; `test:py` protects the rules afterwards only if each
+  rule has a named test, which the code-review brief now demands.
