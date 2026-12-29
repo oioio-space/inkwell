@@ -1647,3 +1647,37 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
 - Alternatives set aside: a script that re-runs the rehearsal automatically after a D edit (the hook already
   refuses; the cost is the rehearsal itself); dropping the mtime check of `done` step 2 (it caught a real
   post-review edit, mechanical or not).
+
+## 2026-12-29 — ORC4 retrospective: the Orca alignment, durations, slips, what each one becomes
+
+- Decision: ORC4's retrospective (rule « Amélioration continue ») records the slips and the artefact each one became;
+  the block closes with `gates/ORC4.json` 10/10, freeze `82ebcda2`, witness `c928835d`, candidate run `52574289555`.
+  The one-day time box held (about 14:00 to 18:30 on 2026-12-29).
+- Specification review, three blind rounds (Opus): round 1 REJECT (6 must-fix, 9 should, 5 notes); round 2 REJECT on
+  M4 alone; round 3 ACCEPT. Round 2 showed the integrator's own bilan figures were wrong: `git log --since=DATE` without
+  a time starts at the current hour, so seven manifests of 2026-12-07 fell outside the period; and « tokens not
+  measurable » was false, since `scripts/metrics.py` stores them per model. Both corrected with explicit bounds on
+  both ends and the figures quoted with their commands.
+- Rehearsals: eight `--rehearse` runs before the freeze. Findings were: a missing `expect`; a red criterion whose
+  implementation came after the freeze; guard ids uncovered on each base; a stale base log reused after a live state
+  changed (the automation criterion, now `after-candidate`).
+- `/simplify`: 7 findings applied, 7 set aside with reasons (`gates/ORC4/SIMPLIFY.md`).
+- Blind code review (Opus, medium): ACCEPT, 0 must-fix, 4 should, 8 notes. S1: `run.sh` resolved the block's path from
+  the caller's tree, wrong from an Orca workspace (fixed: main tree's parent, as `worktree.sh`). S2: the error told the
+  reader to run `worktree.sh` on an existing tree, which refuses it (fixed: `run-create` and the `orca-run` file). S3: a
+  later `run-create` makes the newest Run the default for commands without `--run` (fixed in `docs/executors.md`). S4:
+  `CLAUDE.md` named `orca.yaml` as the tree maker (fixed). Notes accepted with reasons: N2, N6, N7, N8.
+- `done`: refused once, because `docs/objectif-en-cours.md` did not name the block; then the preflight passed.
+- The first candidate run `52569681551` was pushed before the block's row existed in `docs/objectif-en-cours.md`. The
+  row was added for `done` step 8 after the push, and the gate's `github` criterion then failed: that file is a gate
+  dependency (`KNOWN_LOTS` in `scripts/gate.py`), so the change counted as « code » for G-4. A second candidate, ORC4b
+  (run `52574289555`, the one the manifest cites), was pushed and the gate resumed. It becomes the integrator's memory
+  (the row before `done` and the push), and a candidate for a check in `done`'s preflight, tagged [GI1] if `done` does
+  not already check it before the candidate push.
+- Lessons, already memory: explicit date bounds on both ends (`feedback-date-bounds-explicit`); a worker's « deviation »
+  list is a to-do list (the `orca-run` file and the override ids, both missed on the first pass); the integrator
+  orchestrates and does not write code (the user's rule of the day).
+- Improvement candidates, one line each:
+  - [GI1] `done` checks `docs/objectif-en-cours.md` in its preflight before the long steps; the log shows the preflight
+    ran after the first refusal, so verify the log order before filing the change.
+  - [TB2c] `guard_reid.py` prunes overrides whose file no longer exists (TB2c note N4).
