@@ -19,8 +19,6 @@ const (
 	lobbyReadTimeout = 10 * time.Second
 	// lobbyHandleTimeout bounds the handler, which may wait for a person.
 	lobbyHandleTimeout = 3 * time.Minute
-	// maxLobbyStreams bounds the lobby streams of one peer.
-	maxLobbyStreams = 2
 )
 
 // serveLobby serves one lobby stream from a peer the node admits, if has says a handler is set: it reads the request

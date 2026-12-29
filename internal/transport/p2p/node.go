@@ -849,10 +849,10 @@ func newNodeAdmission() (*admission, error) {
 				StreamsInbound:  bulkStreamsPerDirection,
 				StreamsOutbound: bulkStreamsPerDirection,
 			},
-			ProtocolLobbyV2: {
-				Streams:         maxLobbyStreams,
-				StreamsInbound:  maxLobbyStreams,
-				StreamsOutbound: maxLobbyStreams,
+			ProtocolLobbyV2: { // spec §16.1, « salon 4 »: the bound the protocol publishes
+				Streams:         2 * wire.LobbyStreams,
+				StreamsInbound:  wire.LobbyStreams,
+				StreamsOutbound: wire.LobbyStreams,
 			},
 			// The link probe (spec §16.1): per connection the host keeps one inbound and one
 			// outbound stream, and the limit allows two connections to the peer, one of them still

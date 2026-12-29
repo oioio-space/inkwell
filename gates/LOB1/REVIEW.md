@@ -27,4 +27,12 @@ Reviewer: Claude Opus (Orca worker, blind, effort high), 2026-12-29
 
 ## Code
 
-Pending: the implementation diff after the freeze.
+The implementation diff after the freeze (`node.go`, `lobby.go`, the COH1a entry of PROGRESS.md) and `SIMPLIFY.md`,
+one round: ACCEPT, no MUST-FIX; one SHOULD applied (the private copies left to COH1a were tagged « [done] » in
+SIMPLIFY.md; now « → COH1a »); three notes (the diff's line count; `newNodeAdmission`'s doc comment predates the
+block; the bulk row differs from `BulkStreams` on purpose, for COH1a). The reviewer checked the diff against the
+plan's « Fix », the other `ProtocolPeer` rows and the resource manager's use of `Streams`, and grepped the tree for
+any remaining lobby bound of 2.
+
+Verdict: ACCEPT
+Reviewer: Claude Opus (Orca worker, blind, effort medium), 2026-12-29
