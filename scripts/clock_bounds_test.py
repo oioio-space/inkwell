@@ -2026,6 +2026,115 @@ class PyCensus(unittest.TestCase):
         self.assertEqual(kinds(s, lang="py"), [(12, "misuse", "sleep"), (13, "misuse", "sleep"),
                                                (15, "cost", "upper-elapsed")])
 
+    def test_each_site_names_its_enclosing_test_or_none(self):
+        # TB1c1: a bound is declared in a test the row can name and the harness runs: a `test*` method of a module-level
+        # TestCase (unittest.TestCase, a bare TestCase, or a module-level class deriving from one), as `Class.method`
+        # (unittest's prefix and its loader's unit); a helper, setUp, a module-level `test_*` function (unittest never
+        # runs it), a nested function, a method under an `if`, a class nested in a function or in a class, a class the
+        # loader never collects, or a module-level statement is outside a test.
+        s = census({"scripts/a_test.py": py("""
+            from unittest import TestCase
+
+
+            def test_free():
+                subprocess.run(["x"], timeout=5)
+
+
+            def helper():
+                subprocess.run(["x"], timeout=6)
+
+
+            class T(unittest.TestCase):
+                def setUp(self):
+                    subprocess.run(["x"], timeout=7)
+
+                def test_a(self):
+                    subprocess.run(["x"], timeout=8)
+
+                def run_it(self):
+                    subprocess.run(["x"], timeout=9)
+
+                def testLegacy(self):
+                    subprocess.run(["x"], timeout=10)
+
+                def test_nested(self):
+                    def inner():
+                        subprocess.run(["x"], timeout=12)
+                    inner()
+
+                if True:
+                    def test_under_if(self):
+                        subprocess.run(["x"], timeout=13)
+
+                class Inner(unittest.TestCase):
+                    def test_inner(self):
+                        subprocess.run(["x"], timeout=14)
+
+
+            class Base(TestCase):
+                pass
+
+
+            class Derived(Base):
+                def test_d(self):
+                    subprocess.run(["x"], timeout=15)
+
+
+            class Plain(dict):
+                def test_p(self):
+                    subprocess.run(["x"], timeout=16)
+
+
+            def make():
+                class Local(unittest.TestCase):
+                    def test_l(self):
+                        subprocess.run(["x"], timeout=17)
+                return Local
+
+            subprocess.run(["x"], timeout=11)
+            """)})
+        self.assertEqual([(x["func"], x["test"]) for x in s],
+                         [("test_free", None), ("helper", None), ("setUp", None), ("test_a", "T.test_a"),
+                          ("run_it", None), ("testLegacy", "T.testLegacy"), ("inner", None), ("test_under_if", None),
+                          ("test_inner", None), ("test_d", "Derived.test_d"), ("test_p", None), ("test_l", None),
+                          ("", None)])
+
+    def test_each_site_takes_the_cap_of_the_test_py_entry_that_runs_its_file(self):
+        # TB1c1: a Python bound's enclosing timeout is the cap of the test:py entry that runs its file (`heavy.sh
+        # --timeout N` or `timeout N`), the files named outright or listed by `$(ls …)` after a `cd`; none under an
+        # uncapped entry, for a file no entry runs or one the listing excludes; a file two entries run keeps the smaller
+        # cap; a bound at the cap or above nests wrongly.
+        mise = ('[tasks."test:py"]\nrun = ["./scripts/heavy.sh --timeout -k 5 600 python3 -m unittest scripts/a_test.py scripts/b_test.py", '
+                '"./scripts/heavy.sh timeout 300 python3 -m unittest scripts/b_test.py", '
+                '"cd scripts/perf && ../heavy.sh --timeout 120 python3 -m unittest $(ls *_test.py | grep -v -e \'^skip_test\\\\.py$\' | sed \'s/\\\\.py$//\')", '
+                '"cd scripts/u && ../heavy.sh python3 -m unittest $(ls *_test.py | sed \'s/\\\\.py$//\')", '
+                '"./scripts/heavy.sh python3 scripts/v_test.py --timeout 30", '
+                '"cd scripts/w && ../heavy.sh --timeout 60 python3 -m unittest $(ls *_test.py | grep -v skip_test | sed \'s/\\\\.py$//\')", '
+                '"./scripts/heavy.sh --timeout 600 timeout 30 python3 -m unittest scripts/x_test.py", '
+                '"timeout 10 true && python3 -m unittest scripts/y_test.py", '
+                '"cd scripts/z && ../heavy.sh --timeout 60 python3 -m unittest $(ls *_test.py | grep -vE \'skip\' | sed \'s/\\\\.py$//\')", '
+                '"cd scripts/k && ../heavy.sh --timeout 60 python3 -m unittest $(ls *_test.py | head -1 | sed \'s/\\\\.py$//\')"]\n')
+        t = "class T(unittest.TestCase):\n    def test_a(self):\n        subprocess.run([\"x\"], timeout={})\n"
+        s = census({"mise.toml": mise, "scripts/a_test.py": py(t.format(8)), "scripts/b_test.py": py(t.format(300)),
+                    "scripts/c_test.py": py(t.format(1)), "scripts/perf/p_test.py": py(t.format(1)),
+                    "scripts/perf/skip_test.py": py(t.format(1)), "scripts/u/u_test.py": py(t.format(1)),
+                    "scripts/v_test.py": py(t.format(1)), "scripts/w/w_test.py": py(t.format(1)),
+                    "scripts/x_test.py": py(t.format(1)), "scripts/y_test.py": py(t.format(1)),
+                    "scripts/z/z_test.py": py(t.format(1)), "scripts/k/k_test.py": py(t.format(1))})
+        # v_test.py: the entry's own cap comes before the interpreter; a `--timeout` among the script's arguments is not it.
+        # w_test.py: an exclusion the census cannot read (`grep -v skip_test`, unanchored, unquoted) caps nothing.
+        # x_test.py: two caps (heavy.sh's and timeout's): the smaller holds. y_test.py: a cap before `&&` belongs to
+        # another command. z_test.py, k_test.py: a listing stage the census does not read (a filter it cannot invert,
+        # `head`) caps nothing: the files it runs are not the ones the census would name.
+        self.assertEqual([(x["file"], x["outer_ms"], x["nesting"]) for x in s],
+                         [("scripts/a_test.py", 600_000, False), ("scripts/b_test.py", 300_000, True),
+                          ("scripts/c_test.py", None, False), ("scripts/k/k_test.py", None, False),
+                          ("scripts/perf/p_test.py", 120_000, False),
+                          ("scripts/perf/skip_test.py", None, False), ("scripts/u/u_test.py", None, False),
+                          ("scripts/v_test.py", None, False), ("scripts/w/w_test.py", None, False),
+                          ("scripts/x_test.py", 30_000, False), ("scripts/y_test.py", None, False),
+                          ("scripts/z/z_test.py", None, False)])
+
 
 if __name__ == "__main__":
     unittest.main()

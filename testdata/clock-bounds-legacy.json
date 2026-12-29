@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "census": "af7f6a57858df692d31c6f46404d4fd0d9571d9852fe2f81eeffce0a8f66ad21",
+ "census": "2f895d1672435cafcf8518ec731f9466ff599125f2515787aecf9a01a4dd9cc4",
  "sites": [
   {
    "file": "cmd/inkwell-relay/main_test.go",

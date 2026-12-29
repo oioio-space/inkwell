@@ -36,7 +36,7 @@ TABLE = "testdata/clock-bounds.json"
 LEDGER = "testdata/clock-bounds-legacy.json"
 PIN = ".github/ci-image-pin.env"
 SCHEMA = 1
-RUNNERS = ("go", "vitest", "playwright")
+RUNNERS = ("go", "vitest", "playwright", "py")  # py: the Python tooling tests, scripts/clock_p99.py (TB1c1)
 ALPHA = 1e-3
 LAMBDA = math.sqrt((1 - ALPHA) / ALPHA)  # Cantelli: P(X - mu >= l sd) <= 1 / (1 + l^2) = alpha
 RUNS_MIN, ORDER_RUNS, HOST_RUNS, CONTENTION_MIN, CPUS_MAX = 99, 999, 21, 2, 4
@@ -70,6 +70,12 @@ def read_json(path: pathlib.Path) -> tuple[object, str | None]:
         return json.loads(path.read_text()), None
     except (ValueError, UnicodeDecodeError) as e:
         return None, f"not valid JSON ({e})"
+
+
+def pinned_image(root: pathlib.Path) -> str | None:
+    """The CI image's digest reference in the pin file, None when it names none."""
+    m = re.search(r"^CI_IMAGE=(\S+)", (root / PIN).read_text(), re.M) if (root / PIN).is_file() else None
+    return m.group(1) if m else None
 
 
 def is_number(x) -> bool:
@@ -240,10 +246,7 @@ def table_problems(root, files) -> tuple[list[str], dict, dict, dict]:
     if not isinstance(table, dict) or table.get("schema") != SCHEMA or not isinstance(table.get("bounds"), list):
         return [f"{TABLE}: want {{\"schema\": {SCHEMA}, \"factors\": …, \"bounds\": [rows]}}"], {}, {}, {}
     out, rows, covered, runners = [], {}, {}, {}
-    pin = None
-    if (root / PIN).is_file():
-        m = re.search(r"^CI_IMAGE=(\S+)", (root / PIN).read_text(), re.M)
-        pin = m.group(1) if m else None
+    pin = pinned_image(root)
     fp, hosts, c = factors_problems(root, files, table.get("factors"))
     out += fp
     for i, row in enumerate(table["bounds"]):
@@ -449,9 +452,10 @@ def declared_problems(root: pathlib.Path, sites: list[dict]) -> tuple[list[str],
                 blanked[s["file"]] = clock_bounds.blank((root / s["file"]).read_text(errors="replace"),
                                                         ts=True).splitlines()
             if not is_outer_bound(s, blanked[s["file"]]):
+                why = (f"no test:py entry of mise.toml runs {s['file']}, or the one that does has no cap "
+                       "(heavy.sh --timeout N)" if s["lang"] == "py" else "its header spans several lines")
                 problems.append(f"{at}: clock-bound {rid}: nesting unproven: the census finds no enclosing timeout for "
-                                f"test {s['test']} (its header spans several lines); a declared bound nests under a "
-                                "known one")
+                                f"test {s['test']} ({why}); a declared bound nests under a known one")
         if is_int(want) and outer is not None and want >= outer:
             problems.append(f"{at}: clock-bound {rid}: {want} ms is not under its enclosing timeout {num(outer)} ms (nesting)")
     return problems, undeclared

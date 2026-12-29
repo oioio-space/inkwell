@@ -4819,8 +4819,7 @@
       "id": "e4fa3211c554f5eb6109694b2deb7a648fa327f24dbd69f2f89a68734f60145f",
       "reason": "scripts/clock_bounds_test.py: gate dependency changed (TB2a adds the PyCensus class and its py() helper; no existing test changed)",
       "decision": "docs/plans/2026-12-29-tb2a-clock-census-python.md"
-    }
-,
+    },
     {
       "id": "a5f9bfae114e6b78a17a5d8e59102bd93f8871e4850bb312664a37c26a2c0ba0",
       "reason": "scripts/gate-guard.py: gate dependency changed: TB2a — a criterion that writes fixtures under its own temporary tree (`tempfile`) names them inside strings (census-py: scripts/a_test.py …); the guard read every such mention as a repository script and its self-test refused the frozen gate; now a string-only mention of a missing path in such a command is data (in_strings_only), a call or a mention without a temporary tree still fails (absence_assertions_test); no criterion weakened",
@@ -4830,6 +4829,56 @@
       "id": "8fe3be85b5cd79da1607e8d521f9973e88ffc6bd8c2f75dde67747481a617fe2",
       "reason": "scripts/gate-guard.py: gate machinery changed: TB2a — a criterion that writes fixtures under its own temporary tree (`tempfile`) names them inside strings (census-py: scripts/a_test.py …); the guard read every such mention as a repository script and its self-test refused the frozen gate; now a string-only mention of a missing path in such a command is data (in_strings_only), a call or a mention without a temporary tree still fails (absence_assertions_test); no criterion weakened",
       "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "08c56a4eba382fc015b26cbc167b03a9153ebdd3c776aa6eb45bfadf90a59533",
+      "reason": "mise.toml: gate dependency changed: mise task test:py (TB1c1: the perf and scripts entries get a cap, 120 s and 600 s, over three times their measured runs; scripts/clock_p99_test.py is run)",
+      "decision": "docs/plans/2026-12-29-tb1c1-clock-harness.md"
+    },
+    {
+      "id": "7bf0fcb258dec9f3c664be8623d85df0703e0bd59b7b56f32280cce6ec8b613b",
+      "reason": "mise.toml: timeout expression rewritten: the perf entry of test:py gains `heavy.sh --timeout -k 5 120` (TB1c1; an uncapped entry left every Python bound without an enclosing timeout); no cap was raised",
+      "decision": "docs/plans/2026-12-29-tb1c1-clock-harness.md"
+    },
+    {
+      "id": "c9b4e973d4efd760fce938e882ff86bb87d2c49e60baddcf68a29bd66fa27cbf",
+      "reason": "scripts/clock_bounds.py: gate dependency changed (TB1c1: py_test_caps and each Python site's `test` and `outer_ms`; the cap parser fails closed on two caps, a cap before `&&`, and a listing stage it does not read; the TB2a anchors stay found once, lint:mutants)",
+      "decision": "docs/plans/2026-12-29-tb1c1-clock-harness.md"
+    },
+    {
+      "id": "c0e7ea6d786fbbcb6841fe1febceff653e92bb6cadfc58101fd7e89db0e50f60",
+      "reason": "scripts/clock_bounds_test.py: gate dependency changed (TB1c1: two PyCensus cases added, none changed)",
+      "decision": "docs/plans/2026-12-29-tb1c1-clock-harness.md"
+    },
+    {
+      "id": "ffe535b3d86ed8dabd39d4bf886c88b4c80fc41e0f6d5171a72362d24697a843",
+      "reason": "scripts/clock_lint.py: gate dependency changed (TB1c1: `py` added to RUNNERS, the « nesting unproven » message names the test:py cap, and the pin reader `pinned_image` is shared with scripts/clock_p99.py; no check relaxed)",
+      "decision": "docs/plans/2026-12-29-tb1c1-clock-harness.md"
+    },
+    {
+      "id": "579c15338c4a7c2de0b65de70135b4eeec5354729ded3d2555cb2ad1c49ac60e",
+      "reason": "scripts/clock_lint_test.py: gate dependency changed (TB1c1: class PyRunner added, none changed)",
+      "decision": "docs/plans/2026-12-29-tb1c1-clock-harness.md"
+    },
+    {
+      "id": "4a1c593ffc426aa95f65608ed4f69638844465de215243430361a0d2b7a1accd",
+      "reason": "scripts/wc1-ci-image.sh: gate dependency changed (TB1c1: the podman invocation moves to scripts/ci-image.sh, called with the same powers, mounts and environment; WK1b's walk unchanged)",
+      "decision": "docs/plans/2026-12-29-tb1c1-clock-harness.md"
+    },
+    {
+      "id": "60b1841cf6f3e3dbed3c135aa9320d9ddb6048016fdd13798219ea88ddbfff60",
+      "reason": "scripts/ci-image.sh: gate dependency changed (TB1c1: new; the single podman invocation of the pinned CI image, moved out of scripts/wc1-ci-image.sh so the harness can run inside the image)",
+      "decision": "docs/plans/2026-12-29-tb1c1-clock-harness.md"
+    },
+    {
+      "id": "2539c317741e96010b7774b58bc04f8bc14d64498960101db5431c76df463d96",
+      "reason": "scripts/clock_p99.py: gate dependency changed (TB1c1: new; the clock-bound measurement harness the gate specifies: run, measure, host, host-merge, drive)",
+      "decision": "docs/plans/2026-12-29-tb1c1-clock-harness.md"
+    },
+    {
+      "id": "738b87739ef1d6801f5ad9faaca9dcc7146a174ec90b5ffa212dd1855c04c97f",
+      "reason": "scripts/clock_p99_test.py: gate dependency changed (TB1c1: new; the harness's unit tests, 31 cases, run by the harness-tests criterion)",
+      "decision": "docs/plans/2026-12-29-tb1c1-clock-harness.md"
     }
   ]
 }

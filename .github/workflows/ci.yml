@@ -124,6 +124,19 @@ jobs:
       # did, so the sandbox runs in tier N here too (ADR 0044, decision D6; `sandbox-stock` proves tier F).
       - name: Allow unprivileged user namespaces (tier N)
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # The `py` runner's host-to-runner factor (TB1c1, docs/plans/2026-12-29-tb1c1-clock-harness.md, « The CI step »):
+      # 21 durations of one CPU-bound census test on this runner (alone, one process per run), joined with the same
+      # series measured on the development host by `clock_p99.py host-merge` into testdata/clock-bounds/host-py.json, the lint's
+      # evidence. Before the tests, so the runner is quiet and the series exists whatever they say.
+      - name: Measure the py runner's host series (clock_p99 host --ci)
+        run: ./scripts/heavy.sh timeout 120 python3 -I scripts/clock_p99.py host --ci --runner py --subject scripts/clock_bounds_test.py::PyCensus.test_the_code_review_shapes_classify_without_a_crash --runs 21 --out clock-host-py.json
+      - name: Keep the py host series
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clock-host-py
+          path: clock-host-py.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Checks and tests (the host job's packages left out)
         run: mise run ci:checks:image
       - name: Trace pinned sidecars on PM-1

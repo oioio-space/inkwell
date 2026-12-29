@@ -47,6 +47,7 @@ import math
 import pathlib
 import posixpath
 import re
+import shlex
 import subprocess
 import sys
 import tokenize
@@ -2590,9 +2591,76 @@ def py_scope(files: list[str]) -> list[str]:
     return sorted(f for f in files if (f.startswith("scripts/") and f.endswith("_test.py")) or f == "scripts/gate-selftest.py")
 
 
+def py_test_caps(root: pathlib.Path) -> dict[str, int | None]:
+    """Each file a `test:py` entry of mise.toml runs, with that entry's cap in ms (`heavy.sh --timeout N` or `timeout N`,
+    the gate census's CAP; None under an entry without one): the enclosing timeout a Python bound nests under (TB1c1).
+    An entry names its files outright (`python3 -m unittest scripts/a_test.py …`, `python3 scripts/gate-selftest.py`) or
+    lists a directory (`cd scripts/perf && … $(ls *_test.py | grep -v -e '^x_test\\.py$' …)`), after a `cd`. A file two
+    entries run keeps the smaller cap, and no cap when one of them has none."""
+    p = root / "mise.toml"
+    if not p.is_file():
+        return {}
+    try:
+        runs = tomllib.loads(p.read_text(errors="replace"))["tasks"]["test:py"]["run"]
+    except (tomllib.TOMLDecodeError, UnicodeDecodeError, KeyError, TypeError):
+        return {}
+    caps: dict[str, int | None] = {}
+    for entry in [runs] if isinstance(runs, str) else runs:
+        if not isinstance(entry, str):
+            continue
+        m = re.match(r"\s*cd\s+(\S+)\s*&&\s*(.*)", entry, re.S)
+        base, cmd = (m.group(1), m.group(2)) if m else ("", entry)
+        cap = CAP.search(cmd.split("python3")[0] + " ")  # the entry's own cap, before the interpreter's arguments
+        ms = int(float(cap.group(1)) * UNIT_MS[cap.group(2)]) if cap else None
+        for other in CAP.finditer(cmd.split("python3")[0] + " "):  # two caps (heavy.sh's and timeout's): the smaller holds
+            ms = min(ms, int(float(other.group(1)) * UNIT_MS[other.group(2)]))
+        if re.search(r"&&|\|\||;", cmd.split("python3")[0]):
+            ms = None  # a cap before `&&`, `||` or `;` belongs to another command: this entry caps nothing (fails closed)
+        named = []
+        for sub in re.finditer(r"\$\(ls\s+(\S+)(.*?)\)", cmd):
+            stages = [st.strip() for st in sub.group(2).split("|")[1:]]
+            if any(not re.fullmatch(r"grep\s+-v\s+.*|sed\s+'s/\\\.py\$//'", st) for st in stages):
+                ms = None  # a stage the census does not read (a filter it cannot invert, head, …): caps nothing (fails closed)
+            excluded = re.findall(r"'\^(.+?)\$'", sub.group(2))
+            for g in re.findall(r"grep\s+-v\s+([^|)]*)", sub.group(2)):
+                patterns = [t for t in shlex.split(g) if t != "-e"]
+                if len(patterns) != len(re.findall(r"-e\s+'\^.+?\$'", g)):
+                    ms = None  # an exclusion the census cannot read as `-e '^…$'`: this entry caps nothing (fails closed)
+            named += [posixpath.join(base, q.name) for q in sorted((root / base).glob(sub.group(1)))
+                      if not any(re.fullmatch(x, q.name) for x in excluded)]
+        plain = re.sub(r"\$\(.*?\)", " ", cmd)
+        named += [posixpath.normpath(posixpath.join(base, t)) for t in re.findall(r"(?<![\w/.-])([\w./-]+\.py)\b", plain)]
+        for f in named:
+            seen = caps.get(f, ms)
+            caps[f] = None if ms is None or seen is None else min(ms, seen)
+    return caps
+
+
+def py_test_cases(tree: ast.Module) -> set[str]:
+    """The names of the module-level classes unittest's loader collects: those deriving, through module-level classes,
+    from `TestCase` (`unittest.TestCase` or a bare `TestCase`). A class nested in a function or another class, or
+    deriving from nothing the loader knows, runs no test."""
+    classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
+    bases = {name: [b.id if isinstance(b, ast.Name) else b.attr if isinstance(b, ast.Attribute) else "" for b in c.bases]
+             for name, c in classes.items()}
+    cases: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for name, bs in bases.items():
+            if name not in cases and any(b == "TestCase" or b in cases for b in bs):
+                cases.add(name)
+                changed = True
+    return cases
+
+
 def py_sites(root: pathlib.Path, files: list[str], accounted: dict) -> list[dict]:
-    """The sites of the Python tooling tests, in reading order, every clock token accounted."""
+    """The sites of the Python tooling tests, in reading order, every clock token accounted; each with its enclosing
+    test (`test`: `Class.method` when unittest would run the enclosing function, a `test*` method of a module-level
+    TestCase (py_test_cases); None in a helper, in setUp, in a module-level or nested function, in a class the loader
+    never collects, or at module level) and its enclosing cap (`outer_ms`, py_test_caps)."""
     out: list[dict] = []
+    caps = py_test_caps(root)
     for f in py_scope(files):
         raw = (root / f).read_text(errors="replace")
         lines = raw.split("\n")
@@ -2610,9 +2678,17 @@ def py_sites(root: pathlib.Path, files: list[str], accounted: dict) -> list[dict
                 scan.scan()
             except Exception as e:  # a shape beyond the scanner (a 1500-deep expression): the lint stops, naming the file
                 raise RuntimeError(f"{f}: the Python census cannot read this file ({type(e).__name__}: {e})") from e
+            cases = py_test_cases(tree)
             for s in fs.sites:
                 fn = scan.func_at(s["line"])
                 s["func"] = fn.name if fn else ""
+                owner = scan.parent.get(id(fn)) if fn else None
+                s["test"] = f"{owner.name}.{fn.name}" if isinstance(owner, ast.ClassDef) and owner.name in cases \
+                    and fn.name.startswith("test") else None
+        for s in fs.sites:
+            s["outer_ms"] = caps.get(f)
+            s["nesting"] = s["value_ms"] is not None and s["class"] == "liveness" and s["outer_ms"] is not None \
+                and s["value_ms"] >= s["outer_ms"]
         accounted[f] = sorted(k + 1 for k in fs.accounted)
         out += sorted(fs.sites, key=lambda s: (s["line"], s["col"]))  # in reading order, whatever the scan order
     return out

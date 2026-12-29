@@ -375,5 +375,38 @@ class Bases(unittest.TestCase):
                 cl.main(["--check", "--root", d, "--base-ledger", str(f)])
 
 
+class PyRunner(unittest.TestCase):
+    """TB1c1: `py` is a runner. Its host factor is accepted with its evidence and refused without it; a `py` row's
+    marked site is judged as a Go or TypeScript one: in a test the evidence measured, under its test:py cap."""
+
+    PY = ('import subprocess\nimport unittest\n\n\nclass T(unittest.TestCase):\n    def test_a(self):\n'
+          '        subprocess.run(["x"], timeout=30)  # clock-bound: py-row\n')
+    MISE = '[tasks."test:py"]\nrun = ["./scripts/heavy.sh --timeout -k 5 600 python3 -m unittest scripts/a_test.py"]\n'
+
+    def tree(self, **files):
+        t = with_(BASE, **{"scripts/a_test.py": self.PY, "mise.toml": self.MISE, "ev/host-py.json": host("py"),
+                           "ev/py-row.json": evidence("py", ["scripts/a_test.py"], tests={"scripts/a_test.py": "T.test_a"})})
+        t["testdata/clock-bounds.json"] = {
+            "schema": 1, "factors": {"contention": 2, "host": {**FACTORS["host"], "py": {"value": 1.0, "evidence": "ev/host-py.json"}}},
+            "bounds": ROWS + [row("py-row", 30000, [{"file": "scripts/a_test.py", "test": "T.test_a"}])]}
+        t.update(files)
+        return t
+
+    def test_a_py_row_with_its_host_factor_passes(self):
+        self.assertEqual(check(self.tree()), [])
+
+    def test_the_py_host_factor_needs_its_evidence(self):
+        t = self.tree()
+        del t["ev/host-py.json"]
+        self.assertTrue(has(check(t), "host py", "evidence"), check(t))
+        t = self.tree()
+        del t["testdata/clock-bounds.json"]["factors"]["host"]["py"]
+        self.assertTrue(has(check(t), "py-row", "host", "py"), check(t))
+
+    def test_a_py_site_under_an_uncapped_entry_has_its_nesting_unproven(self):
+        t = self.tree(**{"mise.toml": '[tasks."test:py"]\nrun = ["./scripts/heavy.sh python3 -m unittest scripts/a_test.py"]\n'})
+        self.assertTrue(has(check(t), "a_test.py:7", "py-row", "nesting unproven"), check(t))
+
+
 if __name__ == "__main__":
     unittest.main()
