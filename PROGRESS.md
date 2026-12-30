@@ -258,6 +258,7 @@ Les décisions qui demandent de la réflexion (conception, règle de protocole, 
 
 **Travaux en cours (branches non fusionnées et worktrees ; `nom` → bloc ; vérifié par `mise run inventory`) :**
 
+- `main` rouge : run 52800355927 (2026-12-30 17:15, `desktop-walk`, `TestWC1NativeClose/SIGTERM` : après SIGTERM, la tentative de fermeture expire à 5 s (`close-failed`, cause `expire`, `saved` 0), la notice s'affiche et l'application ne sort pas en 240 s ; commits poussés : outillage GI1 et documents seulement) → **WC1i** (worktree `inkwell-WC1i` ; cause racine d'abord, produit ou marche)
 - `inkwell-TB2c` (branche `TB2c`, spécification rédigée le 2026-12-30, non commitée ; archive `~/inkwell-archive/2026-12-30/TB2c-spec`) → TB2c
 - `inkwell-NC2` (branche `NC2`, pile gelée le 2026-12-21) → NC2
 - `inkwell-NC2b` (branche `NC2b`, pile gelée le 2026-12-21) → NC2b
