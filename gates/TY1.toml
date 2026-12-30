@@ -1,0 +1,235 @@
+# TY1 (standard, a product defect of the editor core): a typed key reaches the document within a deadline, painted or
+# not (docs/plans/2026-12-03-ty1-write-deadline.md, rules TY1-1..TY1-7). On main the editor sync writes a typed key in
+# `requestAnimationFrame` then `setTimeout 0` with no time bound, while `ui/afterPaint.ts` holds a second copy of the
+# same yield with a 100 ms fallback: one pattern written twice, one copy unbounded, the bound untested.
+# Red on the base for the right reason: once because amSync holds its own copy; vitest because the named TY1 tests are
+# absent; code-mutants and e2e because the catalogue and the spec are absent. plan, fe-check and clock-lint pass on the
+# base; inventory, github and simplify-report run after the candidate. No nested gate, no protocol package (no
+# gremlins), no hot path of CLAUDE.md (no benchstat).
+# Caps (G-1): 20 + 20 + 240 + 400 + 600 + (60 + 200) + 60 + 60 + 180 + 20 = 1860 s <= 1920 s (max_minutes 32).
+# Measured at the freeze: gates/TY1/FREEZE.md.
+raw_results = ["gates/TY1/*", "docs/plans/2026-12-03-ty1-write-deadline.md"]
+max_minutes = 32
+
+[[criteria]]
+# The specification: the requirement, the rules TY1-1..TY1-7, the helper, the deadline's value, the tests and mutants
+# that prove them, and the sources.
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2026-12-03-ty1-write-deadline.md")
+t = p.read_text() if p.is_file() else ""
+need = ["Revised 2026-12-30", "**Requirement.**", "afterNextPaint", "PAINT_DEADLINE_MS", "**Proof", "**Code mutants",
+        "**Sources.**"] + [f"**TY1-{n}**" for n in range(1, 8)]
+miss = [h for h in need if h not in t]
+sys.exit(f"TY1 plan: {p} lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# The yield after paint is written once. Among the frontend's product modules, the direct form
+# `requestAnimationFrame(() => setTimeout(` appears in ui/afterPaint.ts, and in ui/command/Palette.svelte, which
+# measures the paint itself (a deadline there would falsify the measure). amSync holds no frame callback of its own
+# and takes afterNextPaint; the deadline is one constant.
+id = "once"
+expect = "red"
+red_because = "TY1 once: .*src/editor/amSync\\.ts"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+root = pathlib.Path("frontend/src")
+code = {p.relative_to("frontend").as_posix(): p.read_text() for p in root.rglob("*")
+        if p.suffix in (".ts", ".svelte") and not p.name.endswith(".test.ts") and "testkit" not in p.name}
+form = re.compile(r"requestAnimationFrame\s*\(\s*(?:async\s*)?\(\s*\)\s*=>\s*\{?\s*(?:return\s+)?setTimeout\s*\(")
+found = sorted(n for n, t in code.items() if form.search(t))
+bad = []
+if found != ["src/ui/afterPaint.ts", "src/ui/command/Palette.svelte"]:
+    bad.append(f"the yield after paint is in {found}")
+sync, helper = code.get("src/editor/amSync.ts", ""), code.get("src/ui/afterPaint.ts", "")
+if "requestAnimationFrame" in sync:
+    bad.append("src/editor/amSync.ts still asks for a frame itself")
+if not re.search(r'import\s*\{[^}]*\bafterNextPaint\b[^}]*\}\s*from\s*"\.\./ui/afterPaint"', sync):
+    bad.append("src/editor/amSync.ts does not take afterNextPaint")
+if not re.search(r"(?m)^export function afterNextPaint\(", helper):
+    bad.append("src/ui/afterPaint.ts exports no afterNextPaint")
+if len(re.findall(r"requestAnimationFrame\s*\(", helper)) != 1:
+    bad.append("src/ui/afterPaint.ts asks for a frame in more than one place")
+if len(re.findall(r"(?m)^export const PAINT_DEADLINE_MS = 100;", helper)) != 1:
+    bad.append("src/ui/afterPaint.ts lacks `export const PAINT_DEADLINE_MS = 100;`")
+old = sorted(n for n, t in code.items() if "FALLBACK_MS" in t)
+if old:
+    bad.append(f"FALLBACK_MS remains in {old}")
+sys.exit(f"TY1 once: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Vitest, named: the deadline on the real editor, amSync and DocHandle (frontend/src/editor/typingDeadline.test.ts:
+# T1, T2, T3, T4a, T4b, T4c, T6, T7), the helper and afterPaint's deadline (frontend/src/ui/afterPaint.test.ts: AP1, AP2),
+# the history claim (frontend/src/ui/history/own-actor.test.ts: T5, and E2E3d's R1, T2, T2b, rewritten for the deadline
+# under their titles). Every test of amSync, afterPaint, the history, the store, the preview and the language client
+# (afterPaint's callers) stays green.
+id = "vitest"
+expect = "red"
+red_because = "TY1 vitest: .*'TY1-T1 [^']*': 'absent'"
+command = '''set -eu
+mkdir -p .task/ty1
+rm -f .task/ty1/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 240 pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/editor/typingDeadline.test.ts src/editor/amSync.test.ts src/ui/afterPaint.test.ts src/ui/history src/history src/store src/preview src/language --reporter=json --outputFile=../.task/ty1/vitest.json > /dev/null) || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["TY1-T1 TY1-1 TY1-6 with the paint held the key is written at 100 ms, one change",
+        "TY1-T2 TY1-2 continuous typing does not push the deadline back",
+        "TY1-T3 TY1-4 TY1-6 a window that paints writes after the paint, one change per frame",
+        "TY1-T4a TY1-3 a flush voids the pending deadline",
+        "TY1-T4b TY1-3 a flush voids the pending frame's task",
+        "TY1-T4c TY1-3 a rebase voids the pending write",
+        "TY1-T5 TY1-5 a key in a window that stops painting is claimed a pause after the deadline",
+        "TY1-T6 TY1-5 the unsaved state and the file follow a key within the deadline",
+        "TY1-T7 TY1-7 a composition does not delay the deadline",
+        "TY1-AP1 TY1-1 TY1-3 runs once, at the paint or at the deadline, and cancel voids both",
+        "TY1-AP2 TY1-1 the after-paint queue drains at the deadline when no paint comes",
+        "E2E3d-R1 the pause ends while a key waits: no isolated actor, the claim lands a pause after the key's write, the typing is mine and named",
+        "E2E3d-T2 OA-2 nothing is written when the pause ends while a key waits or a rebase is in flight; the claim lands CLAIM_PAUSE_MS after the key's write",
+        "E2E3d-T2b OA-2 a waiting key that cannot be written still leaves the owed claim written a pause later"]
+p = pathlib.Path(".task/ty1/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+failed = [k for k, v in status.items() if v == "failed"]
+broken = [f["name"] for f in r["testResults"] if f["status"] != "passed"]
+if bad or failed or broken or sys.argv[1] != "0":
+    sys.exit(f"TY1 vitest: exit {sys.argv[1]}, named {bad}, failed {failed[:5]}, files {broken[:5]}")
+PY'''
+
+[[criteria]]
+# Code mutants from frontend/src/editor/typing-deadline.mutants.toml ([[mutant]]: id, rule, file, anchor, replacement):
+# exactly the ids below, each in its file, the anchor found exactly once and the replacement different; applied in a
+# temporary copy of frontend/ under .task/ty1 (never /tmp); the TY1 tests exit non-zero and the mutant's own rule test
+# (need_kill) is among the failures.
+id = "code-mutants"
+expect = "red"
+red_because = "TY1 code-mutants: frontend/src/editor/typing-deadline\\.mutants\\.toml is absent"
+command = '''set -eu
+mkdir -p .task/ty1
+scripts/heavy.sh --timeout -k 10 400 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+sync, helper = "frontend/src/editor/amSync.ts", "frontend/src/ui/afterPaint.ts"
+want = {"M1": sync,    # amSync writes only after a paint, as on main (TY1-1)
+        "M2": sync,    # the deadline re-armed at each key: a debounce (TY1-2)
+        "M3": sync,    # a flush does not cancel the pending write (TY1-3)
+        "M4": helper,  # the deadline writes before the paint (TY1-4)
+        "M5": helper,  # cancelled or already run work runs (TY1-3)
+        "M6": helper,  # no deadline (TY1-1)
+        "M7": sync,    # every write counted as painted (TY1-6)
+        "M8": sync,    # a rebase does not cancel the pending write (TY1-3)
+        "M9": sync}    # the deadline refused during a composition (TY1-7)
+need_kill = {"M1": ["TY1-T1"], "M2": ["TY1-T2"], "M3": ["TY1-T4a", "TY1-T4b"], "M4": ["TY1-T3"],
+             "M5": ["TY1-AP1"], "M6": ["TY1-AP1", "TY1-AP2"], "M7": ["TY1-T1"], "M8": ["TY1-T4c"],
+             "M9": ["TY1-T7"]}
+path = pathlib.Path("frontend/src/editor/typing-deadline.mutants.toml")
+if not path.is_file():
+    sys.exit(f"TY1 code-mutants: {path} is absent")
+cat = tomllib.loads(path.read_text()).get("mutant", [])
+bad = []
+ids = sorted(str(m.get("id")) for m in cat)
+if ids != sorted(want):
+    bad.append(f"catalogue ids {ids}, expected {sorted(want)}")
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+for m in cat:
+    if m.get("file") != want.get(m.get("id")):
+        bad.append(f"{m.get('id')}: file {m.get('file')}, expected {want.get(m.get('id'))}")
+        continue
+    text = pathlib.Path(m["file"]).read_text()
+    if text.count(m["anchor"]) != 1 or m.get("replacement") in (None, m["anchor"]):
+        bad.append(f"{m['id']}: anchor found {text.count(m['anchor'])} times, or no real replacement")
+        continue
+    with tempfile.TemporaryDirectory(dir=".task/ty1") as d:
+        root = pathlib.Path(d).resolve() / "frontend"
+        shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+        (root / "node_modules").symlink_to(pathlib.Path("frontend/node_modules").resolve())
+        target = root / pathlib.Path(m["file"]).relative_to("frontend")
+        target.write_text(text.replace(m["anchor"], m["replacement"]))
+        out = root.parent / "v.json"
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "45", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", "src/editor/typingDeadline.test.ts",
+                             "src/ui/afterPaint.test.ts", "src/ui/history/own-actor.test.ts", "-t", "TY1-",
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        status = {a["title"]: a["status"] for t in r["testResults"] for a in t["assertionResults"]}
+        killers = [k for k, v in status.items() if v == "failed" and any(k.startswith(p + " ") for p in need_kill[m["id"]])]
+        if rc == 0 or not killers:
+            bad.append(f"{m['id']} survived (exit {rc})")
+        else:
+            print(f"{m['id']} killed by {killers}")
+sys.exit(f"TY1 code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The real path, WebKit in its official container (frontend/e2e/typing-deadline.spec.ts). TY1-E1: two people; Alice's
+# page saved and quiet (her timers run ahead on Playwright's clock), her animation frame callbacks held, one « . » typed:
+# Bob has it and Alice's editor counted a write made at the deadline (without the deadline Bob keeps « Bonjour »; the
+# counter also tells the deadline's write from one another transaction or the autosave made by chance). TY1-E2: a window that paints writes typed keys after the
+# paint and every key is in the stored document after a reload; no wall-clock bound, so nothing about the deadline
+# (exclusive slot). Both run, none skipped, no retry.
+id = "e2e"
+expect = "red"
+red_because = "TY1 e2e: frontend/e2e/typing-deadline\\.spec\\.ts is absent"
+command = '''set -eu
+mkdir -p .task/ty1
+rm -f .task/ty1/e2e.json .task/ty1/e2e.log
+test -f frontend/e2e/typing-deadline.spec.ts || { echo "TY1 e2e: frontend/e2e/typing-deadline.spec.ts is absent"; exit 1; }
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.task/ty1/e2e.json" ./scripts/heavy.sh --exclusive --timeout -k 10 600 mise run e2e:webkit -- typing-deadline.spec.ts --retries=0 --reporter=json > .task/ty1/e2e.log 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/ty1/e2e.json")
+r = json.loads(p.read_text()) if p.is_file() else {}
+status = {}
+def walk(suite):
+    for spec in suite.get("specs", []):
+        status[spec["title"].split(" ")[0]] = [x["status"] for t in spec["tests"] for x in t["results"]]
+    for s in suite.get("suites", []):
+        walk(s)
+for s in r.get("suites", []):
+    walk(s)
+bad = {n: status.get(n, "absent") for n in ("TY1-E1", "TY1-E2") if status.get(n) != ["passed"]}
+if bad or sys.argv[1] != "0":
+    sys.exit(f"TY1 e2e: exit {sys.argv[1]}, {bad}; log .task/ty1/e2e.log")
+PY'''
+exclusive = true
+
+[[criteria]]
+# The frontend's static checks on the whole tree.
+id = "fe-check"
+expect = "pass"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 60 pnpm --config.verifyDepsBeforeRun=false exec biome check . && ../scripts/heavy.sh --timeout -k 10 200 pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json --threshold error'''
+
+[[criteria]]
+# The new tests assert time on fake timers only: no undeclared clock bound (TB1).
+id = "clock-lint"
+expect = "pass"
+command = '''timeout -k 10 60 mise run lint:clock'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py TY1'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/TY1/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Applied", "## Set aside", "## Verified") if h not in t]
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in t.splitlines()):
+    miss.append("Reviewer: line")
+sys.exit(f"TY1 simplify-report: {p} lacks {miss}" if miss else 0)
+PY'''
