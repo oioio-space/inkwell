@@ -5459,6 +5459,71 @@
       "id": "f70c4efdaf0eec236589a48e12409c89f3cbc014f8ec068a9b074dece023a84c",
       "reason": ".github/workflows/sandbox-probe.yml: timeout increased: timeout-minutes: #: against the freeze commit, block SB2p's witness retires the hand-dispatched probe job stock-window (commits 075fa398 and 1a8cca93, used for the measurements PRE-1 to PRE-6 of gates/SB2p/PROBE.md) now that the ci.yml job stock-window asserts the same facts on every run; the criterion ci-job refuses a leftover probe job. The removal of its timeout-minutes lines relaxes nothing.",
       "decision": "docs/plans/2026-12-30-sb2p-apparmor-package.md"
+    },
+    {
+      "id": "587b4cc08c521e3461531a376476ca55620a4c23589704677a1c0c7271781e2d",
+      "reason": "mise.toml: gate dependency changed: mise task ci:checks:image (SB2B-7: lint:allowlist added)",
+      "decision": "docs/plans/2026-12-30-sb2b-sandbox-rest.md"
+    },
+    {
+      "id": "74f3326e13430621956dd8707266f39d5a075f11e49689e91b41e4e6ac399f6b",
+      "reason": "mise.toml: gate dependency changed: mise task pregate (SB2B-7: lint:allowlist added)",
+      "decision": "docs/plans/2026-12-30-sb2b-sandbox-rest.md"
+    },
+    {
+      "id": "a662833195cbacc7dde4563ebbcaf1aee2a0abac27472a55db7659e2adb185ab",
+      "reason": "mise.toml: gate dependency changed: mise task test:py (new refs to scripts/sidecar_allowlist_test.py and scripts/vm_desktop_qmp_test.py)",
+      "decision": "docs/plans/2026-12-30-sb2b-sandbox-rest.md"
+    },
+    {
+      "id": "f32ffd72e60894f13e7d394fec45fb36a48c18f0a9d5296999efb27c7f1e2b9a",
+      "reason": "mise.toml: timeout expression removed or rewritten: test:py run line (two test files appended; the heavy.sh --timeout -k 5 600 bound is unchanged)",
+      "decision": "docs/plans/2026-12-30-sb2b-sandbox-rest.md"
+    },
+    {
+      "id": "4cdb00efa34602c94ff5713b12523a6bc84843c57d2859bd94042a0448fe3e55",
+      "reason": "scripts/sidecar-allowlist.py: gate dependency changed (SB2B-6/7: reviewed arm64 table, refusals, --verify)",
+      "decision": "docs/plans/2026-12-30-sb2b-sandbox-rest.md"
+    },
+    {
+      "id": "0d59960668db2f99247d500cdb3eb3698dcd2f2c7f98e3a13e2b375daffc0b3b",
+      "reason": "scripts/sidecar_allowlist_test.py: gate dependency changed (new file of the block, named by the frozen SB2b gate)",
+      "decision": "docs/plans/2026-12-30-sb2b-sandbox-rest.md"
+    },
+    {
+      "id": "e3c4186222745eb81f8807cd9021f8d8a84af64083fe868193498662c4de9eed",
+      "reason": "scripts/stock-window-probe.sh: gate dependency changed (SB2B-9: watchdog, bounded ops, facts before the kill)",
+      "decision": "docs/plans/2026-12-30-sb2b-sandbox-rest.md"
+    },
+    {
+      "id": "6c0656d4a71bf757cecd197770fb176262187d96725e8523d7ffad1f84ea56ab",
+      "reason": "scripts/stock-window-probe.sh: timeout expression removed or rewritten: the --check line now runs through bounded (same 90 s bound, facts before the kill)",
+      "decision": "docs/plans/2026-12-30-sb2b-sandbox-rest.md"
+    },
+    {
+      "id": "584bab52a0ea8c8aa3ea4a7f446a87f2b2710b2eb7854eb555a226932df6eaf1",
+      "reason": "scripts/stock-window-probe.sh: timeout expression removed or rewritten: the M8 podman line now runs through bounded (same 300 s bound, facts before the kill)",
+      "decision": "docs/plans/2026-12-30-sb2b-sandbox-rest.md"
+    },
+    {
+      "id": "583c99a1ed5bbdc2338fa44d2f43e2fa98f5f4aa0f0e56ce539aa742f90e677e",
+      "reason": "scripts/stock_window_check.py: gate dependency changed (VM-G verdict, hang.txt refusal, window tied to a pid)",
+      "decision": "docs/plans/2026-12-30-sb2b-sandbox-rest.md"
+    },
+    {
+      "id": "d91b053eba170d9deaf8df9b4817b7a390063d3cb18a6b4ad80fa5c481dbe26c",
+      "reason": "scripts/stock_window_check_test.py: gate dependency changed (25 to 44 tests: VM-G, watchdog, op)",
+      "decision": "docs/plans/2026-12-30-sb2b-sandbox-rest.md"
+    },
+    {
+      "id": "55b476c483f5995185e8e06203e93a0cb4efe8da34cd8672d785e10ea5a6e48e",
+      "reason": "scripts/vm-desktop.sh: gate dependency changed (SB2B-8: verb overview; run setup shared in start_session, 6/6 VM facts re-measured)",
+      "decision": "docs/plans/2026-12-30-sb2b-sandbox-rest.md"
+    },
+    {
+      "id": "14011be753f1e6d1a8a7f0f2abca4030107e4e111101f8ec807394783098a79d",
+      "reason": "scripts/vm_desktop_guest.py: gate dependency changed (SB2B-8: guest verbs overview, overview-app, control)",
+      "decision": "docs/plans/2026-12-30-sb2b-sandbox-rest.md"
     }
   ]
 }

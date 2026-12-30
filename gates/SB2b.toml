@@ -1,0 +1,323 @@
+# SB2b (complete: the sandbox boundary), the rest of SB2 on amd64. DRAFT, not frozen.
+# Plan: docs/plans/2026-12-30-sb2b-sandbox-rest.md (rules SB2B-1 to SB2B-10). Measurements: gates/SB2b/PROBE.md.
+# Red on the base for the right reason: docs (no amendment), constants (the two dead files), allowlist (no test, no
+# lint task), tests (three tests absent), checker (no VM-G), probe-bound (no test), mutants (no entry). plan,
+# boundary, ux and clock-lint pass on the base. The others read the candidate run (gates/SB2b/GITHUB.md) or run after
+# it.
+# Step 2 creates (FR1: the witness commit brings them): TestNoPollingInMountMode, TestPolledBoundKills,
+# TestHandshakeDeadline, scripts/sidecar_allowlist_test.py, the task lint:allowlist, the verb `overview` of
+# scripts/vm-desktop.sh, the id VM-G of scripts/stock_window_check.py, the watchdog and the bounded
+# `op` of scripts/stock-window-probe.sh, the mutants WD1 to WD3, PRL1 and HS1 to HS3. No nested gate, no protocol package (no
+# gremlins), no hot path of CLAUDE.md (no benchstat).
+# Caps (G-1): 3 * 20 + 420 + 300 + (300 + 60) + 300 + 60 + (20 + 600) + (120 + 300 + 30) + 20 + 60 + 60 + 60 + 180
+# + 20 = 2970 s <= 3300 s; the margin covers slot and idle waits.
+raw_results = ["gates/SB2b/*", "docs/plans/2026-12-30-sb2b-sandbox-rest.md", "docs/objectif-en-cours.md"]
+max_minutes = 55
+
+[[criteria]]
+# The specification: every rule, the fact formats, the decisions, the sources.
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2026-12-30-sb2b-sandbox-rest.md")
+t = p.read_text() if p.is_file() else ""
+need = ["## Rules", "## Fact formats", "## Out of scope", "## Decisions to record", "## Owner decision",
+        "## Durations and caps", "## Not confirmed", "## Sources", "VM-G"]
+need += [f"| SB2B-{n} |" for n in range(1, 11)] + [f"| {m} |" for m in "WD1 WD2 WD3 PRL1 HS1 HS2 HS3".split()]
+miss = [h for h in need if h not in t]
+sys.exit(f"SB2b plan: {p} lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# SB2B-7 and SB2B-10: the policy text is true; the decisions are in the two ADRs; no older item still points here.
+id = "docs"
+expect = "red"
+red_because = "SB2b docs: .*0042"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+bad = []
+for adr in ("0042-sandbox-memory-scope-and-no-core-helper", "0044-sandbox-tiers"):
+    if "**Amended (2026-12-30, SB2b)**" not in pathlib.Path(f"docs/adr/{adr}.md").read_text():
+        bad.append(f"ADR {adr[:4]} lacks its SB2b amendment")
+def flat(name):
+    return " ".join(pathlib.Path(name).read_text().split())
+
+
+for name in ("docs/plans/2026-11-11-sandbox-crash-reports.md", "docs/plans/2026-11-24-sb2b-1g-dirty-pages.md",
+             "docs/plans/2026-12-30-sb2p-apparmor-package.md", "gates/SB2a1/SIMPLIFY.md"):
+    n = flat(name).count("\u2192 SB2b")
+    if n:
+        bad.append(f"{name}: {n} items still open for SB2b")
+if "(\u2192 SB2b si le bac" in flat("PROGRESS.md"):
+    bad.append("PROGRESS.md still sends the deferred gate L1 to SB2b")
+if not any(l.startswith("| B-1 |") and "superseded" in l
+           for l in pathlib.Path("docs/plans/2026-11-14-sb2-sandbox-tiers.md").read_text().splitlines()):
+    bad.append("SB2 plan: row B-1 not marked superseded")
+policy = flat("internal/sidecar/seccomp-policy.md")
+false = ("translates the observed", "gates/L1/", "arm64 has no legacy setrlimit entry point", "prlimit64(any_pid",
+         "query-only prlimit64 remains allowed", "memory.high is not written",
+         "memory.max is set to the page-rounded resident budget")
+bad += [f"seccomp-policy.md still says « {s} »" for s in false if s in policy]
+sys.exit(f"SB2b docs: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# SB2B-4: the test-only constant leaves the product, and its false comment with it (arm64 has setrlimit, number 164).
+id = "constants"
+expect = "red"
+red_because = "SB2b constants: .*corelimit_linux_amd64.go"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+d = pathlib.Path("internal/sidecar")
+bad = [f"{p} still exists" for p in sorted(d.glob("corelimit_linux_*.go"))]
+bad += [f"{p}: false comment « {s} »" for p in sorted(d.glob("*.go"))
+        for s in ("no legacy setrlimit", "corelimit_linux_") if s in p.read_text()]
+for arch in ("amd64", "arm64"):
+    p = d / f"sysarch_linux_{arch}_test.go"
+    if "setrlimitSyscall" not in p.read_text():
+        bad.append(f"{p} lacks setrlimitSyscall")
+sys.exit(f"SB2b constants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# SB2B-1, SB2B-2 and SB2B-5: no polling of the host folder in mount mode, still polled in tier F (the control that the
+# probe sees a poll), where going over the bound kills the run; a silent peer ends each wait of the handshake at its own
+# deadline. The tests add no clock site (plan, (d)).
+id = "tests"
+expect = "red"
+red_because = "SB2b tests: .*'TestNoPollingInMountMode/N': 'absent'"
+command = '''set -eu
+mkdir -p .task/sb2b
+rm -f .task/sb2b/tests.json
+rc=0
+scripts/heavy.sh --timeout -k 10 420 go test -json -race -count=1 \
+  -run '^(TestNoPollingInMountMode|TestPolledBoundKills|TestHandshakeDeadline)$' ./internal/sidecar \
+  > .task/sb2b/tests.json || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+status = {}
+for line in pathlib.Path(".task/sb2b/tests.json").read_text().splitlines():
+    if line.startswith("{"):
+        e = json.loads(line)
+        if e.get("Test") and e.get("Action") in ("pass", "fail", "skip"):
+            status[e["Test"]] = e["Action"]
+need = ["TestNoPollingInMountMode/N", "TestNoPollingInMountMode/F", "TestPolledBoundKills",
+        "TestHandshakeDeadline/parent", "TestHandshakeDeadline/launcher", "TestHandshakeDeadline/mount"]
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "pass"}
+other = {n: s for n, s in status.items() if s != "pass" and n not in bad}
+if bad or other or sys.argv[1] != "0":
+    sys.exit(f"SB2b tests: exit {sys.argv[1]}, named {bad}, others {other}")
+PY'''
+
+[[criteria]]
+# SB2B-2, SB2B-3 and the rules SB2a1 set: the confinement, filter, bound and filiation tests stay green on this
+# machine, with no skip (tier N is decided and tier F is forced here). Four independent parts of one test list run at
+# the same time in one heavy job (one after the other: 115 s); a part that did not end green fails the criterion.
+id = "boundary"
+expect = "pass"
+command = '''set -eu
+mkdir -p .task/sb2b
+rm -f .task/sb2b/boundary.*.json
+scripts/heavy.sh --timeout -k 10 300 bash -uc '
+part() { go test -json -race -count=1 -run "$2" ./internal/sidecar > ".task/sb2b/boundary.$1.json"; }
+rest="TestRunDirectoryBound|TestRunDirectoryWithinBound|TestOutputMount.*|TestDirectoryBoundAllowsUnevenOutputs"
+rest="$rest|TestFiliation|TestNamespaceInitChecksLaunchingParent|TestTargetCannot.*|TestSeccomp.*"
+rest="$rest|TestHandshakeFailsClosed|TestSysArchMatchesHost"
+part rest "^($rest)\$" &
+part n "^TestEscape\$/^N\$" &
+part f "^TestEscape\$/^F(-abi3)?\$" &
+part abi4 "^TestEscape\$/^F-abi4\$" &
+wait'
+python3 -I - <<'PY'
+import json, pathlib, sys
+status, ended = {}, {}
+for part in ("rest", "n", "f", "abi4"):
+    for line in pathlib.Path(f".task/sb2b/boundary.{part}.json").read_text().splitlines():
+        if line.startswith("{"):
+            e = json.loads(line)
+            if e.get("Action") in ("pass", "fail", "skip"):
+                if not e.get("Test"):
+                    ended[part] = e["Action"]
+                elif status.get(e["Test"], "pass") == "pass":  # TestEscape ends once per part: the worst one counts
+                    status[e["Test"]] = e["Action"]
+need = ["TestRunDirectoryBound", "TestRunDirectoryWithinBound", "TestOutputMountENOSPC", "TestSeccompPrlimitPidZero",
+        "TestOutputMountRejectsSparseLogicalOverflow", "TestDirectoryBoundAllowsUnevenOutputs", "TestFiliation",
+        "TestTargetCannotLimitAnotherProcess/N", "TestTargetCannotLimitAnotherProcess/F", "TestHandshakeFailsClosed",
+        "TestTargetCannotLowerCoreLimit/setrlimit", "TestNamespaceInitChecksLaunchingParent", "TestSysArchMatchesHost"]
+need += [f"TestEscape/{tier}/{name}" for tier in ("N", "F", "F-abi3", "F-abi4")
+         for name in ("prlimit-parent", "write-outside", "exec-slot", "allocation", "parent-death", "fork-bomb")]
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "pass"}
+other = {n: s for n, s in status.items() if s != "pass" and n not in bad}
+if bad or other or ended != dict.fromkeys(("rest", "n", "f", "abi4"), "pass"):
+    sys.exit(f"SB2b boundary: parts {ended}, named {bad}, others {other}")
+PY'''
+
+[[criteria]]
+# SB2B-6: the committed tables are what the generator gives from the reviewed list; a name an architecture lacks needs
+# a reviewed row; the check runs in pregate and in GitHub's `ci` job.
+id = "allowlist"
+expect = "red"
+red_because = "SB2b allowlist: scripts/sidecar_allowlist_test.py is absent"
+command = '''set -eu
+test -f scripts/sidecar_allowlist_test.py ||
+  { echo "SB2b allowlist: scripts/sidecar_allowlist_test.py is absent"; exit 1; }
+mkdir -p .task/sb2b
+rc=0
+scripts/heavy.sh --timeout -k 10 300 python3 -m unittest -v scripts/sidecar_allowlist_test.py \
+  > .task/sb2b/allowlist.log 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import pathlib, re, sys, tomllib
+log = pathlib.Path(".task/sb2b/allowlist.log").read_text()
+passed = set(re.findall(r"(?m)^(test_\w+) \(.*\)(?:\n.*?)? \.\.\. ok$", log))
+need = ["test_committed_tables_match", "test_refuses_edited_table", "test_refuses_name_without_row",
+        "test_refuses_row_for_a_present_name", "test_refuses_target_outside_the_list", "test_pending_row_is_printed"]
+bad = [n for n in need if n not in passed]
+tasks = tomllib.loads(pathlib.Path("mise.toml").read_text())["tasks"]
+for task in ("pregate", "ci:checks:image"):
+    if "lint:allowlist" not in tasks[task]["depends"]:
+        bad.append(f"{task} does not run lint:allowlist")
+if "scripts/sidecar_allowlist_test.py" not in str(tasks["test:py"]["run"]):
+    bad.append("test:py does not run the tests")
+if bad or sys.argv[1] != "0":
+    sys.exit(f"SB2b allowlist: exit {sys.argv[1]}, {bad}")
+PY
+timeout -k 10 60 mise run lint:allowlist'''
+
+[[criteria]]
+# SB2B-8, « the verdict is not the script's »: the checker judges VM-G from raw facts and refuses each false record.
+id = "checker"
+expect = "red"
+red_because = "SB2b checker: .*test_refuses_app_outside_its_gnome_scope"
+command = '''set -eu
+mkdir -p .task/sb2b
+rc=0
+scripts/heavy.sh --timeout -k 10 300 python3 -m unittest -v scripts/stock_window_check_test.py \
+  > .task/sb2b/checker.log 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import pathlib, re, sys
+log = pathlib.Path(".task/sb2b/checker.log").read_text()
+passed = set(re.findall(r"(?m)^(test_\w+) \(.*\)(?:\n.*?)? \.\.\. ok$", log))
+need = ["test_accepts_true_record", "test_refuses_missing_fact", "test_refuses_app_outside_its_gnome_scope",
+        "test_refuses_app_not_started_by_the_shell", "test_refuses_scope_warning",
+        "test_refuses_sidecar_outside_the_sandbox_scope", "test_refuses_control_without_the_warning",
+        "test_refuses_control_inside_the_user_manager", "test_refuses_closed_overview"]
+bad = [n for n in need if n not in passed]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"SB2b checker: exit {sys.argv[1]}, not passed {bad}")
+PY'''
+
+[[criteria]]
+# SB2B-9: a hang of the stock-window probe, in one operation or anywhere in the recording, leaves its facts, taken
+# before the kill. The functions are run on a stubbed hang.
+id = "probe-bound"
+expect = "red"
+red_because = "SB2b probe-bound: .*test_op_records_a_hang"
+command = '''set -eu
+mkdir -p .task/sb2b
+rc=0
+scripts/heavy.sh --timeout -k 10 60 python3 -m unittest -v -k test_op_ -k test_watchdog_ \
+  -k test_every_op_is_bounded scripts/stock_window_check_test.py > .task/sb2b/probe.log 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import pathlib, re, sys
+log = pathlib.Path(".task/sb2b/probe.log").read_text()
+passed = set(re.findall(r"(?m)^(test_\w+) \(.*\)(?:\n.*?)? \.\.\. ok$", log))
+need = ["test_op_records_a_hang", "test_watchdog_records_a_hung_step", "test_watchdog_keeps_the_step_failing",
+        "test_op_survives_a_fact_that_hangs_or_is_missing", "test_op_keeps_the_status_of_a_command_that_ends",
+        "test_every_op_is_bounded",
+        "test_op_kills_a_hang_that_left_the_group_and_ignores_term", "test_op_abandons_a_sudo_that_hangs",
+        "test_op_returns_when_no_signal_reaches_the_hang", "test_watchdog_tripped_purge_fails_the_step"]
+bad = [n for n in need if n not in passed]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"SB2b probe-bound: exit {sys.argv[1]}, not passed {bad}")
+PY'''
+
+[[criteria]]
+# Each mutant of the plan is applied to a copy and caught by its named test with its expected text.
+id = "mutants"
+expect = "red"
+red_because = "SB2b mutants: missing or incomplete .*WD1"
+command = '''set -eu
+timeout -k 5 20 python3 -I - <<'PY'
+import sys, tomllib
+with open("scripts/netsim/mutants.toml", "rb") as f:
+    entries = {m["id"]: m for m in tomllib.load(f)["mutant"] if m.get("block") == "SB2b"}
+want = {"WD1": "TestNoPollingInMountMode", "WD2": "TestNoPollingInMountMode", "WD3": "TestPolledBoundKills",
+        "PRL1": "TestTargetCannotLimitAnotherProcess", "HS1": "TestHandshakeDeadline", "HS2": "TestHandshakeDeadline",
+        "HS3": "TestHandshakeDeadline"}
+bad = [i for i, test in want.items()
+       if test not in entries.get(i, {}).get("test", "") or not entries[i].get("expect") or "retired" in entries[i]]
+sys.exit(f"SB2b mutants: missing or incomplete {bad}" if bad else 0)
+PY
+scripts/heavy.sh --timeout -k 10 600 python3 -I scripts/netsim/mutants.py SB2b'''
+
+[[criteria]]
+# SB2B-8: the candidate's own .deb, started from GNOME's overview by key presses on a stock Ubuntu 24.04 desktop, gets
+# its aggregate memory scope; the same binary started over SSH, outside the user manager, logs the warning (control).
+# Measured on the prototype: 55 s. The base image is prepared outside the gate (scripts/vm-desktop.sh prepare).
+id = "vm-overview"
+expect = "after-candidate"
+exclusive = true
+command = '''set -eu
+test -f gates/SB2b/GITHUB.md || { echo "SB2b vm-overview: gates/SB2b/GITHUB.md is absent"; exit 1; }
+run=$(sed -n 's/^run: //p' gates/SB2b/GITHUB.md | tail -n 1)
+rm -rf gates/SB2b/vm
+mkdir -p .task/sb2b gates/SB2b/vm
+d=$(mktemp -d .task/sb2b/pkg.XXXXXX)
+timeout -k 10 120 gh run download "$run" -R oioio-space/inkwell -n desktop-packages -D "$d"
+scripts/heavy.sh --exclusive --timeout -k 10 300 scripts/vm-desktop.sh overview "$d/dist" gates/SB2b/vm
+timeout -k 5 30 python3 -I scripts/stock_window_check.py gates/SB2b/vm VM-G'''
+
+[[criteria]]
+# No sentence of the interface changes. A frontend change turns this red: then the skill ux-walkthrough applies.
+id = "ux"
+expect = "pass"
+command = '''timeout -k 5 20 git diff --quiet "$(git merge-base HEAD main)" -- frontend ||
+  { echo "SB2b ux: frontend changed, a walkthrough is due"; exit 1; }'''
+
+[[criteria]]
+id = "clock-lint"
+expect = "pass"
+command = '''timeout -k 10 60 mise run lint:clock'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The jobs that hold the sandbox's guarantees off this machine, present and successful in the candidate run.
+id = "jobs"
+expect = "after-candidate"
+command = '''set -eu
+test -f gates/SB2b/GITHUB.md || { echo "SB2b jobs: gates/SB2b/GITHUB.md is absent"; exit 1; }
+run=$(sed -n 's/^run: //p' gates/SB2b/GITHUB.md | tail -n 1)
+mkdir -p .task/sb2b
+timeout -k 10 60 gh run view "$run" -R oioio-space/inkwell --json jobs > .task/sb2b/jobs.json
+python3 -I - <<'PY'
+import json, pathlib, sys
+jobs = {j["name"]: j["conclusion"] for j in json.loads(pathlib.Path(".task/sb2b/jobs.json").read_text())["jobs"]}
+need = ["ci", "netsim", "sandbox-tier-n", "sandbox-stock", "sidecars-arm64", "desktop-pkg", "desktop-install",
+        "stock-window"]
+bad = {n: jobs.get(n, "absent") for n in need if jobs.get(n) != "success"}
+sys.exit(f"SB2b jobs: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py SB2b'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/SB2b/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Applied", "## Set aside", "## Verified") if h not in t]
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in t.splitlines()):
+    miss.append("Reviewer: line")
+sys.exit(f"SB2b simplify-report: {p} lacks {miss}" if miss else 0)
+PY'''

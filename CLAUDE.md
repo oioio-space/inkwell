@@ -249,9 +249,11 @@ sécurité et les relectures qui font foi), OpenRouter payant en dernier. Un mod
 **OpenRouter, même règle :** revue par `scripts/review-or.py`, jamais `scripts/claude-or.sh` ; exécutants hors
 Claude Code (lancement, ordre de repli) : `docs/executors.md`.
 
-**Sonnet ne fait pas foi (règle de l'utilisatrice, 2026-11-03) :** code de Sonnet relu par Opus avant fusion ; une
-revue qui compte pour une fusion ou une porte est faite par Opus ou une autre famille forte, jamais par Sonnet seul ;
-Sonnet et Haiku restent à l'exécution mécanique (vérifications, format, recherche).
+**Sonnet ne fait pas foi (règle de l'utilisatrice, 2026-11-03) :** code de Sonnet relu par Opus avant fusion, y
+compris le correctif qu'un worker applique après une revue REJECT : relecture aveugle Opus du diff du correctif avant
+le commit témoin (SB2p, 2026-12-30 : elle a trouvé un `--check` qui pendait encore 60 s) ; une revue qui compte pour
+une fusion ou une porte est faite par Opus ou une autre famille forte, jamais par Sonnet seul ; Sonnet et Haiku
+restent à l'exécution mécanique (vérifications, format, recherche).
 
 **Boucle principale (Opus) :** elle orchestre et lit peu (`docs/executors.md`, « Claude Code ») ; elle pousse avec
 `scripts/qpush.sh` ; jamais le mot-clé de commit de git dans une commande qui n'en est pas une (les hooks se

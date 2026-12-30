@@ -1939,3 +1939,11 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   the two security defects); SB2t (the `.tar.gz` and other unpackaged builds do not open a window on a stock Ubuntu
   24.04; `ADR 0044` and the release notes say so until SB2t decides); SB2a2 (arm64, after R1).
 - Next, in the order « Ordre en vigueur depuis le 2026-12-30 »: SB2b, then FM1 (rest), SR1, PEO1.
+
+## 2026-12-30 — SB2b: one block, no SB2c
+
+- 2026-12-30, SB2b: one block, no SB2c; both « security defects » of
+  row 15 were already closed, the real gap was a test that proved nothing; RS1, RS3, RS6, T3 and R2c accepted (RS1: a
+  desktop crash notice may reappear, W49, on a socket-mode machine), option e rejected; alternatives: a watchdog on
+  ancestors (racy, stops the wrong process), a report to systemd asking for `COREDUMP_REJECT` (public text, hers to
+  send).
