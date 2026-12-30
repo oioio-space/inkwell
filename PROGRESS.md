@@ -271,8 +271,6 @@ Les décisions qui demandent de la réflexion (conception, règle de protocole, 
 - `inkwell-TB2c` (branche `TB2c`, spécification rédigée le 2026-12-30, non commitée ; archive `~/inkwell-archive/2026-12-30/TB2c-spec`) → TB2c
 - `inkwell-NC2` (branche `NC2`, pile gelée le 2026-12-21) → NC2
 - `inkwell-NC2b` (branche `NC2b`, pile gelée le 2026-12-21) → NC2b
-- run 52800355927 (`main` 61b10985 : `desktop-walk` rouge ; correctif fusionné d6fcc72a, retirée au `main` vert) → WC1i
-- worktree `inkwell-WC1i` (branche `WC1i`, fusionnée ; retrait après le `main` vert) → WC1i
 
 - branch `worktree-agent-a8b133d4e69426085` (empty, 0 commits ahead of `main`; its worktree was removed on 2026-11-25 after its diff was archived in `~/inkwell-archive/2026-11-25/stale-agent-a8b133d4e69426085.patch`) → PR1 (port the patch, then delete the branch)
 - `fix-main-ci` (local), `fix-flaky`, `fix-sav03-join3` (former `origin` work) → E2E1 (take up or delete in E2E1)
