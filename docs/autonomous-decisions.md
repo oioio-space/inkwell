@@ -1947,3 +1947,22 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   desktop crash notice may reappear, W49, on a socket-mode machine), option e rejected; alternatives: a watchdog on
   ancestors (racy, stops the wrong process), a report to systemd asking for `COREDUMP_REJECT` (public text, hers to
   send).
+
+**Retrospective (SB2b, 2026-12-30, closed by the integrator; durations from the session).**
+- Spec drafted 11:xx–12:0x (exact minutes not recorded); three blind spec reviews and a final check 12:15–12:50.
+- Go worker 12:0x–12:18; Python worker 12:50–13:02; VM 12:50–12:58; Go and Python reviews 12:18–13:08.
+- `/simplify` 13:09–13:21; freeze docs 13:22–13:36; freeze commit 13:43; witness 13:44; `done` 13:44–14:00 (16 min).
+- Candidate run 1 red 14:00–14:23 on a flaky SB2p test; diagnosis 14:24–14:29; fix and review 14:30–14:33.
+- Candidate run 2 green; full gate 16/16 pass at 15:05 (about 5 min, vm-overview included).
+- Reviews found: round 3, M7: a hang was forgiven by a timeout; the spec now fails on a hang.
+- Go review: a bound of 3 opens would have let a 400 ms poll pass in mount mode; tightened to 2 (1 measured).
+- Python review: a stub generator passed the check; the check now needs real output.
+- Lesson (GI1 style): a check that passes on a stub or on a hang is a defect of the spec, not a pass.
+- Product defect: `watchDir` ran in every mode, not only mount mode (real defect, found by the spec).
+- Test defect (candidate run 1): `TestSecondTerminationEndsAStalledCheck`. A process-directed SIGTERM storm
+  nests the Go runtime's `dieFromSignal` handler until its signal stack overflows (SIGSEGV): 13/1000 idle,
+  158/1000 under load. Fixed with a thread-directed `Tgkill` (commit `e7965064`). The earlier SB2p green runs were luck.
+- Owner item: reporting the `dieFromSignal` re-entry to golang/go is a public act; it needs a minimal case first.
+  The owner decides; the block does not wait.
+- What paid off: blind reviews; prototype before freeze; replaying the probe tests on the CI image.
+- To improve: the rehearsal's B+D guard is still built by hand with `write-tree` / `commit-tree`; GI1 automates it.
