@@ -1990,3 +1990,26 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   - The step-2 mtime check of `block_done.py` confuses a merge with a code change; a content check against the
     reviewed diff would not. Candidate for FC1's neighbour or a coherence block.
   - The B+D guard by hand before the rehearsal saved a failing rehearsal twice (SB2b, GI1); GI1 now automates it.
+
+## 2026-12-30 — WC1i: GStreamer's plugin scan skipped before GTK starts
+
+- 2026-12-30, WC1i: the first preview of an SVG image, on an empty GStreamer registry, starts the plugin scan on the
+  page's main thread; the close then expires at 5 s and keeps the window. Decision: `GST_REGISTRY_DISABLE=yes`, set
+  by GStreamer's own switch in the C environment before GTK starts, so no program opened by Go inherits it.
+  Alternatives set aside: WebKit settings (measured: they do not stop the scan), and an empty plugin path (it would
+  rewrite the shared registry). The walk defect (waiting 240 s after a notice) is filed as WC1h3; the second-SIGTERM
+  behaviour is filed as WC1j, for the owner to confirm, since unsaved text typed after the last save could be lost.
+- Timeline (local times): main red seen 18:15 (run 52800355927, the only red of 20 main runs); Opus diagnosis
+  18:20–19:10 (empty registry and a scanner delayed 6 s: 3/3 reproduce the CI record).
+- Blind spec review 1 refuted the plan's call path (PNG and the Accept header do nothing; the SVG document runs the
+  scan) and the `gst_init` log witness (absent on 2.54.5); both fixed. Review 2: ACCEPT.
+- Four rehearsals: 1 found the witness absent from the working tree; 2–3 found guard findings on the two
+  verdict-script files the witness touches (overrides added); 4 found 0. Freeze 6eb572fd; Sonnet witness.
+- Blind Opus code review ACCEPT at 20:38 (0 M, 0 S, 4 N; one comment reworded). Witness d88f26d5; `done`
+  20:39–20:57; candidate 20:58 (run 52828700210); gate 11/11 pass (native 16.9 s, modes 23.7 s, from `gates/WC1i.json`).
+- Lessons, one line each:
+  - The witness goes into the working tree before the first rehearsal, and the guard runs on the witness files too
+    (now item 8 of the integrator's rehearsal memory).
+  - A CI artefact's `close-failed` record with `prepared: true, cuts: 1, saved: 0` points at the web process, not Go.
+  - A defect in the walk (waiting 240 s after the notice) hid behind the product defect; it got its own block (WC1h3)
+    instead of a fix in passing.
