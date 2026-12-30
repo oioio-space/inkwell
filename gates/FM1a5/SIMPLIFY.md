@@ -50,3 +50,9 @@ Replayed by the reviewers on the final witness: criteria `plan`, `spec`, `struct
 0; code mutants 97 catalogues 0 stale; `ux_elements --check`; WebKit race probe 0 wrong « yes » in four rows against a
 control mutant at 12/12; `FuzzDecodeFiles` 8 s; 4000 random Go-versus-fake cases agree. Every existing test, vector
 or mutant the witness edited was judged forced by the wire move to version 3 (table in the first review).
+
+## Note, 2026-12-30 23:00
+
+The branch was rebased onto main 94bf287e (WC1i landed) after the witness commit; the rebase rewrote every file's
+mtime, so `done` step 2 read the code as newer than this report. No FM1a5 file changed: the reviewed diff is the one
+committed. Second occurrence of this mtime confusion (GI1 2026-12-30): to become a content check in `block_done.py`.
