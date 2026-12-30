@@ -48,7 +48,7 @@ import {
   writeContent,
   writeNodes,
 } from "../store/fileIndex";
-import type { ProjectFile } from "../store/files";
+import type { LiftPlan, ProjectFile } from "../store/files";
 import { type Follower, Followers } from "../store/follow";
 import {
   ExternalEditError,
@@ -164,6 +164,8 @@ export interface FileDisk extends SyncStorage, ProjectionSink {
   writeBack(path: string, readSum: Uint8Array | undefined, text: string): Promise<void>;
   /** SetOptOut (FD-6): sets or lifts this device's rule; rejects with RefusedError « shared » for a file Go owns. */
   setOptOut(path: string, set: boolean, folder: boolean): Promise<void>;
+  /** LiftPreview (FM1a5): what lifting the rules that cover `path` would free; it changes nothing. */
+  liftPreview(path: string, folder: boolean): Promise<LiftPlan>;
   /** The project's files with Go's flags (owned, opted out), in the listing's order. */
   listFiles(): Promise<ProjectFile[]>;
   /** Any listed file as Go decodes it, for a discovery: its text, or why it has none. */
@@ -602,6 +604,18 @@ export type BlobToast =
   | { kind: "replacedMany"; count: number }
   /** « Annuler » found the version it goes back to no longer in Go's store: nothing was written (BN-13). */
   | { kind: "gone"; path: string };
+
+/** The question before a folder rule shares files (FM1A5-3): the ruled folder, and how many files. */
+export interface ResyncQuestion {
+  folder: string;
+  count: number;
+}
+
+/** What « Resynchroniser » did: the files its pass published, and the ruled folder it lifted ("" for none). */
+export interface Resynced {
+  shared: number;
+  folder: string;
+}
 
 /** BN-14: the lines of « Activité » kept, the newest. */
 const MAX_ACTIVITY = 256;
@@ -1937,7 +1951,7 @@ export class FileDocs {
   async #discover(): Promise<void> {
     const index = this.#index;
     if (!index || this.#stopped) return;
-    if (this.#o.discover === false || this.#o.locked()) {
+    if (!this.#publishes()) {
       // FD-2: nothing is published; the opt-outs are read all the same (FD-6: a view never binds one).
       this.#dropMoved(new Set((await this.#listOptOuts()).map((f) => f.path)));
       return;
@@ -1950,11 +1964,7 @@ export class FileDocs {
     const g = index.doc();
     const all = this.#materialize(g);
     const isBlob = this.#o.isBlob ?? (() => false);
-    const { publish: found, notShared } = discoverable(listing, {
-      entry: entryPath(),
-      taken: new Set(all.map((p) => p.key)),
-      isBlob,
-    });
+    const { publish: found, notShared } = this.#discoverable(listing, all);
     // FM1b-3: an instrumented build's e2e hold leaves a path to its first edit (never in a shipped build).
     const publish = found.filter((f) => !this.#o.held?.(f.path));
     const removed = this.#removed(g).ids;
@@ -2349,13 +2359,32 @@ export class FileDocs {
   }
 
   /**
-   * FD-6 « Resynchroniser »: lifts the rule and nothing else, then runs a pass, so that the ordinary
-   * rules apply (a node of G at the path, other bytes: an ED-14 homonym; no node: the file is
-   * discovered and imported as a new one).
+   * FD-6 « Resynchroniser »: lifts every rule of this device that covers `path` (FM1A5-1), then runs a pass, so
+   * that the ordinary rules apply (a node of G at the path, other bytes: an ED-14 homonym; no node: the file is
+   * discovered and imported as a new one). A folder rule frees more than what was pointed at, and sharing cannot
+   * be undone: when one is lifted and a file would be shared, `confirm` is asked first, outside the queue, which
+   * an open question must not hold. Resolves to undefined, nothing lifted, when `confirm` says no or is absent.
+   * Rejects when the preview or the lift fails: the rules not removed still apply.
    */
-  resync(path: string, folder = false): Promise<void> {
-    return this.#enqueue(async () => {
-      await this.#o.disk.setOptOut(path, false, folder);
+  async resync(
+    path: string,
+    folder = false,
+    confirm?: (ask: ResyncQuestion) => Promise<boolean>,
+  ): Promise<Resynced | undefined> {
+    const plan = await this.#o.disk.liftPreview(path, folder);
+    const freed = new Set(plan.freed);
+    const count = plan.folder ? await this.#wouldShare(freed) : 0;
+    if (this.#stopped) return undefined; // no question, and no lift, for a project just left
+    if (count > 0 && !(await confirm?.({ folder: plan.folder, count }))) return undefined;
+    let failed: { err: unknown } | undefined;
+    let shared = 0;
+    await this.#enqueue(async () => {
+      try {
+        await this.#o.disk.setOptOut(path, false, folder);
+      } catch (err) {
+        failed = { err }; // the queue only logs a job's error: it is thrown once the job is over
+        return;
+      }
       await this.#listOptOuts();
       // The nodes that had no name here under the rule may have one now.
       for (const [url, r] of this.#refusals) {
@@ -2365,7 +2394,34 @@ export class FileDocs {
       }
       await this.#reconcile();
       await this.#discover();
+      const listing = await this.#o.disk.listFiles();
+      shared = listing.filter((f) => f.owned && freed.has(f.path)).length;
       if (this.current !== undefined) this.#o.onReopen?.(this.current);
+    });
+    if (failed) throw failed.err;
+    return { shared, folder: plan.folder };
+  }
+
+  /** How many of the files `freed` by a lift a pass would publish: none where nothing is (FD-2, a reader). */
+  async #wouldShare(freed: ReadonlySet<string>): Promise<number> {
+    if (!this.#publishes()) return 0;
+    const listing = (await this.#o.disk.listFiles())
+      .filter((f) => freed.has(f.path))
+      .map((f) => ({ ...f, optOut: false }));
+    return this.#discoverable(listing, this.#materialize(this.#index?.doc())).publish.length;
+  }
+
+  /** FD-2: whether this device publishes what it finds in its folder. */
+  #publishes(): boolean {
+    return this.#o.discover !== false && !this.#o.locked();
+  }
+
+  /** FD-1's conditions that need no content, for `listing` beside the nodes `placed`. */
+  #discoverable(listing: readonly ProjectFile[], placed: readonly Placed[]) {
+    return discoverable(listing, {
+      entry: entryPath(),
+      taken: new Set(placed.map((p) => p.key)),
+      isBlob: this.#o.isBlob ?? (() => false),
     });
   }
 
@@ -3069,6 +3125,9 @@ export class FileDocs {
       this.#undo = undefined;
     });
     this.#undo = { ...u, life };
+    // FM1A5-5: her own change of a file ends the notice about it, or « Annuler » would bring it back.
+    const told = this.#toast?.toast;
+    if (told && "path" in told && told.path === u.path) this.closeToast();
   }
 
   /**

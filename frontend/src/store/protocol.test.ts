@@ -168,21 +168,21 @@ describe("decoders reject malformed frames", () => {
 });
 
 describe("file payload decoders reject what Go would", () => {
-  // One-entry list (version 2): version, count 1, then flags | size u64 | path length u16 | path.
+  // One-entry list (version 3): version, count 1, then flags | size u64 | path length u16 | path | rule u16.
   const one = (flags: string, size: string, len: string, path: string) =>
-    `0200000001${flags}${size}${len}${path}`;
+    `0300000001${flags}${size}${len}${path}0000`;
   const zero = "0000000000000000";
   it.each([
     ["empty", ""],
     ["version 1, with its kind byte", "0100000000"],
-    ["unknown version", "0300000000"],
-    ["count without entry", "0200000001"],
-    ["bad flags", one("10", zero, "0001", "61")],
+    ["unknown version", "0400000000"],
+    ["count without entry", "0300000001"],
+    ["bad flags", one("20", zero, "0001", "61")],
     ["empty path", one("00", zero, "0000", "")],
     ["path past the end", one("00", zero, "0005", "61")],
     ["size over 2^53", one("00", "0020000000000001", "0001", "61")],
     ["invalid UTF-8 path", one("00", zero, "0001", "ff")],
-    ["trailing bytes", "020000000009"],
+    ["trailing bytes", "030000000009"],
   ])("file list: %s", (_name, wire) => {
     expect(() => decodeFileList(unhex(wire))).toThrow(ProtocolError);
   });

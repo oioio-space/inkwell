@@ -985,6 +985,13 @@ interface InkwellMessageArgs {
   "files.optOut.shared": undefined;
   "files.resync.done": { name: string | number };
   "files.notSynced.tip": undefined;
+  "files.resync.folder": { name: string | number };
+  "files.resync.confirm.title": { name: string | number };
+  "files.resync.confirm": { count: number };
+  "files.resync.done.folder": { name: string | number };
+  "files.resync.lifted": { name: string | number };
+  "files.resync.failed": { name: string | number };
+  "files.notSynced.builtin": undefined;
   "sidebar.actions": { name: string | number };
   "history.added": { name: string | number };
   "share.nearby.title": undefined;

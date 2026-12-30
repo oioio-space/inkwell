@@ -84,6 +84,8 @@ import {
   FileDocs,
   type OptOutResult,
   type Replaced,
+  type Resynced,
+  type ResyncQuestion,
 } from "./files.svelte";
 import { BootstrapLoader } from "./loader";
 import { NoticeBoard } from "./notices.svelte";
@@ -570,6 +572,8 @@ class Workspace {
   }
   /** The project's files, for the sidebar and the Insert menu. */
   files = $state.raw<ProjectFile[]>([]);
+  /** The question « Resynchroniser » asks before a folder rule shares files (FM1A5-3), while it is open. */
+  resyncAsk = $state.raw<(ResyncQuestion & { answer(yes: boolean): void }) | undefined>();
   /** How the current file is stored on disk; undefined until Go has written it. */
   fileInfo = $state.raw<FileInfo | undefined>();
 
@@ -820,6 +824,7 @@ class Workspace {
     this.#main = undefined;
     clearInterval(this.#journalTimer);
     this.#journal = undefined;
+    this.resyncAsk?.answer(false); // the question is about the files that are left
     this.#fileDocs?.stop();
     // Edits typed before their file's document was built are written before the repo shuts down.
     const written = this.#fileDocs?.written().catch(() => undefined);
@@ -1127,6 +1132,7 @@ class Workspace {
       legacyKey: `inkwell.sync.${url}.${MAIN_PATH}`,
       onDirty: () => {},
     });
+    this.resyncAsk?.answer(false); // the question is about the files that are left
     this.#fileDocs?.stop();
     this.#fileDocs = undefined;
     if (indexHandle) this.#startFiles(repo, storage, url, fromHex(projectId), indexHandle);
@@ -1195,6 +1201,7 @@ class Workspace {
       setReferenced: (hashes) => storage.setReferenced(hashes),
       writeBack: (name, sum, text) => storage.writeBack(name, sum, text),
       setOptOut: (name, set, folder) => storage.setOptOut(name, set, folder),
+      liftPreview: (name, folder) => storage.liftPreview(name, folder),
       listFiles: () => storage.listFiles(),
       read: async (path) => {
         const read = await this.#readText(path);
@@ -1330,10 +1337,30 @@ class Workspace {
     await this.refreshFiles();
     return result;
   }
-  /** FD-6 « Resynchroniser »: lifts the rule; the next pass shares the file as a new one. */
-  async resync(path: string, folder = false): Promise<void> {
-    await this.#fileDocs?.resync(path, folder);
-    await this.refreshFiles();
+  /**
+   * FD-6 « Resynchroniser »: lifts the rules covering `path`, asking through {@link resyncAsk} before a folder's
+   * shares files ({@link FileDocs.resync}). Resolves to undefined when the person cancels. The listing is read
+   * again even after a failure: a lift may have removed some rules.
+   */
+  async resync(path: string, folder = false): Promise<Resynced | undefined> {
+    try {
+      return await this.#fileDocs?.resync(path, folder, (ask) => this.#askResync(ask));
+    } finally {
+      await this.refreshFiles();
+    }
+  }
+  #askResync(question: ResyncQuestion): Promise<boolean> {
+    this.resyncAsk?.answer(false); // one question at a time: an older one is left without a yes
+    return new Promise((resolve) => {
+      const ask = {
+        ...question,
+        answer: (yes: boolean) => {
+          if (this.resyncAsk === ask) this.resyncAsk = undefined;
+          resolve(yes);
+        },
+      };
+      this.resyncAsk = ask;
+    });
   }
   /** ED-17 « Garder la mienne (non partagée) ». */
   keepUnshared(path: string): void {

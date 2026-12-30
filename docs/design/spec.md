@@ -2772,8 +2772,10 @@ l'interface : « synchroniser »**, jamais « ignorer », « gitignore » ni « 
   - pour un admin, un second choix, « **Pour tout le projet** », écrit une **règle du projet**
     (décision signée, IG-2 ; avant PD-1, seule la couche personnelle existe, et le choix
     n'apparaît pas) ;
-  - « **Resynchroniser** » retire la règle. Le fichier est alors importé comme un nouveau fichier,
-    ce que le toast dit.
+  - « **Resynchroniser** » retire toutes les règles de cet appareil qui couvrent le fichier ou le
+    dossier, la sienne et celles des dossiers au-dessus. Le fichier est alors importé comme un nouveau
+    fichier, ce que le toast dit. Quand la règle d'un dossier est en jeu et qu'au moins un fichier serait
+    partagé, un dialogue nomme le dossier et le nombre de fichiers : le partage ne peut pas être annulé.
 - **Marque** dans Fichiers : icône `cloud-off` (nuage barré) et nom en `--fg-dim` (le texte
   atténué garde 4,54:1 sur la barre latérale). Infobulle : « Ce fichier reste sur votre
   ordinateur · Règle personnelle » ou « Règle du projet, décidée par Marie ».

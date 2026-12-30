@@ -77,6 +77,7 @@ import AccessBanner from "./ui/people/AccessBanner.svelte";
 import PeopleDialog from "./ui/people/PeopleDialog.svelte";
 import Preferences from "./ui/prefs/Preferences.svelte";
 import ReplacedToast from "./ui/ReplacedToast.svelte";
+import ResyncDialog from "./ui/ResyncDialog.svelte";
 import SealedBanner from "./ui/SealedBanner.svelte";
 import ShareDialog from "./ui/ShareDialog.svelte";
 import HeaderBar from "./ui/shell/HeaderBar.svelte";
@@ -938,6 +939,9 @@ onMount(() => {
 <PeopleDialog bind:open={people} />
 <Preferences bind:open={preferences} />
 <NoticeToast />
+{#if workspace.resyncAsk}
+  {#key workspace.resyncAsk}<ResyncDialog ask={workspace.resyncAsk} />{/key}
+{/if}
 <AboutDialog bind:open={about} info={buildInfo} opener={aboutOpener} />
 <CommandDialogs />
 <ExternalChangeToast />

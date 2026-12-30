@@ -1178,3 +1178,15 @@ Né de la relecture de la spécification de MB1 (« Open points » du plan
 | Constat | Changement | Où |
 |---|---|---|
 | La phrase de remplacement d'IV-3 disait « Cela vaut pour Redeem », alors que l'hôte remplace aussi l'Ask d'un membre qui attend le verrou d'admission (`Host.ask` → `decide`, sans `addAsk` ; ADR 0046), et `Invitation.tla` n'appliquait `Supersedes` qu'à la branche Redeem (l'Ask d'un membre y était servi dans le pas qui le lit) | la phrase donne le critère (les requêtes d'un même appareil qui attendent le verrou d'admission : Redeem, Ask d'un membre décidé sans demander à personne par IV-2, Ask qu'une personne a accepté ; l'Ask d'un inconnu n'y entre qu'à l'accord), l'ouverture d'IV-3 et la machine à états de §8.2.5 nomment l'Ask d'un membre ; le modèle fait passer l'Ask d'un membre par le verrou (`Enqueue`, puis la branche IV-2 de `HostCommit`), avec l'invariant S13 (`SupersededSilent` : une requête remplacée n'est jamais décidée) et le mutant MI22 (`IV1MemberAskNoSupersede`) que S13 attrape | §8.2.1 ; `docs/protocol/tla/Invitation.tla` |
+
+# Bloc FM1a5 : « Resynchroniser » lève la règle d'un dossier (2026-12-30, proposé)
+
+Constat du 2026-12-30 (`docs/ux/2026-12-31-r1-owner-session-plan.md`) ; plan
+`docs/plans/2026-12-30-fm1a5-folder-rule-resync.md` ; porte : `gates/FM1a5.toml` (gelée, gel du 2026-12-30).
+
+| Constat | Changement | Où |
+|---|---|---|
+| Le bouton d'un fichier gardé privé par la règle de son dossier ne levait que la règle au nom du fichier, qui n'existe pas : le fichier restait privé, sans message, et un sous-dossier d'un dossier réglé se disait resynchronisé à tort | « Resynchroniser » retire toutes les règles de cet appareil qui couvrent le chemin, la sienne et celles des dossiers au-dessus ; une règle qui ne le couvre pas reste | FD-6 |
+
+Pas de nouveau modèle : `FileDocs.tla` `Resync` lève déjà toute la règle `Rule(d, q)` ; aucun message entre pairs ne
+change (la liste de fichiers et `OpLiftPreview` sont internes au pont).

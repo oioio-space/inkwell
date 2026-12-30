@@ -182,7 +182,7 @@ func TestDecodeStoreRequestRejects(t *testing.T) {
 		{name: "short header", wire: []byte{0, 0, 0, 1, 1}},
 		{name: "id zero", wire: []byte{0, 0, 0, 0, 1, 1, 1, 'a'}},
 		{name: "unknown op 0", wire: []byte{0, 0, 0, 5, 0, 1, 1, 'a'}, id: 5},
-		{name: "unknown op 31", wire: []byte{0, 0, 0, 5, 31, 1, 1, 'a'}, id: 5}, // 30 is OpBlobsHeld since FM1b-5
+		{name: "unknown op 32", wire: []byte{0, 0, 0, 5, 32, 1, 1, 'a'}, id: 5}, // 31 is OpLiftPreview since FM1a5
 		{name: "list files with a key", wire: []byte{0, 0, 0, 5, 9, 1, 1, 'a'}, id: 5},
 		{name: "data on list files", wire: []byte{0, 0, 0, 5, 9, 0, 1}, id: 5},
 		{name: "file info without name", wire: []byte{0, 0, 0, 5, 10, 0}, id: 5},
@@ -625,13 +625,13 @@ func TestDecodeFilesRejects(t *testing.T) {
 	for name, wire := range map[string][]byte{
 		"empty":               nil,
 		"bad version":         {1, 0, 0, 0, 0},
-		"count without entry": {2, 0, 0, 0, 1},
-		"bad flags":           {2, 0, 0, 0, 1, 2, 0, 0, 0, 0, 0, 0, 0, 0, 1, 'a'},
-		"empty path":          {2, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-		"path past the end":   {2, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 5, 'a'},
-		"invalid UTF-8 path":  {2, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0xff},
-		"size over int64":     {2, 0, 0, 0, 1, 1, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 1, 'a'},
-		"trailing bytes":      {2, 0, 0, 0, 0, 9},
+		"count without entry": {3, 0, 0, 0, 1},
+		"bad flags":           {3, 0, 0, 0, 1, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 'a', 0, 0},
+		"empty path":          {3, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+		"path past the end":   {3, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 'a', 0, 0},
+		"invalid UTF-8 path":  {3, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0xff, 0, 0},
+		"size over int64":     {3, 0, 0, 0, 1, 1, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 1, 'a', 0, 0},
+		"trailing bytes":      {3, 0, 0, 0, 0, 9},
 	} {
 		if _, err := bridge.DecodeFileList(wire); !errors.Is(err, bridge.ErrMalformed) {
 			t.Errorf("DecodeFileList(%s) error = %v, want ErrMalformed", name, err)
@@ -659,6 +659,7 @@ func TestDecodeFilesRejects(t *testing.T) {
 
 func FuzzDecodeFiles(f *testing.F) {
 	f.Add([]byte{1, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 4, 0, 1, 'a'}, true)
+	f.Add([]byte{3, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 4, 0, 1, 'a', 0, 0}, true)
 	f.Add([]byte{1, 3, 1, 3, 'a', 'b', 'c'}, false)
 	f.Fuzz(func(t *testing.T, b []byte, list bool) {
 		if list {

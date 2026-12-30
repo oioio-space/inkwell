@@ -789,8 +789,9 @@ d'un fichier à venir).
     - **Préfixe de dossier :** il couvre les fichiers pas encore publiés du dossier et ceux créés ensuite. Les fichiers
       déjà publiés qu'il contient continuent de se synchroniser ; le texte d'IG-5 le dit, avec leur nombre. L'aperçu
       « N fichiers concernés » (design §4.42) est montré avant que la règle soit posée.
-    - **« Resynchroniser »** retire la règle, et rien d'autre, puis lance une passe (FD-3) ; les règles ordinaires
-      s'appliquent ensuite :
+    - **Levée.** « Resynchroniser » sur un fichier ou un dossier retire toutes les règles de cet appareil qui le
+      couvrent, la sienne et celles des dossiers au-dessus. Une règle qui ne le couvre pas reste, y compris sous un
+      dossier levé. Puis une passe est lancée (FD-3) ; les règles ordinaires s'appliquent ensuite :
       - un nœud de G a ce chemin pour chemin nominal (`CollisionKey`) et sa genèse est celle des octets du fichier :
         le fichier est adopté en place (ED-15, un seul document). Dans l'opération de revendication, Go délie le
         chemin suffixé où ce nœud était projeté, supprime la copie suffixée sous le contrôle d'empreinte d'ED-7 (une

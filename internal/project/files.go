@@ -33,6 +33,12 @@ type File struct {
 	// interface does not offer it again, and no byte of it is read (FD-1 condition 9, see
 	// [Project.RetiredUnchanged]). False after a restart, until a claim has verified it once.
 	Retired bool
+	// Liftable is true when this device's rules alone keep the file private, no built-in of IG-4 does: a lift
+	// ([Project.LiftOptOut]) can share it. False whenever OptOut is.
+	Liftable bool
+	// RuleFolder is the outermost folder above the file that a rule of this device names, a prefix of Path, "" for
+	// none. It is set for a file Go owns too: the folder is ruled all the same.
+	RuleFolder string
 }
 
 // listed is a [File] with the modification time its listing saw, which decides [File.Retired].
@@ -76,6 +82,8 @@ func (p *Project) classifyLocked(all []listed) []File {
 		*f = all[i].File
 		_, f.Owned = p.m.Files[f.Path]
 		f.OptOut = !f.Owned && p.excluded(f.Path)
+		f.Liftable = f.OptOut && !builtinExcluded(f.Path)
+		f.RuleFolder = p.ruleFolderLocked(f.Path, false)
 		if _, cached := p.retiredStats[f.Path]; cached { // few: only the verified retired paths
 			if seen == nil {
 				seen = map[string]bool{}

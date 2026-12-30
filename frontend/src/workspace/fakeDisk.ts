@@ -6,7 +6,7 @@ import {
   toHex,
 } from "@inkwell/protocol";
 import { suffixedName } from "../store/fileIndex";
-import type { ProjectFile } from "../store/files";
+import type { LiftPlan, ProjectFile } from "../store/files";
 import {
   ExternalEditError,
   type PutBlobResult,
@@ -146,9 +146,9 @@ export class FakeDisk implements FileDisk {
   /**
    * Go's `excluded` (checked against its vectors, internal/project/testdata/optout.json): IG-4's
    * built-ins, or this device's rules cover `path` (the file's own, or a folder above it), by
-   * collision key, `\` read as `/`.
+   * collision key, `\` read as `/`. `rules` stands for the store's (a dry run, or the built-ins alone).
    */
-  excluded(path: string): boolean {
+  excluded(path: string, rules: FakeDisk["rules"] = this.rules): boolean {
     const key = fold(path.replaceAll("\\", "/"));
     const parts = key.split("/");
     const name = parts.at(-1) ?? "";
@@ -159,8 +159,8 @@ export class FakeDisk implements FileDisk {
       parts.slice(0, -1).some((d) => d === ".git" || d === ".jj")
     )
       return true;
-    return this.rules.some((r) =>
-      r.folder ? key.startsWith(`${fold(r.path)}/`) : key === fold(r.path),
+    return rules.some(
+      (r) => key.startsWith(`${fold(r.path)}/`) || (!r.folder && key === fold(r.path)),
     );
   }
   async claimText(
@@ -391,13 +391,35 @@ export class FakeDisk implements FileDisk {
     const own = this.records.get(path);
     if (own) own.recorded = text;
   }
+  /** Go's `coveringLines`: whether a lift of `path` removes the rule `r`, its own or a folder's above it. */
+  #covers(r: FakeDisk["rules"][number], path: string, folder: boolean): boolean {
+    const [rule, key] = [fold(r.path), fold(path)];
+    // A file's rule over a name that has become a folder covers what is in it, as a folder rule does.
+    return (rule === key && (folder || !r.folder)) || key.startsWith(`${rule}/`);
+  }
+  /** The outermost folder above `path`, or `path` itself when `folder`, that a rule names ("" for none). */
+  #ruleFolder(path: string, folder: boolean): string {
+    const parts = path.split("/");
+    const names = parts.map((_, i) => parts.slice(0, i + 1).join("/"));
+    if (!folder) names.pop();
+    return names.find((n) => this.rules.some((r) => fold(r.path) === fold(n))) ?? "";
+  }
+  /** Go's `LiftPreview`: what a lift would free; it changes nothing. */
+  async liftPreview(path: string, folder: boolean): Promise<LiftPlan> {
+    const stay = this.rules.filter((r) => !this.#covers(r, path, folder));
+    const freed = (await this.listFiles())
+      .filter((f) => f.liftable && !this.excluded(f.path, stay))
+      .map((f) => f.path);
+    return { folder: this.#ruleFolder(path, folder), freed };
+  }
   async setOptOut(path: string, set: boolean, folder: boolean): Promise<void> {
     this.log.push([set ? "optout" : "optin", path]);
-    const at = this.rules.findIndex((r) => fold(r.path) === fold(path) && r.folder === folder);
     if (!set) {
-      if (at >= 0) this.rules.splice(at, 1);
+      const stay = this.rules.filter((r) => !this.#covers(r, path, folder));
+      this.rules.splice(0, this.rules.length, ...stay);
       return;
     }
+    const at = this.rules.findIndex((r) => fold(r.path) === fold(path) && r.folder === folder);
     if (!folder && this.records.has(path)) throw new RefusedError("shared");
     if (at < 0) this.rules.push({ path, folder });
   }
@@ -420,14 +442,21 @@ export class FakeDisk implements FileDisk {
       }
       return x.length - y.length;
     });
-    return visible.map(([path, size]) => ({
-      path,
-      size,
-      main: path === "main.typ",
-      owned: this.records.has(path),
-      optOut: !this.records.has(path) && this.excluded(path),
-      retired: !this.records.has(path) && this.#retiredUnchanged(path),
-    }));
+    return visible.map(([path, size]) => {
+      const owned = this.records.has(path);
+      const optOut = !owned && this.excluded(path);
+      const ruleFolder = this.#ruleFolder(path, false);
+      return {
+        path,
+        size,
+        main: path === "main.typ",
+        owned,
+        optOut,
+        retired: !owned && this.#retiredUnchanged(path),
+        ...(optOut && !this.excluded(path, []) && { liftable: true }),
+        ...(ruleFolder && { ruleFolder }),
+      };
+    });
   }
   async read(path: string): Promise<ReadResult> {
     if (this.binary.has(path) || this.blobs.has(path)) return "binary";

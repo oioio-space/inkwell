@@ -49,6 +49,10 @@ func (s *fakeStorage) SettleClaim(rel, doc string, outcome project.SettleOutcome
 
 func (s *fakeStorage) PendingClaims() []project.PendingClaim { return s.pendingClaims }
 
+func (s *fakeStorage) LiftPreview(string, bool) (project.LiftPlan, error) {
+	return project.LiftPlan{}, nil
+}
+
 func (s *fakeStorage) SetOptOut(rel string, folder bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

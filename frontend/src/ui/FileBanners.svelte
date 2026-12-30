@@ -4,6 +4,7 @@ import type { AsideAnswer, FileBanner } from "../workspace/files.svelte";
 import { readOnlyText } from "../workspace/readOnly";
 import { workspace } from "../workspace/workspace.svelte";
 import { type Posted, useBanners } from "./banners/banners.svelte";
+import { resync } from "./resync";
 
 /** How many files the banner names before « … »: the rest is in Fichiers. */
 const NAMED = 3;
@@ -130,9 +131,12 @@ function post(id: string, path: string, banner: FileBanner): Posted {
       // FD-8: one information banner for every file of the folder this device does not share, each
       // with its reason. Only the file shown can be synced again from here (the rows of Fichiers do
       // the others).
-      const shown = banner.files.find(
-        (f) => f.path === workspace.current && f.reason === "optedOut",
-      );
+      // A file a built-in keeps out offers nothing: no lift could share it (FM1A5-4).
+      const file = workspace.files.find((f) => f.path === workspace.current);
+      const shown =
+        file?.liftable && banner.files.some((f) => f.path === file.path && f.reason === "optedOut")
+          ? file
+          : undefined;
       const names = banner.files
         .slice(0, NAMED)
         .map((f) => t(`files.notShared.${f.reason}`, { name: f.path }))
@@ -147,8 +151,10 @@ function post(id: string, path: string, banner: FileBanner): Posted {
             ? {
                 actions: [
                   {
-                    label: t("files.resync"),
-                    run: () => run(() => workspace.resync(shown.path)),
+                    label: shown.ruleFolder
+                      ? t("files.resync.folder", { name: shown.ruleFolder })
+                      : t("files.resync"),
+                    run: () => run(() => resync(shown.path, false)),
                   },
                 ],
               }

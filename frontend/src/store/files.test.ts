@@ -23,7 +23,7 @@ describe("file list v2", () => {
     expect(lists.length).toBeGreaterThan(0);
     for (const v of lists) {
       const wire = unhex(v.wireHex);
-      expect(wire[0]).toBe(2);
+      expect(wire[0]).toBe(3);
       const files = (
         v.files as { path: string; size: number; main: boolean; owned: boolean; optout: boolean }[]
       ).map(({ optout, ...f }) => ({ ...f, optOut: optout }));

@@ -3777,7 +3777,7 @@ clause = "EX0 R-9"
 why = "the Go encoder writes the file list at version 1"
 [[mutant.edit]]
 file = "internal/bridge/files.go"
-before = "\tfileListVersion = 2"
+before = "\tfileListVersion = 3"
 after = "\tfileListVersion = 1"
 
 # Block EX0b1 (commands, menus and keybindings; gates/EX0b1.toml, criterion `mutants`): each breaks one rule of

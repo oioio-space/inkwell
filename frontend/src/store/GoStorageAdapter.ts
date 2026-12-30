@@ -4,7 +4,9 @@ import {
   decodeFileInfo,
   decodeFileList,
   decodeInvalidLine,
+  decodeLiftPlan,
   type FileInfo,
+  type LiftPlan,
   type ProjectFile,
 } from "./files";
 import {
@@ -26,6 +28,7 @@ import {
   encodeBlobsHeld,
   encodeClaimedDoc,
   encodeClaimText,
+  encodeLiftPreview,
   encodePutBlob,
   encodeRequest,
   encodeReviveBlob,
@@ -482,6 +485,13 @@ export class GoStorageAdapter implements StorageAdapterInterface {
         encodeWriteBack(readSum, textEncoder.encode(text)),
       ),
     );
+  }
+
+  /** What « Resynchroniser » on the file or folder `name` would do; it changes nothing (FM1a5). */
+  async liftPreview(name: string, folder: boolean): Promise<LiftPlan> {
+    const r = await this.#call(Op.LiftPreview, pathKey(name), encodeLiftPreview(folder));
+    expectOk(r);
+    return decodeLiftPlan(r.payload);
   }
 
   /**

@@ -43,15 +43,21 @@ func DecodeFileList(b []byte) ([]project.File, error) {
 		size := binary.BigEndian.Uint64(b[1:])
 		n := int(binary.BigEndian.Uint16(b[9:]))
 		b = b[11:]
-		if flags&^(flagMain|flagListOwned|flagListOptOut|flagListRetired) != 0 || size > math.MaxInt64 ||
-			n == 0 || len(b) < n || !utf8.Valid(b[:n]) {
+		if flags&^(flagMain|flagListOwned|flagListOptOut|flagListRetired|flagListLiftable) != 0 ||
+			flags&(flagListOptOut|flagListLiftable) == flagListLiftable || size > math.MaxInt64 ||
+			n == 0 || len(b) < n+2 || !utf8.Valid(b[:n]) {
+			return nil, fmt.Errorf("%w: bad file entry", ErrMalformed)
+		}
+		rule := int(binary.BigEndian.Uint16(b[n:]))
+		if rule > 0 && (rule >= n || b[rule] != '/') {
 			return nil, fmt.Errorf("%w: bad file entry", ErrMalformed)
 		}
 		out = append(out, project.File{
 			Path: string(b[:n]), Size: int64(size), Main: flags&flagMain != 0, // #nosec G115 -- checked.
 			Owned: flags&flagListOwned != 0, OptOut: flags&flagListOptOut != 0, Retired: flags&flagListRetired != 0,
+			Liftable: flags&flagListLiftable != 0, RuleFolder: string(b[:rule]),
 		})
-		b = b[n:]
+		b = b[n+2:]
 	}
 	if len(b) != 0 {
 		return nil, fmt.Errorf("%w: %d trailing bytes", ErrMalformed, len(b))

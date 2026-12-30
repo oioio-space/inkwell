@@ -4,6 +4,7 @@ import { t } from "../../../../i18n";
 import { markOpen } from "../../../../perf/openMarks";
 import { session } from "../../../../ui/editorSession.svelte";
 import { notice } from "../../../../ui/notice.svelte";
+import { resync } from "../../../../ui/resync";
 import Sidebar from "../../../../ui/shell/Sidebar.svelte";
 import { optOutScope } from "../../../../workspace/optoutScope";
 import { viewChoice } from "../../../../workspace/viewChoice.svelte";
@@ -39,12 +40,6 @@ async function optOut(path: string, folder: boolean) {
   // IG-5: what was already shared keeps syncing; the toast says how many.
   const more = kept > 0 ? ` ${t("files.optOut.kept", { count: kept })}` : "";
   notice.show(`${t("files.optOut.done", { name: path })}${more}`);
-}
-
-/** FD-6 « Resynchroniser »: the file is imported as a new one, which the toast says. */
-async function resync(path: string, folder: boolean) {
-  await workspace.resync(path, folder);
-  notice.show(t("files.resync.done", { name: path }));
 }
 </script>
 

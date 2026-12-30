@@ -5,8 +5,8 @@
 [[mutant]]
 id = "locked"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "this.#o.discover === false || this.#o.locked()) {"
-replacement = "this.#o.discover === false) {"
+anchor = "return this.#o.discover !== false && !this.#o.locked();"
+replacement = "return this.#o.discover !== false;"
 
 # the pass ignores the opt-out
 [[mutant]]

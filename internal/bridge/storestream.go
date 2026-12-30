@@ -175,13 +175,17 @@ const (
 	// OpBlobsHeld asks which of up to [MaxBlobsHeld] blobs the store holds (BN-12), for the list of versions. It
 	// takes no key; Data is `count u16 | count × hash`, built by the webview; the answer is the bitmap [DecodeBlobsHeld] reads.
 	OpBlobsHeld
+	// OpLiftPreview is the dry run of « Resynchroniser » on the file or folder Key (FM1a5): it changes nothing.
+	// Data is one byte decoded by [DecodeLiftPreview]; the response payload is built by [EncodeLiftPlan].
+	OpLiftPreview
 )
 
 // isPathOp reports whether op names a project file by a path in its key.
 func isPathOp(op StoreOp) bool {
 	switch op {
 	case OpWriteProjection, OpReadProjection, OpAcknowledge, OpFileInfo, OpPutBlob, OpWriteProjectionAt, OpReadSyncPoint, OpSetSyncPoint, OpClaimText, OpSetAside,
-		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace, OpAckDisplaced, OpBlobState, OpUndoAside:
+		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace, OpAckDisplaced, OpBlobState, OpUndoAside,
+		OpLiftPreview:
 		return true
 	}
 	return false
@@ -327,7 +331,7 @@ func (op StoreOp) hasData() bool {
 	switch op {
 	case OpSave, OpWriteProjection, OpWriteProjectionAt, OpSetSyncPoint, OpAcknowledge, OpTree, OpReferenced, OpClaimText, OpSetAside,
 		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace, OpPutBlob, OpAckDisplaced, OpUndoAside,
-		OpReviveBlob, OpBlobsHeld:
+		OpReviveBlob, OpBlobsHeld, OpLiftPreview:
 		return true
 	}
 	return false
@@ -523,6 +527,8 @@ type Tree interface {
 	// SetOptOut and LiftOptOut keep this device's rules (see [project.Project.SetOptOut]).
 	SetOptOut(rel string, folder bool) error
 	LiftOptOut(rel string, folder bool) error
+	// LiftPreview is LiftOptOut's dry run (see [project.Project.LiftPreview]).
+	LiftPreview(rel string, folder bool) (project.LiftPlan, error)
 	// WriteBack writes a document's text to her file under the hash check (see
 	// [project.Project.WriteBack]).
 	WriteBack(rel string, readSum [sha256.Size]byte, text []byte) error
@@ -832,7 +838,7 @@ func (s *StoreServer) handle(req StoreRequest) StoreResponse {
 	case OpLoad, OpSave, OpRemove, OpLoadRange, OpRemoveRange, OpLoadKeys:
 		payload, err = s.handleKV(req)
 	case OpTree, OpReferenced, OpPutBlob, OpClaimText, OpSetAside, OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpPendingClaims, OpAdoptInPlace,
-		OpBlobState, OpUndoAside, OpReviveBlob, OpBlobsHeld:
+		OpBlobState, OpUndoAside, OpReviveBlob, OpBlobsHeld, OpLiftPreview:
 		payload, err = s.handleTree(req)
 	case OpAckDisplaced:
 		err = s.ackDisplaced(strings.Join(req.Key, "/"), req.Data)
@@ -902,6 +908,20 @@ func (s *StoreServer) handleProjection(req StoreRequest) ([]byte, error) {
 	return payload, err
 }
 
+// liftPreview answers [OpLiftPreview]: it decodes data, asks the tree what lifting the rules covering rel would do,
+// without lifting anything, and encodes that plan.
+func (s *StoreServer) liftPreview(rel string, data []byte) ([]byte, error) {
+	folder, err := DecodeLiftPreview(data)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := s.tree.LiftPreview(rel, folder)
+	if err != nil {
+		return nil, err
+	}
+	return EncodeLiftPlan(plan)
+}
+
 func (s *StoreServer) handleTree(req StoreRequest) ([]byte, error) {
 	var payload []byte
 	var err error
@@ -934,6 +954,8 @@ func (s *StoreServer) handleTree(req StoreRequest) ([]byte, error) {
 		if outcome, doc, err = DecodeSettleClaim(req.Data); err == nil {
 			err = s.tree.SettleClaim(rel, doc, outcome)
 		}
+	case OpLiftPreview:
+		payload, err = s.liftPreview(rel, req.Data)
 	case OpSetOptOut:
 		var a OptOutAction
 		if a, err = DecodeSetOptOut(req.Data); err == nil {
@@ -1284,6 +1306,14 @@ func DecodeSetOptOut(data []byte) (OptOutAction, error) {
 		return OptOutAction{}, fmt.Errorf("%w: opt-out of %d bytes", ErrMalformed, len(data))
 	}
 	return OptOutAction{Set: data[0]&optOutSet != 0, Folder: data[0]&optOutFolder != 0}, nil
+}
+
+// DecodeLiftPreview parses the Data of OpLiftPreview, one byte: the folder bit of [DecodeSetOptOut] alone.
+func DecodeLiftPreview(data []byte) (folder bool, err error) {
+	if len(data) != 1 || data[0]&^optOutFolder != 0 {
+		return false, fmt.Errorf("%w: lift preview of %d bytes", ErrMalformed, len(data))
+	}
+	return data[0] == optOutFolder, nil
 }
 
 // DecodeWriteBack parses the Data of OpWriteBack: the SHA-256 of the text read, then the text to

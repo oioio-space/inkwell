@@ -72,10 +72,10 @@ func TestFileListStrictness(t *testing.T) {
 
 	// Entries, by hand: the limits of each field.
 	entry := func(flags byte, size uint64, path string) []byte {
-		b := []byte{2, 0, 0, 0, 1, flags}
+		b := []byte{3, 0, 0, 0, 1, flags}
 		b = binary.BigEndian.AppendUint64(b, size)
 		b = binary.BigEndian.AppendUint16(b, uint16(len(path)))
-		return append(b, path...)
+		return append(append(b, path...), 0, 0)
 	}
 	for _, tc := range []struct {
 		name string
@@ -87,7 +87,9 @@ func TestFileListStrictness(t *testing.T) {
 		{"owned flag", entry(2, 5, "a"), true},
 		{"opt-out flag", entry(4, 5, "a"), true},
 		{"retired flag", entry(8, 5, "a"), true},
-		{"unknown flag", entry(16, 5, "a"), false},
+		{"liftable flag", entry(20, 5, "a"), true},
+		{"liftable without opt-out", entry(16, 5, "a"), false},
+		{"unknown flag", entry(32, 5, "a"), false},
 		{"largest size", entry(0, math.MaxInt64, "a"), true},
 		{"size over int64", entry(0, math.MaxInt64+1, "a"), false},
 		{"empty path", entry(0, 5, ""), false},
@@ -101,7 +103,7 @@ func TestFileListStrictness(t *testing.T) {
 		t.Errorf("DecodeFileList(version 1) = %v, want ErrMalformed", err)
 	}
 	// A count that promises more than the bytes carry.
-	if _, err := bridge.DecodeFileList([]byte{2, 0xff, 0xff, 0xff, 0xff}); !errors.Is(err, bridge.ErrMalformed) {
+	if _, err := bridge.DecodeFileList([]byte{3, 0xff, 0xff, 0xff, 0xff}); !errors.Is(err, bridge.ErrMalformed) {
 		t.Errorf("DecodeFileList(count 2^32-1, no entries) = %v, want ErrMalformed", err)
 	}
 }
@@ -127,14 +129,14 @@ func TestEncodeFileListLimits(t *testing.T) {
 
 	// The whole list fits the frame limit exactly or not at all.
 	const limit = 64<<20 - 5 // maxStoreWire - respHeaderLen
-	perEntry := 11 + math.MaxUint16
+	perEntry := 13 + math.MaxUint16
 	n := (limit - 5) / perEntry
 	rest := limit - 5 - n*perEntry // what the last, shorter entry adds
 	files := make([]project.File, n, n+1)
 	for i := range files {
 		files[i] = project.File{Path: long}
 	}
-	files = append(files, project.File{Path: strings.Repeat("q", rest-11)})
+	files = append(files, project.File{Path: strings.Repeat("q", rest-13)})
 	enc, err := bridge.EncodeFileList(files)
 	if err != nil || len(enc) != limit {
 		t.Fatalf("EncodeFileList(exactly the limit) = %d bytes, %v; want %d, nil", len(enc), err, limit)

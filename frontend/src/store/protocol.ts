@@ -90,6 +90,8 @@ export const Op = {
    * {@link encodeBlobsHeld}'s, the answer the bitmap {@link decodeBlobsHeld} reads.
    */
   BlobsHeld: 30,
+  /** The dry run of « Resynchroniser » on the file or folder `key` (FM1a5): {@link encodeLiftPreview}'s data. */
+  LiftPreview: 31,
 } as const;
 export type Op = (typeof Op)[keyof typeof Op];
 
@@ -173,6 +175,7 @@ const PATH_OPS: ReadonlySet<number> = new Set([
   Op.ClaimText,
   Op.SetAside,
   Op.SetOptOut,
+  Op.LiftPreview,
   Op.MarkNodeWritten,
   Op.SettleClaim,
   Op.WriteBack,
@@ -232,13 +235,18 @@ function u32(value: number): number[] {
 const readU32 = (b: Uint8Array, at: number): number =>
   new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(at);
 
+/** `n` as a big-endian u16 (the caller checks it fits). */
+export function u16(n: number): Uint8Array {
+  return Uint8Array.of(n >>> 8, n & 0xff);
+}
+
 /**
  * `head` as a u16 length then its bytes, then each of `rest` as is: the frame shape of the requests
  * that open with a sync point (the caller checks the length fits).
  */
 function u16Prefixed(head: Uint8Array, ...rest: Uint8Array[]): Uint8Array {
   const out = new Uint8Array(2 + head.length + rest.reduce((n, b) => n + b.length, 0));
-  out.set([head.length >>> 8, head.length & 0xff]);
+  out.set(u16(head.length));
   out.set(head, 2);
   let at = 2 + head.length;
   for (const b of rest) {
@@ -450,6 +458,11 @@ export function encodeSettle(outcome: Settle, doc: string): Uint8Array {
   const id = textEncoder.encode(doc);
   checkDoc(id);
   return Uint8Array.from([Settle[outcome], ...id]);
+}
+
+/** The data of a LiftPreview request: SetOptOut's folder bit alone. */
+export function encodeLiftPreview(folder: boolean): Uint8Array {
+  return Uint8Array.of(folder ? 2 : 0);
 }
 
 /** The data of a SetOptOut request: bit 0 sets the rule (else lifts it), bit 1 is for a folder. */

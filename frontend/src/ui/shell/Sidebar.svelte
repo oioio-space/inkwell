@@ -6,7 +6,7 @@ import { optOutScope } from "../../workspace/optoutScope";
 import FileIcon from "../icons/FileIcon.svelte";
 import Icon from "../icons/Icon.svelte";
 import MenuButton from "../popover/MenuButton.svelte";
-import { buildTree, type FolderNode, visibleNodes } from "./tree";
+import { buildTree, type FolderNode, type TreeNode, visibleNodes } from "./tree";
 
 /**
  * The project's files as a tree; folders fold, the main document is marked. The body of the left
@@ -44,7 +44,7 @@ const nodes = $derived(visibleNodes(buildTree(files), collapsed));
 /** The row menus that are open, by path (a right click opens the one of the row). */
 const menu: Record<string, boolean> = $state({});
 
-/** Whether every file under `folder` is opted out: then « Resynchroniser » is what the folder offers. */
+/** Whether every file under `folder` is opted out: its row is shown as not synced. */
 function folderOff(folder: FolderNode): boolean {
   const files = folder.children.flatMap((c) => (c.type === "file" ? [c.file] : []));
   const below = folder.children.filter((c): c is FolderNode => c.type === "folder");
@@ -53,6 +53,18 @@ function folderOff(folder: FolderNode): boolean {
     files.every((f) => f.optOut === true) &&
     below.every(folderOff)
   );
+}
+
+/**
+ * The ruled folder that is `folder` or above it (FM1A5-2): a folder under a rule offers to lift it, not to opt
+ * out. Any file below tells: under a ruled folder they all name the outermost one, which is then `folder` or
+ * above it; elsewhere they name none, or one deeper than `folder`.
+ */
+function ruleOver(folder: FolderNode): string | undefined {
+  let node: TreeNode | undefined = folder;
+  while (node?.type === "folder") node = node.children[0];
+  const rule = node?.file.ruleFolder;
+  return rule && `${folder.path}/`.startsWith(`${rule}/`) ? rule : undefined;
 }
 
 function context(e: MouseEvent, path: string) {
@@ -66,14 +78,22 @@ function toggle(path: string) {
 }
 </script>
 
-{#snippet actions(path: string, name: string, folder: boolean, off: boolean)}
+<!-- `optOut` and `resync` say which of the two the menu offers; `rule` is the ruled folder a resync would lift. -->
+{#snippet actions(
+  path: string,
+  name: string,
+  folder: boolean,
+  optOut: boolean,
+  resync: boolean,
+  rule: string | undefined,
+)}
   <MenuButton data-el="files.actions" bind:open={() => menu[path] === true, (v) => (menu[path] = v)} label={t("sidebar.actions", { name })} name={t("sidebar.actions", { name })} align="end" width={220} triggerClass="more">
     {#snippet trigger()}<Icon name="more" size={14} />{/snippet}
     {#snippet children({ close })}
-      {#if folder && !off}
+      {#if folder && optOut}
         <div class="cap" data-el="files.optout-preview">{t("files.optOut.preview", { count: optOutScope(files, path, true).covered })}</div>
       {/if}
-      {#if !off || folder}
+      {#if optOut}
         <button data-el="files.optout" type="button" class="mi" role="menuitem" onclick={() => { close(); onOptOut?.(path, folder); }}>
           <span>{t("files.optOut")}</span>
         </button>
@@ -83,9 +103,9 @@ function toggle(path: string) {
           <span>{t("files.versions")}</span>
         </button>
       {/if}
-      {#if off}
+      {#if resync}
         <button data-el="files.resync" type="button" class="mi" role="menuitem" onclick={() => { close(); onResync?.(path, folder); }}>
-          <span>{t("files.resync")}</span>
+          <span>{rule ? t("files.resync.folder", { name: rule }) : t("files.resync")}</span>
         </button>
       {/if}
     {/snippet}
@@ -107,7 +127,8 @@ function toggle(path: string) {
               {#if off}<span class="cloud" title={t("files.notSynced.tip")}><Icon name="cloudoff" size={14} /></span>{/if}
             </button>
             {#if canSync}
-              {@render actions(node.path, node.name, true, off)}
+              {@const rule = ruleOver(node)}
+              {@render actions(node.path, node.name, true, !rule, Boolean(rule), rule)}
             {/if}
           {:else}
             <button data-el="files.file"
@@ -132,10 +153,16 @@ function toggle(path: string) {
               <FileIcon path={node.file.path} />
               <span class="name">{node.name}</span>
               {#if node.file.main}<span class="tag">{t("sidebar.main")}</span>{/if}
-              {#if node.file.optOut}<span class="cloud" title={t("files.notSynced.tip")} role="img" aria-label={t("files.notSynced.tip")}><Icon name="cloudoff" size={14} /></span>{/if}
+              {#if node.file.optOut}
+                {@const why = t(node.file.liftable ? "files.notSynced.tip" : "files.notSynced.builtin")}
+                <span class="cloud" title={why} role="img" aria-label={why}><Icon name="cloudoff" size={14} /></span>
+              {/if}
             </button>
-            {#if canSync && !node.file.main}
-              {@render actions(node.path, node.name, false, node.file.optOut === true)}
+            <!-- A built-in exclusion can be neither opted out nor lifted: only a binary file keeps a menu. -->
+            {@const lifts = node.file.liftable === true}
+            {@const versions = onVersions && isBinary?.(node.path)}
+            {#if canSync && !node.file.main && (!node.file.optOut || lifts || versions)}
+              {@render actions(node.path, node.name, false, !node.file.optOut, lifts, node.file.ruleFolder)}
             {/if}
           {/if}
         </li>

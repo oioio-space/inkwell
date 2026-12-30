@@ -86,13 +86,15 @@ Option 4, as rules FD-1 to FD-12 of spec §4.10.1 (« Fichiers trouvés »):
   and both sides are case-folded (`CollisionKey`); one Go predicate, `excluded`, holds the store and IG-4's built-ins
   for `List`, the free claim and `ApplyTree`, and the tree never materializes a node at a covered path (the suffixed
   name instead; with no free name under a folder rule, the node stays in `G` with no file on this device, listed in
-  FD-8's banner « dans un dossier non synchronisé », with « Resynchroniser »). A rule holds while the file keeps its path: an outside rename leaves it behind, which the toast says.
-  « Resynchroniser » only lifts the rule, then runs a pass; the ordinary rules then apply (same bytes as a node at its
-  nominal path: adopted in place, Go unbinding the suffixed path and deleting the suffixed copy under ED-7's hash
-  check; different bytes: an ED-14 homonym; no node: discovered). A shared file cannot be opted out
-  (IG-5's text); the trash is the only removal. A file the compilation uses cannot be opted out (IG-4's text). A folder
-  rule covers the folder's files not yet shared and those created later; its shared files keep syncing, IG-5's text
-  says so with their count, and the « N fichiers concernés » preview (design §4.42) comes before the rule is set.
+  FD-8's banner « dans un dossier non synchronisé », with « Resynchroniser »). A rule holds while the file keeps its
+  path: an outside rename leaves it behind, which the toast says. « Resynchroniser » lifts every rule of this device
+  that covers the file or folder (its own and each folder's above; a rule that does not cover it stays), asking first
+  when a folder rule would share files, then runs a pass; the ordinary rules then apply (same bytes as a node at its
+  nominal path: adopted in place, Go unbinding the suffixed path and deleting the suffixed copy under ED-7's hash check;
+  different bytes: an ED-14 homonym; no node: discovered). A shared file cannot be opted out (IG-5's text); the trash is
+  the only removal. A file the compilation uses cannot be opted out (IG-4's text). A folder rule covers the folder's
+  files not yet shared and those created later; its shared files keep syncing, IG-5's text says so with their count, and
+  the « N fichiers concernés » preview (design §4.42) comes before the rule is set.
   Built-in exclusions are IG-4's defaults, declared output folders included. Opted-out and built-in-excluded files
   carry the `cloud-off` mark. Dot-files stay unlisted and unshared, as today.
 - **Privacy over adoption** (FD-6). An opted-out file is never adopted in place, even when its bytes are a peer's
