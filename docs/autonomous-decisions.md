@@ -1966,3 +1966,27 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   The owner decides; the block does not wait.
 - What paid off: blind reviews; prototype before freeze; replaying the probe tests on the CI image.
 - To improve: the rehearsal's B+D guard is still built by hand with `write-tree` / `commit-tree`; GI1 automates it.
+
+## 2026-12-30 — GI1: gate hygiene in the hooks, and the B+D guard automated
+
+- 2026-12-30, GI1: `gate-intact.sh` no longer calls a new, indexed but uncommitted gate « modified »; the freeze
+  hooks and the gate guard stop lying; `block_done.py` checks the objective row at preflight; G-3 tells command
+  text from other strings; the expired-override rule (guard_reid.py) re-identifies only whole-file kinds; the B+D
+  guard runs by itself before the rehearsal. Line-level overrides stay with a human, who reads the new content
+  (GI1-8 makes that cheap).
+- Timeline (local times): spec in a gap 12:00–12:15 (Sonnet); blind review REJECT M1–M5 12:15–12:20 (Opus); three fix
+  rounds, second review ACCEPT by 12:36; prototype 12:36–12:49; code review REJECT M1–M2 at 13:00; fixes 13:00–13:11;
+  one fix round was refused by the integrator: three G-3 forms flagged on HEAD had been declared « limits », a
+  weakening of the rule; restored. Re-review ACCEPT 13:16; `/simplify` 13:16–13:22.
+- Waited for SB2b to land (serial rule). Merge of `main` 5cbdffbd at 15:13: three conflicts, resolved by the
+  integrator. Guard on both bases by hand (`write-tree` / `commit-tree`): 17 overrides. Rehearsal 15:20: 0 findings.
+- Freeze e5383d40, witness 9e331848. `done` failed once on step 2: the mtime of merged files was newer tha
+  `SIMPLIFY.md`, with no GI1 change; noted in `SIMPLIFY.md`. Then `done` 15:22–15:37.
+- Candidate: run 52771898102 (`candidate/gi1-1`, at 5bae5136) was red on the heavy wait-file test (`hold_slot`
+  returned once slot 0 was taken, before `--exclusive` took slot 1). Fixed at 8ef02c58 (FIFO hold, every slot waited
+  for). The green run is 52785942640 (`candidate/gi1-2`, at 8ef02c58); the gate records it in `gates/GI1/GITHUB.md`.
+- Lessons, one line each:
+  - GI1-6 was shrunk: no object-database search for 15 of the 65 overrides.
+  - The step-2 mtime check of `block_done.py` confuses a merge with a code change; a content check against the
+    reviewed diff would not. Candidate for FC1's neighbour or a coherence block.
+  - The B+D guard by hand before the rehearsal saved a failing rehearsal twice (SB2b, GI1); GI1 now automates it.
