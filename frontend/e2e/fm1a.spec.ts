@@ -1,23 +1,15 @@
 import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { readDisk } from "./disk";
 import { expect, test } from "./fixtures";
-import { acceptJoin, editor, freshInvitation, open, rename } from "./helpers";
-import { startInstance, stopInstance } from "./instance";
+import { ALICE, BOB, fm1aRig, status } from "./fm1aRig";
+import { editor, open } from "./helpers";
+import { startInstance } from "./instance";
 import { signalOwned } from "./own";
-import { DAVE_PORT, SPARE_PORT } from "./ports";
+import { SPARE_PORT } from "./ports";
 import { projectDir } from "./sheetHelpers";
 
 // FM1a (docs/plans/2026-12-12-fm1a-discovered-files.md §6): a file found in the folder is shared
@@ -25,8 +17,10 @@ import { projectDir } from "./sheetHelpers";
 // test's to read and write; every entry goes through a click on a row of Fichiers. Nothing waits a
 // fixed time: an absence is asserted only after something that arrived after it, and « Synchronisé ».
 
-const ALICE = `http://127.0.0.1:${SPARE_PORT}/`;
-const BOB = `http://127.0.0.1:${DAVE_PORT}/`;
+const rig = fm1aRig("fm1a", (p) =>
+  expect(status(p)).toHaveText(/Synchronisé/, { timeout: 60_000 }),
+);
+const { aliceFile, bobFile } = rig;
 
 let docsA = "";
 let docsB = "";
@@ -37,10 +31,6 @@ let bob: Page;
 
 // One timeout for the file: the hooks and the longest test (a kill and a restart) share it.
 test.describe.configure({ mode: "serial", timeout: 600_000 });
-
-const aliceFile = async (name: string) => join(await projectDir(ALICE, docsA), name);
-const bobFile = async (name: string) => join(await projectDir(BOB, docsB), name);
-const status = (p: Page) => p.getByRole("status").first();
 
 /**
  * The claims Go records for `paths` on the instance's disk (FD-4): one record per owned path under
@@ -72,30 +62,13 @@ async function claimRecords(url: string, docs: string, paths: readonly string[])
 }
 
 test.beforeAll(async ({ browser }) => {
-  docsA = mkdtempSync(join(tmpdir(), "inkwell-e2e-fm1a-a-"));
-  docsB = mkdtempSync(join(tmpdir(), "inkwell-e2e-fm1a-b-"));
-  homeA = mkdtempSync(join(tmpdir(), "inkwell-e2e-fm1a-home-"));
-  apps = [await startInstance(SPARE_PORT, docsA, { home: homeA })];
-  alice = await open(browser, ALICE);
   // Alice's folder holds a chapter nobody opened, written by another program before Bob joins.
-  writeFileSync(await aliceFile("chapter.typ"), "= Chapitre\n");
-  apps.push(await startInstance(DAVE_PORT, docsB));
-  bob = await open(browser, BOB, true);
-  const text = await freshInvitation(alice, "Alice");
-  await bob.getByRole("button", { name: "Partager" }).click();
-  await rename(bob, "Bob");
-  await bob.getByPlaceholder("Collez l'invitation ici").fill(text);
-  await acceptJoin(bob);
-  for (const p of [alice, bob])
-    await expect(status(p)).toHaveText(/Synchronisé/, { timeout: 60_000 });
-  await bob.keyboard.press("Escape");
+  ({ docsA, docsB, homeA, apps, alice, bob } = await rig.start(browser, async () =>
+    writeFileSync(await aliceFile("chapter.typ"), "= Chapitre\n"),
+  ));
 });
 
-test.afterAll(async () => {
-  for (const p of [alice, bob]) await p?.context().close();
-  for (const app of apps) await stopInstance(app);
-  for (const d of [docsA, docsB, homeA]) rmSync(d, { recursive: true, force: true });
-});
+test.afterAll(rig.stop);
 
 test("FM1a-E2E-1 Bob joins and gets an untouched chapter.typ: his row shows, his disk holds its text, it opens editable, and Alice's later edit reaches him", async () => {
   await expect(bob.locator(`[data-path="chapter.typ"]`)).toBeVisible({ timeout: 60_000 });

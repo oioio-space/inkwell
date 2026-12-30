@@ -1,6 +1,7 @@
 import { next as A } from "@automerge/automerge";
 import { blobContentString, blobNodeId } from "@inkwell/protocol";
 import { afterEach, expect, it, vi } from "vitest";
+import { actionMessage } from "../history/types";
 import { loadLocale } from "../i18n";
 import { writeNodes } from "../store/fileIndex";
 import ReplacedToast from "../ui/ReplacedToast.svelte";
@@ -11,6 +12,7 @@ import {
   bobWrites,
   clock,
   type Device,
+  mineInG,
   PROJECT,
   project,
   shutdownLive,
@@ -276,4 +278,105 @@ it("FM1b5-19 BN-13 RestoreKeepsUndo: going back while BN-11's toast is up replac
   const ops = a.disk.log.slice(at).map(([o]) => o);
   expect(ops).not.toContain("undoAside");
   expect(ops).not.toContain("aside");
+});
+
+it("FM1A5-T5 FM1A5-5 her own going back supersedes the toast « Bob a remplacé votre version »: « Annuler » does not bring it back", async () => {
+  const { net, all } = await project(["a"], { isBlob });
+  const [a] = all as [Device];
+  const one = await contentOf(bytes(1));
+  const two = await contentOf(bytes(2));
+  const nodeId = blobNodeId(PROJECT, one.hash, 8, PATH);
+  writeNodes(a.index, PROJECT, [], [{ path: PATH, nodeId, content: one.content }], {
+    name: "A",
+    peer: "a",
+  });
+  mineInG(a);
+  await until(net, all, () => a.disk.blobTree.get(PATH)?.hash, one.hash);
+  bobWrites(a, nodeId, two.content);
+  await until(net, all, () => a.disk.blobTree.get(PATH)?.hash, two.hash);
+  expect(a.docs.toast).toEqual({ kind: "replacedBy", name: expect.any(String), path: PATH });
+  const old = a.docs.blobVersions(PATH)?.at(-1);
+  expect(await a.docs.restoreVersion(PATH, old as NonNullable<typeof old>)).toBe(true);
+  expect(a.docs.toast).toBeUndefined();
+  await a.docs.undoReplace();
+  expect(a.docs.toast).toBeUndefined();
+});
+
+/** A second blob of the project, beside {@link PATH}. */
+const OTHER = "img/b.png";
+
+/** Device `a` whose G holds its own blob nodes at {@link PATH} and {@link OTHER}, both on its disk. */
+async function twoBlobs() {
+  const { net, all } = await project(["a"], { isBlob });
+  const [a] = all as [Device];
+  const made: { path: string; nodeId: string }[] = [];
+  for (const [i, path] of [PATH, OTHER].entries()) {
+    const c = await contentOf(bytes(i + 1));
+    const nodeId = blobNodeId(PROJECT, c.hash, 8, path);
+    writeNodes(a.index, PROJECT, [], [{ path, nodeId, content: c.content }], {
+      name: "A",
+      peer: "a",
+    });
+    made.push({ path, nodeId });
+  }
+  mineInG(a);
+  for (const [i, { path }] of made.entries())
+    await until(
+      net,
+      all,
+      () => a.disk.blobTree.get(path)?.hash,
+      (await contentOf(bytes(i + 1))).hash,
+    );
+  const [f, g] = made as [(typeof made)[0], (typeof made)[0]];
+  /** Bob's version `n` of a node arrives and reaches the disk. */
+  const bob = async (node: typeof f, n: number) => {
+    const c = await contentOf(bytes(n));
+    bobWrites(a, node.nodeId, c.content);
+    await until(net, all, () => a.disk.blobTree.get(node.path)?.hash, c.hash);
+  };
+  /** She replaces her file `path` outside Inkwell: BN-11 publishes it and offers « Annuler ». */
+  const replace = async (path: string, n: number) => {
+    // The file's base is the version the tree shows, as the arrival wrote it (BN-10).
+    a.disk.bases.set(path, a.disk.blobTree.get(path)?.hash ?? "");
+    a.disk.blobs.set(path, bytes(n));
+    a.docs.notify(path);
+    await until(net, all, () => a.docs.replaced?.path, path);
+  };
+  return { net, all, a, f, g, bob, replace };
+}
+
+it("FM1A5-T6 FM1A5-5 her own replacement of F ends the toast « Bob a remplacé votre version » of F", async () => {
+  const { a, f, bob, replace } = await twoBlobs();
+  await bob(f, 3);
+  expect(a.docs.toast).toMatchObject({ kind: "replacedBy", path: PATH });
+  await replace(PATH, 4);
+  expect(a.docs.toast).toBeUndefined();
+});
+
+it("FM1A5-T7 FM1A5-5 a notice about another file survives an offer about F", async () => {
+  const { a, g, bob, replace } = await twoBlobs();
+  await bob(g, 3);
+  await replace(PATH, 4);
+  expect(a.docs.toast).toMatchObject({ kind: "replacedBy", path: OTHER });
+});
+
+it("FM1A5-T8 FM1A5-5 the notice about several files (replacedMany) stays after an offer about one of them", async () => {
+  const { net, all, a, f, g, replace } = await twoBlobs();
+  const theirs = await Promise.all([3, 4].map((n) => contentOf(bytes(n))));
+  a.index.update((doc) => {
+    const fork = A.change(
+      A.clone(doc, { actor: BOB }),
+      { message: actionMessage("claim", JSON.stringify({ name: "Bob", peer: "b" })) },
+      (d) => {
+        for (const [i, node] of [f, g].entries())
+          (d.nodes[node.nodeId] as unknown as { content: A.ImmutableString }).content =
+            new A.ImmutableString((theirs[i] as (typeof theirs)[0]).content);
+      },
+    );
+    return A.merge(doc, fork);
+  });
+  await until(net, all, () => a.disk.blobTree.get(OTHER)?.hash, theirs[1]?.hash);
+  expect(a.docs.toast).toEqual({ kind: "replacedMany", count: 2 });
+  await replace(PATH, 5);
+  expect(a.docs.toast).toEqual({ kind: "replacedMany", count: 2 });
 });

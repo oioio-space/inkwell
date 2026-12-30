@@ -1507,3 +1507,176 @@ it("FM1a2-T1 FD-4 a discovered file's node is written only once its document is 
   await quiet(net, all);
   expect(stored).toEqual([true]);
 });
+
+/** What the confirmation is asked before a folder rule shares files (FM1A5-3). */
+type Ask = { folder: string; count: number };
+
+/**
+ * « Resynchroniser » with the person's `answer`: what was asked, and what it says it shared and which ruled folder
+ * it lifted (undefined when she cancelled).
+ */
+async function lift(d: Device, path: string, folder = false, answer = true) {
+  const asked: Ask[] = [];
+  const resync = d.docs.resync.bind(d.docs) as unknown as (
+    path: string,
+    folder: boolean,
+    confirm: (ask: Ask) => Promise<boolean>,
+  ) => Promise<{ shared: number; folder: string } | undefined>;
+  const done = await resync(path, folder, async (ask) => {
+    asked.push(ask);
+    return answer;
+  });
+  return { asked, done };
+}
+
+/** Two devices; `a` opts out `rules`, then finds `files` in its folder. */
+async function ruled(rules: [string, boolean][], files: string[]) {
+  const { net, all } = await project(["a", "b"], { discover: true });
+  const [a, b] = all as [Device, Device];
+  await quiet(net, all);
+  for (const [path, folder] of rules)
+    expect(await a.docs.optOut(path, folder)).toEqual({ ok: true });
+  for (const path of files) a.disk.files.set(path, `${path}\n`);
+  a.disk.emitListed();
+  await quiet(net, all);
+  expect(nodesOf(b)).toBe(0);
+  return { net, all, a, b };
+}
+
+it("FM1A5-T1 FM1A5-1 « Resynchroniser » on a file kept private by its folder's rule lifts that rule: Bob gets it, a rule elsewhere stays", async () => {
+  const { net, all, a, b } = await ruled(
+    [
+      ["priv", true],
+      ["other", true],
+    ],
+    ["priv/secret.md"],
+  );
+  const { asked, done } = await lift(a, "priv/secret.md");
+  expect(a.disk.rules).toEqual([{ path: "other", folder: true }]);
+  expect(asked).toEqual([{ folder: "priv", count: 1 }]);
+  expect(done).toEqual({ shared: 1, folder: "priv" });
+  await until(net, all, () => at(b, "priv/secret.md"), "priv/secret.md\n");
+});
+
+it("FM1A5-T2 FM1A5-1 « Resynchroniser » on a file lifts every rule that covers it: its own and each folder above, in another case too", async () => {
+  const { net, all, a, b } = await ruled(
+    [
+      ["Priv", true],
+      ["priv/sub", true],
+      ["priv/sub/n.md", false],
+      ["priv2", true],
+    ],
+    ["priv/sub/n.md"],
+  );
+  await lift(a, "priv/sub/n.md");
+  expect(a.disk.rules).toEqual([{ path: "priv2", folder: true }]);
+  await until(net, all, () => at(b, "priv/sub/n.md"), "priv/sub/n.md\n");
+});
+
+it("FM1A5-T3 FM1A5-1 « Resynchroniser » on a subfolder lifts the rule above; a rule below stays and is not counted", async () => {
+  const { net, all, a, b } = await ruled(
+    [
+      ["priv", true],
+      ["priv/sub/x.md", false],
+    ],
+    ["priv/sub/n.md", "priv/sub/x.md"],
+  );
+  const { asked } = await lift(a, "priv/sub", true);
+  expect(a.disk.rules).toEqual([{ path: "priv/sub/x.md", folder: false }]);
+  expect(asked).toEqual([{ folder: "priv", count: 1 }]);
+  await until(net, all, () => at(b, "priv/sub/n.md"), "priv/sub/n.md\n");
+  expect(nodesOf(b)).toBe(1);
+});
+
+it("FM1A5-T4 FM1A5-3 a cancelled confirmation changes nothing: the rule stays and nothing is shared", async () => {
+  const { net, all, a, b } = await ruled([["priv", true]], ["priv/secret.md"]);
+  const { asked, done } = await lift(a, "priv/secret.md", false, false);
+  expect(asked).toEqual([{ folder: "priv", count: 1 }]);
+  expect(done).toBeUndefined();
+  await quiet(net, all);
+  expect(a.disk.rules).toEqual([{ path: "priv", folder: true }]);
+  expect(nodesOf(b)).toBe(0);
+});
+
+it("FM1A5-T9 FM1A5-3 the count is the files that would be shared: those kept private by their own rule or a built-in are left out", async () => {
+  const { a } = await ruled(
+    [
+      ["priv", true],
+      ["priv/x.md", false],
+    ],
+    ["priv/a.md", "priv/b.md", "priv/x.md", "priv/Thumbs.db"],
+  );
+  expect((await lift(a, "priv/a.md", false, false)).asked).toEqual([{ folder: "priv", count: 2 }]);
+});
+
+it("FM1A5-T10 FM1A5-3 a folder rule with nothing to share is lifted without a question, and claims no sharing", async () => {
+  const { a } = await ruled([["priv", true]], []);
+  const { asked, done } = await lift(a, "priv", true);
+  expect(asked).toEqual([]);
+  expect(a.disk.rules).toEqual([]);
+  expect(done).toEqual({ shared: 0, folder: "priv" });
+});
+
+it("FM1A5-T11 FM1A5-3 a reader shares nothing: no question, the rule is lifted, the answer counts no file", async () => {
+  const { net, all, a, b } = await ruled([["priv", true]], ["priv/secret.md"]);
+  a.locked = true;
+  const { asked, done } = await lift(a, "priv/secret.md");
+  expect(a.disk.rules).toEqual([]);
+  expect(asked).toEqual([]);
+  expect(done).toEqual({ shared: 0, folder: "priv" });
+  await quiet(net, all);
+  expect(nodesOf(b)).toBe(0);
+});
+
+it("FM1A5-T12 FM1A5-6 a lift that fails rejects, which is not a cancel: the rules stay and nothing is shared", async () => {
+  const { net, all, a, b } = await ruled([["priv", true]], ["priv/secret.md"]);
+  vi.spyOn(a.disk, "setOptOut").mockRejectedValue(new Error("store failed"));
+  await expect(lift(a, "priv/secret.md")).rejects.toThrow("store failed");
+  await quiet(net, all);
+  expect(a.disk.rules).toEqual([{ path: "priv", folder: true }]);
+  expect(nodesOf(b)).toBe(0);
+});
+
+it("FM1A5-T13 FM1A5-6 a preview that fails rejects too: nothing is asked and no rule is lifted", async () => {
+  const { a } = await ruled([["priv", true]], ["priv/secret.md"]);
+  Object.assign(a.disk, { liftPreview: () => Promise.reject(new Error("preview failed")) });
+  await expect(lift(a, "priv/secret.md")).rejects.toThrow("preview failed");
+  expect(a.disk.rules).toEqual([{ path: "priv", folder: true }]);
+});
+
+it("FM1A5-T14 FM1A5-3 what is said shared is what the pass published: a file that is not text is asked for, not counted", async () => {
+  const { net, all, a, b } = await ruled([["priv", true]], ["priv/data.md"]);
+  a.disk.binary.add("priv/data.md");
+  const { asked, done } = await lift(a, "priv/data.md");
+  expect(asked).toEqual([{ folder: "priv", count: 1 }]);
+  expect(done).toEqual({ shared: 0, folder: "priv" });
+  await quiet(net, all);
+  expect(nodesOf(b)).toBe(0);
+});
+
+it("FM1A5-T15 FM1A5-3 the question does not hold the queue: while it is open, a new file of Bob's still reaches Alice", async () => {
+  const { net, a, b } = await ruled([["priv", true]], ["priv/secret.md"]);
+  let answer: (yes: boolean) => void = () => {};
+  let asked = () => {};
+  const open = new Promise<string>((resolve) => {
+    asked = () => resolve("asked");
+  });
+  const resync = a.docs.resync.bind(a.docs) as unknown as (
+    path: string,
+    folder: boolean,
+    confirm: () => Promise<boolean>,
+  ) => Promise<unknown>;
+  const done = resync("priv/secret.md", false, () => {
+    asked();
+    return new Promise<boolean>((resolve) => {
+      answer = resolve;
+    });
+  });
+  expect(await Promise.race([open, done.then(() => "done without asking")])).toBe("asked");
+  b.disk.files.set("bob.md", "bob\n");
+  b.disk.emitListed();
+  // Only Bob's queue and the network are awaited: Alice's would never settle if the question held it.
+  await until(net, [b], () => at(a, "bob.md"), "bob\n");
+  answer(false);
+  await done;
+});

@@ -5639,6 +5639,11 @@
       "id": "7e73ee664735dd4f0421b8ecfd6c9fefb6f624ae1cd3f98f7778de708fafd175",
       "reason": "scripts/wc1_native_check_test.py: gate dependency changed (WC1i witness: its walk() lists the two first-preview cases and both loops cover every required case)",
       "decision": "docs/plans/2026-12-30-wc1i-first-preview-gstreamer-scan.md"
+    },
+    {
+      "id": "cb5f48ca913541f73f90d4d7f8c828d0e99c0a208f64228585b80525306fbcb4",
+      "reason": "FM1a5: the shared rig fm1aRig.ts awaits the join of both instances in one Promise.all; the Synchronisé wait keeps its bound unchanged, only its position moves",
+      "decision": "docs/plans/2026-12-30-fm1a5-folder-rule-resync.md"
     }
   ]
 }

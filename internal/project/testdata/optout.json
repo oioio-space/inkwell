@@ -1,5 +1,5 @@
 {
-  "comment": "FM1a FD-6 vectors of the per-device opt-out store: the rules are set in order, `lines` is what the store keeps (anchored gitignore lines, a [ spelled [[] so that no platform's matcher reads it as a class), `paths` says which paths the one predicate `excluded` covers. A path is compared after separators become / and both sides are folded (CollisionKey). IG-4's built-ins hold with no rule.",
+  "comment": "FM1a FD-6 vectors of the per-device opt-out store: the rules are set in order, `lines` is what the store keeps (anchored gitignore lines, a [ spelled [[] so that no platform's matcher reads it as a class), `paths` says which paths the one predicate `excluded` covers. A path is compared after separators become / and both sides are folded (CollisionKey). IG-4's built-ins hold with no rule. `lift` (FM1a5): `rules` are set, the unowned files of `tree` written; « Resynchroniser » on `path` leaves the lines `left`, frees the files `freed`, and its preview names the outermost ruled folder `folder` (empty: none), spelled as the path spells it.",
   "cases": [
     {
       "name": "file rule, anchored",
@@ -78,5 +78,17 @@
         ".typstdeps/pkg/x.typ": false
       }
     }
+  ],
+  "lift": [
+    {"name": "its own rule and each folder above, in another case; a sibling prefix stays", "rules": [{"path": "Priv", "folder": true}, {"path": "priv/sub", "folder": true}, {"path": "priv/sub/n.md", "folder": false}, {"path": "priv2", "folder": true}], "tree": ["priv/sub/n.md", "priv/sub/m.md", "priv/x.md", "priv2/y.md"], "path": "priv/sub/n.md", "folder": false, "want": {"folder": "priv", "freed": ["priv/sub/m.md", "priv/sub/n.md", "priv/x.md"], "left": ["/priv2/"]}},
+    {"name": "its own rule alone", "rules": [{"path": "secret.md", "folder": false}, {"path": "other.md", "folder": false}], "tree": ["secret.md", "other.md"], "path": "secret.md", "folder": false, "want": {"folder": "", "freed": ["secret.md"], "left": ["/other.md"]}},
+    {"name": "rules below a lifted folder stay, and what they cover is not freed", "rules": [{"path": "prive", "folder": true}, {"path": "prive/sub", "folder": true}, {"path": "prive/own.md", "folder": false}], "tree": ["prive/a.md", "prive/sub/b.md", "prive/own.md"], "path": "prive", "folder": true, "want": {"folder": "prive", "freed": ["prive/a.md"], "left": ["/prive/own.md", "/prive/sub/"]}},
+    {"name": "a subfolder of a ruled folder lifts the rule above", "rules": [{"path": "prive", "folder": true}], "tree": ["prive/sub/b.md", "prive/c.md"], "path": "prive/sub", "folder": true, "want": {"folder": "prive", "freed": ["prive/c.md", "prive/sub/b.md"], "left": []}},
+    {"name": "another file's own rule and a built-in keep theirs private", "rules": [{"path": "prive", "folder": true}, {"path": "prive/x.md", "folder": false}], "tree": ["prive/secret.md", "prive/x.md", "prive/Thumbs.db"], "path": "prive/secret.md", "folder": false, "want": {"folder": "prive", "freed": ["prive/secret.md"], "left": ["/prive/x.md"]}},
+    {"name": "a built-in under a ruled folder stays private", "rules": [{"path": "prive", "folder": true}], "tree": ["prive/Thumbs.db"], "path": "prive/Thumbs.db", "folder": false, "want": {"folder": "prive", "freed": [], "left": []}},
+    {"name": "a [ in a name", "rules": [{"path": "a[1]", "folder": true}, {"path": "a[1]/c[2].md", "folder": false}, {"path": "a1", "folder": true}], "tree": ["a[1]/c[2].md", "a1/c2.md"], "path": "a[1]/c[2].md", "folder": false, "want": {"folder": "a[1]", "freed": ["a[1]/c[2].md"], "left": ["/a1/"]}},
+    {"name": "no covering rule: nothing changes", "rules": [{"path": "other", "folder": true}], "tree": ["notes.md", "other/o.md"], "path": "notes.md", "folder": false, "want": {"folder": "", "freed": [], "left": ["/other/"]}},
+    {"name": "only a built-in covers it", "rules": [{"path": "other", "folder": true}], "tree": ["Thumbs.db"], "path": "Thumbs.db", "folder": false, "want": {"folder": "", "freed": [], "left": ["/other/"]}},
+    {"name": "a folder spelled in NFD under a rule in NFC", "rules": [{"path": "priv\u00e9", "folder": true}], "tree": ["prive\u0301/a.md"], "path": "prive\u0301/a.md", "folder": false, "want": {"folder": "prive\u0301", "freed": ["prive\u0301/a.md"], "left": []}}
   ]
 }

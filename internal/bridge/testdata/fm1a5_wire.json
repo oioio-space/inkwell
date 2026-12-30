@@ -1,0 +1,88 @@
+{
+  "comment": "FM1a5 wire vectors, read by Go and by the webview: the file list version 3, the OpLiftPreview request and its answer.",
+  "filelist": {
+    "files": [
+      {
+        "path": "main.typ",
+        "size": 4,
+        "main": true,
+        "owned": true
+      },
+      {
+        "path": "prive/graine.md",
+        "size": 6,
+        "owned": true,
+        "ruleFolder": "prive"
+      },
+      {
+        "path": "prive/secret.md",
+        "size": 7,
+        "optOut": true,
+        "liftable": true,
+        "ruleFolder": "prive"
+      },
+      {
+        "path": "privé/secret.md",
+        "size": 7,
+        "optOut": true,
+        "liftable": true,
+        "ruleFolder": "privé"
+      },
+      {
+        "path": "secret.md",
+        "size": 7,
+        "optOut": true,
+        "liftable": true
+      },
+      {
+        "path": "Thumbs.db",
+        "size": 7,
+        "optOut": true
+      }
+    ],
+    "wireHex": "030000000603000000000000000400086d61696e2e7479700000020000000000000006000f70726976652f677261696e652e6d640005140000000000000007000f70726976652f7365637265742e6d640005140000000000000007001070726976c3a92f7365637265742e6d64000614000000000000000700097365637265742e6d64000004000000000000000700095468756d62732e64620000",
+    "invalid": [
+      "03000000011000000000000000010001610000"
+    ]
+  },
+  "liftPreview": {
+    "op": 31,
+    "file": "00",
+    "folder": "02",
+    "invalid": [
+      "",
+      "01",
+      "03",
+      "04",
+      "0000"
+    ]
+  },
+  "liftPlans": [
+    {
+      "folder": "prive",
+      "freed": [
+        "prive/secret.md"
+      ],
+      "wireHex": "010005707269766500000001000f70726976652f7365637265742e6d64"
+    },
+    {
+      "folder": "privé",
+      "freed": [
+        "privé/secret.md"
+      ],
+      "wireHex": "01000670726976c3a900000001001070726976c3a92f7365637265742e6d64"
+    },
+    {
+      "folder": "",
+      "freed": [],
+      "wireHex": "01000000000000"
+    },
+    {
+      "folder": "",
+      "freed": [
+        "secret.md"
+      ],
+      "wireHex": "0100000000000100097365637265742e6d64"
+    }
+  ]
+}

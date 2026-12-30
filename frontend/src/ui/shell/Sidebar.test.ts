@@ -1,3 +1,4 @@
+import { flushSync } from "svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectFile } from "../../store/files";
 import { cleanup, click, render } from "../testkit.svelte";
@@ -92,5 +93,76 @@ describe("sidebar", () => {
     const host = render(Sidebar, { files: project, current: "main.typ", onOpen });
     click(host.querySelector('[data-path="notes.md"]') as HTMLElement);
     expect(onOpen).toHaveBeenCalledWith("notes.md");
+  });
+});
+
+describe("FM1a5 the row menus under this device's rules", () => {
+  /** A listing entry with the marks Go gives a file under a rule. */
+  const marked = (path: string, marks: object): ProjectFile => ({ ...file(path), ...marks });
+  const listing = [
+    marked("prive/sub/graine.md", { owned: true, ruleFolder: "prive" }),
+    marked("note.md", { optOut: true, liftable: true }),
+    marked("Thumbs.db", { optOut: true }),
+    marked("libre/a.md", { owned: true }),
+    marked("seul/a.md", { optOut: true, liftable: true }),
+    marked("haut/bas/x.md", { owned: true, ruleFolder: "haut/bas" }),
+  ];
+
+  /** The menu items of the row whose text holds `name`, or of the file `name`. */
+  function menuOf(name: string): string[] {
+    const host = render(Sidebar, {
+      files: listing,
+      current: "",
+      onOpen: () => {},
+      onOptOut: () => {},
+      onResync: () => {},
+    });
+    const row =
+      host.querySelector(`[data-path="${name}"]`) ??
+      [...host.querySelectorAll('[data-el="files.folder"]')].find((b) =>
+        b.textContent?.includes(name),
+      );
+    row?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true }));
+    flushSync();
+    const items = [...document.querySelectorAll('[role="menuitem"]')].map((e) =>
+      (e.textContent ?? "").trim(),
+    );
+    cleanup();
+    return items;
+  }
+
+  it("FM1A5-C1 FM1A5-2 a folder under a rule offers « Resynchroniser le dossier » and no opt-out, though its only file is shared; a subfolder names the folder above", () => {
+    for (const folder of ["prive", "sub"])
+      expect(menuOf(folder)).toEqual(["Resynchroniser le dossier « prive »…"]);
+    // The label shows the folder's path in the project. The folder above a ruled one is not ruled.
+    expect(menuOf("bas")).toEqual(["Resynchroniser le dossier « haut/bas »…"]);
+    expect(menuOf("haut")).toContain("Ne pas synchroniser");
+    expect(menuOf("haut").join()).not.toContain("Resynchroniser");
+    expect(menuOf("libre")).toContain("Ne pas synchroniser");
+    expect(menuOf("libre").join()).not.toContain("Resynchroniser");
+    // Private by its file's own rule only: no rule covers the folder, so its menu could lift nothing.
+    expect(menuOf("seul").join()).not.toContain("Resynchroniser");
+  });
+
+  it("FM1A5-C2 FM1A5-4 a built-in exclusion has no menu, so no « Resynchroniser », and is not called a personal rule", () => {
+    expect(menuOf("note.md")).toContain("Resynchroniser");
+    expect(menuOf("Thumbs.db")).toEqual([]);
+    const host = render(Sidebar, {
+      files: listing,
+      current: "",
+      onOpen: () => {},
+      onOptOut: () => {},
+      onResync: () => {},
+    });
+    const actions = (path: string) =>
+      host
+        .querySelector(`[data-path="${path}"]`)
+        ?.closest("li")
+        ?.querySelector("[data-el='files.actions']");
+    // An empty menu has no « ⋯ » button either; the row stays.
+    expect(actions("note.md")).toBeTruthy();
+    expect(actions("Thumbs.db")).toBeNull();
+    const tip = host.querySelector('[data-path="Thumbs.db"] .cloud')?.getAttribute("title");
+    expect(tip).toBe("Ce fichier reste sur votre ordinateur");
   });
 });

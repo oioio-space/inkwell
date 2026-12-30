@@ -1,0 +1,245 @@
+# FM1a5 (standard): a file kept private by its folder's « Ne pas synchroniser » can be shared again
+# (docs/plans/2026-12-30-fm1a5-folder-rule-resync.md, rules FM1A5-1..6). On the base, « Resynchroniser » on a file
+# lifts only a rule in the file's own name, and a ruled folder that holds a shared file offers no way back.
+# Red on the base for the right reason: the FD-6 sentence and the old phrases, the message keys, the FM1A5 tests in
+# Go and the webview and FM1a-E2E-7..10 are absent or fail. plan and protocol pass on the base; inventory, github and
+# simplify-report run after the candidate. No nested gate, no protocol package changed (no gremlins), no hot path.
+# clock-lint is left to pregate and CI.
+# Caps (G-1): 20 + 20 + 20 + (120 + 20) + (240 + 600 + 20) + (900 + 20) + (600 + 20) + 300 + 900 + 60 + 180 + 20
+# = 4060 s <= 4200 s (max_minutes 70). Durations measured: plan §6.
+raw_results = ["gates/FM1a5/*", "docs/plans/2026-12-30-fm1a5-folder-rule-resync.md"]
+max_minutes = 70
+
+[[criteria]]
+# The specification: the rules, the cause, the decision and its sources.
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2026-12-30-fm1a5-folder-rule-resync.md")
+t = p.read_text() if p.is_file() else ""
+need = ["## 1. Cause", "## 3. Decision", "Alternatives set aside", "https://git-scm.com/docs/gitignore"]
+need += [f"**FM1A5-{n}.**" for n in range(1, 7)]
+miss = [h for h in need if h not in t]
+sys.exit(f"FM1A5 plan: {p} lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# FD-6 says what « Resynchroniser » lifts, the protocol change log records the block, and no text of the project keeps
+# the old promise (plan §3, « Texts the decision contradicts »).
+id = "spec"
+expect = "red"
+red_because = "FM1A5 spec: .*FD-6"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+def flat(path):
+    # Comment markers go, so that a phrase wrapped over two comment lines is still found.
+    return re.sub(r"\s+", " ", re.sub(r"\n\s*(?://|\*)", " ", pathlib.Path(path).read_text()))
+bad = []
+want = ("« Resynchroniser » sur un fichier ou un dossier retire toutes les règles de cet appareil qui le couvrent, "
+        "la sienne et celles des dossiers au-dessus")
+if want not in flat("docs/protocol/spec.md"):
+    bad.append("spec.md FD-6 lacks the sentence of plan §3")
+if "FM1a5" not in flat("docs/protocol/CHANGES.md"):
+    bad.append("CHANGES.md has no FM1a5 entry")
+for path, old in (
+    ("docs/protocol/spec.md", "retire la règle, et rien d'autre"),
+    ("docs/adr/0050-discovered-files-shared-by-default.md", "only lifts the rule"),
+    ("docs/design/spec.md", "« **Resynchroniser** » retire la règle."),
+    ("internal/project/optout.go", "it lifts nothing else"),
+    ("frontend/src/workspace/files.svelte.ts", "lifts the rule and nothing else"),
+):
+    if old in flat(path):
+        bad.append(f"{path} still says: {old}")
+sys.exit(f"FM1A5 spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The new messages exist in both languages. Who shows them is proved by behaviour (FM1A5-C1..C6, FM1a-E2E-7..10).
+id = "structure"
+expect = "red"
+red_because = "FM1A5 structure: .*files\\.resync\\.folder"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import json, pathlib, sys
+bad = []
+keys = ("files.resync.folder", "files.resync.confirm", "files.resync.confirm.title", "files.resync.lifted",
+        "files.resync.done.folder", "files.resync.failed", "files.notSynced.builtin")
+for lang in ("fr", "en"):
+    catalog = json.loads(pathlib.Path(f"frontend/src/i18n/{lang}.json").read_text())
+    bad += [f"{lang}.json lacks {k}" for k in keys if k not in catalog]
+fr = json.loads(pathlib.Path("frontend/src/i18n/fr.json").read_text())
+if "Resynchroniser le dossier" not in fr.get("files.resync.folder", ""):
+    bad.append("fr files.resync.folder does not name the folder action")
+if "Cela ne peut pas être annulé" not in fr.get("files.resync.confirm", ""):
+    bad.append("fr files.resync.confirm does not say it cannot be undone")
+# The texts of the toasts, exactly as the plan writes them.
+exact = {
+    "files.resync.done.folder": "Les fichiers du dossier « {$name} » sont de nouveau synchronisés : "
+                                "ils sont importés comme de nouveaux fichiers",
+    "files.resync.lifted": "La règle « Ne pas synchroniser » de {$name} est retirée",
+    "files.resync.failed": "{$name} n'a pas pu être resynchronisé et reste sur votre ordinateur. Réessayez.",
+}
+bad += [f"fr {k} is not the plan's text" for k, v in exact.items() if fr.get(k) != v]
+sys.exit(f"FM1A5 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# FM1A5-1..5 on the model, the fake against Go's lift vectors, the wire and the components, named tests.
+id = "vitest"
+expect = "red"
+red_because = "FM1A5 vitest: exit 1, missing \\[\\], .*FM1A5-T1"
+command = '''set -eu
+mkdir -p .task/fm1a5
+rm -f .task/fm1a5/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 120 pnpm --config.verifyDepsBeforeRun=false exec vitest run \
+  --configLoader runner src/workspace/files.discover.test.ts src/workspace/files.restore.test.ts \
+  src/workspace/fakeDisk.optout.test.ts src/workspace/workspace.fm1a5.test.ts src/store/files.fm1a5.test.ts \
+  src/ui/shell/Sidebar.test.ts src/ext/app/native/panels/Files.fm1a5.test.ts \
+  --reporter=json --outputFile=../.task/fm1a5/vitest.json \
+  > /dev/null) || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/fm1a5/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+have = {k.split(" ")[0] for k in status}
+want = [f"FM1A5-T{n}" for n in range(1, 16)] + [f"FM1A5-C{n}" for n in range(1, 10)]
+want += [f"FM1A5-W{n}" for n in range(1, 5)] + ["FM1A5-V1"]
+missing = [n for n in want if n not in have]
+bad = sorted({k.split(" ")[0] for k, v in status.items() if v == "failed"})
+if missing or bad or sys.argv[1] != "0":
+    sys.exit(f"FM1A5 vitest: exit {sys.argv[1]}, missing {missing}, {bad}")
+PY'''
+
+[[criteria]]
+# FM1A5-1..4 on the real path, Chromium: two instances joined by invitation. fm1a5.spec.ts holds E2E-7..10; the
+# whole of fm1a.spec.ts runs too, so FM1a-E2E-1..6 stay green; no test hook, skip or fixed wait.
+id = "e2e"
+expect = "red"
+red_because = "FM1A5 e2e: .*FM1a-E2E-7"
+command = '''set -eu
+mkdir -p .task/fm1a5
+rm -f .task/fm1a5/chromium.json
+./scripts/heavy.sh --timeout -k 10 240 mise run e2e:build > .task/fm1a5/build.log 2>&1
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=../.task/fm1a5/chromium.json INKWELL_E2E_BROWSER=chromium \
+  ../scripts/heavy.sh --timeout -k 10 600 ./node_modules/.bin/playwright test fm1a.spec.ts fm1a5.spec.ts \
+  --workers=1 --retries=0 \
+  --reporter=line,json) > .task/fm1a5/chromium.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+bad = []
+for name in ("fm1a.spec.ts", "fm1a5.spec.ts", "fm1aRig.ts"):
+    spec = pathlib.Path("frontend/e2e", name).read_text()
+    if "__inkwell" in spec or re.search(r"\btest\.(?:skip|only|fixme|fail)\b|setTimeout\s*\(|waitForTimeout", spec):
+        bad.append(f"{name} uses a hook, a skip or a fixed wait")
+p = pathlib.Path(".task/fm1a5/chromium.json")
+seen = {}
+def walk(s):
+    for sp in s.get("specs", []):
+        for t in sp["tests"]:
+            seen.setdefault(sp["title"].split(" ")[0], []).extend(r["status"] for r in t["results"])
+    for c in s.get("suites", []):
+        walk(c)
+for s in (json.loads(p.read_text()) if p.is_file() else {}).get("suites", []):
+    walk(s)
+bad += [f"FM1a-E2E-{n} {seen.get(f'FM1a-E2E-{n}', 'absent')}" for n in range(1, 11)
+        if seen.get(f"FM1a-E2E-{n}") != ["passed"]]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"FM1A5 e2e: exit {sys.argv[1]}, {bad}")
+PY'''
+
+[[criteria]]
+# The same files in WebKit, the engine CI runs.
+id = "e2e-webkit"
+expect = "red"
+red_because = "FM1A5 e2e-webkit: .*FM1a-E2E-7"
+command = '''set -eu
+mkdir -p .task/fm1a5
+rm -f .task/fm1a5/webkit.json
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.task/fm1a5/webkit.json" ./scripts/heavy.sh --timeout -k 10 900 \
+  mise run e2e:webkit -- fm1a.spec.ts fm1a5.spec.ts --workers=1 --retries=0 --reporter=line,json \
+  > .task/fm1a5/webkit.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/fm1a5/webkit.json")
+seen = {}
+def walk(s):
+    for sp in s.get("specs", []):
+        for t in sp["tests"]:
+            seen.setdefault(sp["title"].split(" ")[0], []).extend(r["status"] for r in t["results"])
+    for c in s.get("suites", []):
+        walk(c)
+for s in (json.loads(p.read_text()) if p.is_file() else {}).get("suites", []):
+    walk(s)
+bad = [f"FM1a-E2E-{n} {seen.get(f'FM1a-E2E-{n}', 'absent')}" for n in range(1, 11)
+       if seen.get(f"FM1a-E2E-{n}") != ["passed"]]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"FM1A5 e2e-webkit: exit {sys.argv[1]}, {bad}")
+PY'''
+
+[[criteria]]
+# Go over the packages of the diff (rule G-3): the lift and its dry run, the rule marks of the listing, the wire, by
+# name. On the base the new symbols do not exist, so the packages do not build.
+id = "go"
+expect = "red"
+red_because = "FM1A5 go: .*TestFM1A5LiftVectors"
+command = '''set -eu
+mkdir -p .task/fm1a5
+rm -f .task/fm1a5/go.json
+python3 -I scripts/gate_pkgs.py --module . > .task/fm1a5/pkgs.txt
+rc=0
+xargs -r -a .task/fm1a5/pkgs.txt ./scripts/heavy.sh --timeout -k 10 600 go test -count=1 -json \
+  > .task/fm1a5/go.json || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+status = {}
+for line in pathlib.Path(".task/fm1a5/go.json").read_text().splitlines():
+    e = json.loads(line) if line.startswith("{") else {}
+    if e.get("Test") and e.get("Action") in ("pass", "fail", "skip"):
+        status[e["Test"]] = e["Action"]
+want = ["TestFM1A5LiftVectors", "TestFM1A5LiftStoreFailure", "TestFM1A5LiftPreview", "TestFM1A5ListingRules",
+        "TestFM1A5FileListWire", "TestFM1A5LiftPlanWire", "TestFM1A5LiftPreviewData", "FuzzDecodeLiftPreview",
+        "TestOptOutVectors"]
+missing = [n for n in want if status.get(n) != "pass"]
+bad = sorted(k for k, v in status.items() if v == "fail")
+if missing or bad or sys.argv[1] != "0":
+    sys.exit(f"FM1A5 go: exit {sys.argv[1]}, missing {missing}, failed {bad}")
+PY'''
+
+[[criteria]]
+# Rule G-2: the block changes spec.md.
+id = "protocol"
+expect = "pass"
+command = '''cd protocol && ../scripts/heavy.sh --timeout -k 10 300 go test -count=1 ./...'''
+
+[[criteria]]
+id = "fe-check"
+expect = "red"
+red_because = "FM1A5-T1"
+command = '''timeout -k 10 900 mise run fe:check'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py FM1a5'''
+
+[[criteria]]
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1a5/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Applied", "## Set aside", "## Verified") if h not in t]
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in t.splitlines()):
+    miss.append("Reviewer: line")
+sys.exit(f"FM1A5 simplify-report: {p} lacks {miss}" if miss else 0)
+PY'''
