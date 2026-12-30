@@ -2013,3 +2013,43 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   - A CI artefact's `close-failed` record with `prepared: true, cuts: 1, saved: 0` points at the web process, not Go.
   - A defect in the walk (waiting 240 s after the notice) hid behind the product defect; it got its own block (WC1h3)
     instead of a fix in passing.
+
+## 2026-12-30 — FM1a5: « Resynchroniser » lifts a folder's private rule
+
+- Decision: « Resynchroniser » on a file kept private by its folder's « Ne pas synchroniser » asks first, then lifts
+  every covering rule (file rule, folder rule, and a file rule whose name became a folder) after a Go dry run.
+  `Liftable` is a wire flag computed in Go, not in the webview, so FD-6 keeps a single predicate. The owner-session
+  plan of W120 (`docs/ux/2026-12-31-r1-owner-session-plan.md`, pkexec instead of sudo without a terminal) lands with
+  this block under G-4.
+- Why: the folder rule must be lifted at its own level, or the file stays private while the button reports success;
+  the question keeps the folder's privacy from being lost silently; one predicate in Go avoids a second rule in the
+  webview that could disagree.
+- Alternatives: lift only the file's own rule (the covering folder rule still hides it); compute `Liftable` in the
+  webview (a second predicate, can drift from Go).
+
+## 2026-12-30 — FM1a5: retrospective
+
+- Timeline (local times): spec by Sonnet 19:30–20:00; four blind Opus spec reviews, REJECT, REJECT, REJECT, ACCEPT at
+  20:40 (seam, subfolder, Go coverage, UTF-8, the 256-text limit forcing an own e2e file, the 30 s Playwright default
+  measured against ten CI runs). Worktree moved to main 20:41. Witness from the reviewed prototype 20:41–21:27
+  (Sonnet): it had to move the v2 tests and vectors to version 3 and found two prototype defects. Pregate: a stale
+  mutant anchor and two lint findings (fix 21:30–21:33). Rehearsal 21:41–22:09 (0 findings); freeze 22:10.
+- Three blind code reviews: REJECT 22:19 (dialog TypeError, a vacuous Go case, a file rule over a later folder);
+  REJECT 22:47 (WebKit late `close` answering a later question « yes », 12/12 in the CI image, 0 in Chromium); ACCEPT
+  22:57. Witness 22:59. Merge of main blocked by G-5 on a merge commit; rebase instead at 23:00. `done` failed once on
+  step 2 (mtimes after the rebase), then 23:01–23:16.
+- The candidate's pregate refused (the rebase changed two blobs of the freeze delta); rehearsal redone 23:17–23:44 (0
+  findings). Candidate run 52855636973 green 23:45–00:06.
+- CI Playwright report (shard 4): E2E-7 14.2 s, E2E-8 11.9 s, E2E-9 7.8 s, E2E-10 6.2 s, 0 retries, all under the
+  plan's 20 s threshold. So the inherited 30 s default stands, and the fallback (second describe in fm1a.spec.ts) is
+  not needed.
+- Full gate 00:06–00:19 failed on `github` alone: the integrator had edited the owner-session plan (pkexec instead of
+  sudo, the owner's request at 00:17) between the candidate and the gate, so the tree differed from the run's head.
+  Second candidate run 52861010742 green 00:20–00:42; gate resumed 00:42–00:56, 12/12 pass (figures from
+  `gates/FM1a5.json`).
+- Extra lesson: nothing in a block's tree changes between its candidate push and its gate, not even a doc.
+- Lessons, one line each:
+  - A prototype from a reviewer is a start, not a witness (two defects and a weakened test decoder inside it).
+  - A race that only WebKit shows needs the CI image in the review (Chromium 0/30, WebKit 12/12).
+  - Tooling gaps filed as GI2: mtimes after a rebase in `block_done.py`; `MERGE_HEAD` ignored by `gate.py`
+      `staged_gates`.
