@@ -5446,7 +5446,7 @@
       "decision": "docs/plans/2026-12-30-sb2p-apparmor-package.md"
     },
     {
-      "id": "a6c4788cae56496cd9628dae08d3cbc5eaa6648256ca2549a4b97235e13c99a0",
+      "id": "2593a559e868e5022757567e40682d2ac591ed7424e1e77934232d337d047bf9",
       "reason": "scripts/stock_window_check_test.py: gate dependency changed: block SB2p creates this file, the checker's own tests (criterion checker); against the freeze commit it is a new dependency of the block's own gate (gates/SB2p.toml), written in the witness commit as the FR1 rule requires; no other gate depends on it.",
       "decision": "docs/plans/2026-12-30-sb2p-apparmor-package.md"
     },

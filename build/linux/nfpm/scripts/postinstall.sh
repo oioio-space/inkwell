@@ -7,6 +7,15 @@ refresh() {
   "$@" >/dev/null 2>&1 || true
 }
 
+# The AppArmor profile (ADR 0044 point 6; only the .deb ships it): load it now, so that no restart is needed. The
+# parser's error is shown and never fails the installation: in a container, or where AppArmor cannot be written to,
+# there is nothing to load.
+profile=/etc/apparmor.d/inkwell
+if [ -f "$profile" ] && command -v apparmor_parser >/dev/null 2>&1 &&
+  [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" = Y ]; then
+  apparmor_parser -r -T -W "$profile" || echo "inkwell: apparmor_parser could not load $profile" >&2
+fi
+
 refresh update-desktop-database -q /usr/share/applications
 refresh update-mime-database /usr/share/mime
 # The icon cache only exists where something built it; keep it in step with the new icons.

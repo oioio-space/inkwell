@@ -129,8 +129,10 @@ check: ok
 ```
 
 or `check: failed: sandbox|compile|completion`, with the cause on standard error. Exit status 0 for `check: ok` (both
-tiers), 1 otherwise. A 60 s deadline bounds the compile and completion steps (the tier decision takes no context and is
-immediate); a language service that ends early fails the run at once with its cause. It reads no new variable. The lines
+tiers), 1 otherwise. A 60 s deadline bounds the compile and completion steps; the tier decision runs before it, outside
+the deadline (it extracts the sidecars and fonts and may probe the sandbox twice, 5 s each; corrected 2026-12-30,
+re-review N1). A language service that ends early, or whose process dies during a request, fails the run at once with
+its cause (re-review M1: a kernel pipe as the server's stdin, so the death is seen). It reads no new variable. The lines
 are not translated and no sentence of the interface changes, so `docs/ux` and the catalogues are untouched. Surface:
 `build/linux/inkwell.1` lists `--check` (and says « person », not « user »); `inkwell --help` (new: today it is read as
 a file name) lists `--version` and `--check`.

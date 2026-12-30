@@ -7,6 +7,12 @@ inkwell \- collaborative Typst and Markdown editor, without a server
 .br
 .B inkwell
 .B \-\-version
+.br
+.B inkwell
+.B \-\-check
+.br
+.B inkwell
+.B \-\-help
 .SH DESCRIPTION
 .B Inkwell
 opens a window to write Typst or Markdown documents, alone or with other people.
@@ -15,7 +21,7 @@ and no server. Each person keeps a full copy of the project on their computer, e
 continue offline, and they are merged when people meet again.
 .PP
 Without an argument, Inkwell opens the most recent project of the Inkwell folder in the
-Documents folder of the user, and creates one on first launch. Given a
+Documents folder of the person, and creates one on first launch. Given a
 .I FILE
 or a
 .I FOLDER
@@ -34,6 +40,41 @@ not start and exits with status 4.
 .TP
 .B \-\-version
 Print the version (SemVer), the commit and the build date, then exit.
+.TP
+.B \-\-check
+Without opening a window, a project or the network, check that this system can lay out a
+document and complete it, then exit. Standard output is exactly two lines:
+.RS
+.PP
+.B sandbox:
+.BR namespace | reduced | refused | pending | unavailable
+.br
+.B check: ok
+.RE
+.IP
+or, for the second line,
+.B "check: failed:"
+followed by
+.BR sandbox ", " compile " or " completion ,
+with the cause on standard error.
+.B namespace
+is the protection through user namespaces,
+.B reduced
+the one without them; the other words say why the layout engine does not run. The exit
+status is 0 for
+.B check: ok
+and 1 otherwise. Another argument next to
+.B \-\-check
+prints the usage on standard error and exits 2. Nothing is written in the person's cache or
+profile folders.
+If the temporary folder does not allow running programs, the check prints
+.B pending
+although the application works: set
+.B TMPDIR
+to another folder.
+.TP
+.B \-\-help
+Print the usage, then exit.
 .SH ENVIRONMENT
 .TP
 .B INKWELL_DOCS
@@ -41,7 +82,7 @@ Folder that holds the projects, instead of
 .IR Inkwell " in the Documents folder."
 .TP
 .B INKWELL_HOME
-Folder that holds the identity of the user (the keys), instead of
+Folder that holds the identity of the person (the keys), instead of
 .IR $XDG_CONFIG_HOME/inkwell .
 .TP
 .B INKWELL_LAN
@@ -59,7 +100,7 @@ turns the codes off.
 The projects. Their files are ordinary files; uninstalling Inkwell never touches them.
 .TP
 .I ~/.config/inkwell/
-The identity of the user.
+The identity of the person.
 .SH SEE ALSO
 Typst, https://typst.app/docs/
 .PP

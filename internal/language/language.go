@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"math"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -43,13 +44,26 @@ type Service struct {
 	redact   *strings.Replacer
 }
 
+// Option adjusts a [Service].
+type Option func(*Service)
+
+// WithCacheDir keeps everything the service extracts (tinymist, packages, fonts)
+// in dir instead of the person's cache ([sidecar.DefaultDir]).
+func WithCacheDir(dir string) Option {
+	return func(s *Service) { s.store.Dir = dir }
+}
+
 // New uses only the fixed project directory, never a webview-selected workdir.
-func New(root string) *Service {
+func New(root string, opts ...Option) *Service {
 	root = filepath.Clean(root)
 	fileURI := (&url.URL{Scheme: "file", Path: root}).String()
 	escaped := (&url.URL{Path: root}).EscapedPath()
 	redact := strings.NewReplacer(fileURI+"/", "file:///", fileURI, "file:///", escaped+"/", "", escaped, ".", root+"/", "", root, ".", url.QueryEscape(root), ".", url.PathEscape(root), ".")
-	return &Service{root: root, store: &sidecar.Store{}, redact: redact}
+	s := &Service{root: root, store: &sidecar.Store{}, redact: redact}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // Close ends the current generation and returns once its tinymist has exited; a stream served
@@ -96,21 +110,7 @@ func (s *Service) Serve(c bridge.Conn) {
 	if ctx.Err() != nil {
 		return
 	}
-	in, writeIn := io.Pipe()
-	out, writeOut := io.Pipe()
-	defer func() { _ = in.Close() }()
-	defer func() { _ = writeIn.Close() }()
-	defer func() { _ = out.Close() }()
-	// A disconnected stream may be blocked writing stdin while exec.Wait is
-	// waiting for its stdin copier. Unblock every pipe independently of Receive.
-	closePipes := context.AfterFunc(ctx, func() {
-		_ = in.Close()
-		_ = writeIn.Close()
-		_ = out.Close()
-		_ = writeOut.Close()
-	})
-	defer closePipes()
-	engine, err := typst.New(typst.Config{})
+	engine, err := typst.New(typst.Config{CacheDir: s.store.Dir})
 	if err != nil {
 		slog.Warn("language resources unavailable", "err", err)
 		unavailable(c)
@@ -118,6 +118,7 @@ func (s *Service) Serve(c bridge.Conn) {
 	}
 	packages, fonts, readPaths, cleanup, err := engine.LanguagePaths(s.root)
 	if err != nil {
+		slog.Warn("language paths unavailable", "err", err)
 		unavailable(c)
 		return
 	}
@@ -129,6 +130,27 @@ func (s *Service) Serve(c bridge.Conn) {
 		unavailable(c)
 		return
 	}
+	// A kernel pipe: the child gets the file itself. For any other reader,
+	// exec.Cmd starts a copier that Wait awaits without bound after the child
+	// dies, so a dead server would go unnoticed until the next write.
+	in, writeIn, err := os.Pipe()
+	if err != nil {
+		slog.Warn("language pipe unavailable", "err", err)
+		unavailable(c)
+		return
+	}
+	out, writeOut := io.Pipe()
+	// A disconnected stream may be blocked writing stdin to a child that no
+	// longer reads. Unblock every pipe independently of Receive: on Linux and
+	// macOS an os.Pipe end is pollable, so closing it ends a pending write with
+	// os.ErrClosed. « in » belongs to the goroutine that runs the child: exec
+	// takes its descriptor while starting it.
+	closePipes := context.AfterFunc(ctx, func() {
+		_ = writeIn.Close()
+		_ = out.Close()
+		_ = writeOut.Close()
+	})
+	defer closePipes()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

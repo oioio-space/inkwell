@@ -293,29 +293,9 @@ func (p *Preview) Close() {
 	p.wg.Wait()
 }
 
-// The modes of [Preview.networkMode] when Typst did not start.
-const (
-	// modeRefused: this system cannot confine Typst ([sidecar.ErrSandboxRefused]).
-	modeRefused = "refused"
-	// modePending: the sandbox probe was inconclusive; a later start may succeed.
-	modePending = "pending"
-)
-
-// networkMode says how Typst is confined ("namespace" or "reduced"; see
-// [typst.Engine.NetworkMode]), or why it is not running: "refused", "pending",
-// and empty for any other start failure.
-func (p *Preview) networkMode() string {
-	eng, err := p.engine()
-	switch {
-	case err == nil:
-		return eng.NetworkMode()
-	case errors.Is(err, sidecar.ErrSandboxRefused):
-		return modeRefused
-	case errors.Is(err, sidecar.ErrProbeInconclusive):
-		return modePending
-	}
-	return ""
-}
+// networkMode says how Typst is confined, or why it is not running: see
+// [typst.ModeOf].
+func (p *Preview) networkMode() string { return typst.ModeOf(p.engine()) }
 
 // Changed tells the preview that a file of the project changed on disk. The
 // running compilation is abandoned and a new one starts once the sources have

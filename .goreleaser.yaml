@@ -102,6 +102,14 @@ nfpms:
         dst: /usr/share/metainfo/io.github.oioio_space.Inkwell.metainfo.xml
         file_info:
           mode: 0644
+      # Ubuntu 24.04 restricts user namespaces: WebKit's sandbox and the engine's need this profile (ADR 0044 point 6).
+      # A conffile of the .deb only; the maintainer scripts load and unload it, and are inert on the rpm (no file).
+      - src: build/linux/apparmor/inkwell
+        dst: /etc/apparmor.d/inkwell
+        type: config
+        packager: deb
+        file_info:
+          mode: 0644
       - src: build/linux/mime/io.github.oioio_space.Inkwell.xml
         dst: /usr/share/mime/packages/io.github.oioio_space.Inkwell.xml
         file_info:
@@ -179,6 +187,7 @@ nfpms:
           mode: 0644
     scripts:
       postinstall: build/linux/nfpm/scripts/postinstall.sh
+      preremove: build/linux/nfpm/scripts/preremove.sh
       postremove: build/linux/nfpm/scripts/postremove.sh
     # Signed when a key is given (secret GPG_KEY in CI); unsigned, with a warning, otherwise.
     rpm:

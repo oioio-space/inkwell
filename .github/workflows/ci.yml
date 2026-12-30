@@ -752,6 +752,48 @@ jobs:
           path: .task/pkgtest/*.log
           if-no-files-found: ignore
           retention-days: 7
+  stock-window:
+    # The installed .deb on a stock Ubuntu 24.04 host, AppArmor restriction on (block SB2p, requirement W69; plan
+    # docs/plans/2026-12-30-sb2p-apparmor-package.md, (d), (e), (g)). The probe records raw facts; the verdict is
+    # recomputed by scripts/stock_window_check.py. It runs on the runner itself: AppArmor and its restriction are
+    # the host's.
+    needs: desktop-pkg
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/stock-window-probe.sh
+            scripts/stock_window_check.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-packages
+          path: packages
+      - name: Install the package and record what it does (rows, install matrix, mutants)
+        timeout-minutes: 15
+        run: scripts/stock-window-probe.sh --assert packages stock-window
+      # The only verdict, and what guards W69: also when the recording step failed.
+      - name: Judge the raw facts
+        if: ${{ !cancelled() }}
+        timeout-minutes: 2
+        run: |
+          python3 -I scripts/stock_window_check.py stock-window \
+            SB2P-W1 SB2P-W2 SB2P-W3 SB2P-W0 SB2P-E1 SB2P-E2 SB2P-E3 \
+            SB2P-M1 SB2P-M2 SB2P-M3 SB2P-M4 SB2P-M5 SB2P-M6 SB2P-M7 SB2P-M8 SB2P-M9 \
+            SB2P-Mu1 SB2P-Mu2 SB2P-Mu3 SB2P-Mu4
+      - name: Keep the raw facts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stock-window
+          path: stock-window/
+          if-no-files-found: error
+          retention-days: 14
   desktop-walk:
     needs: ci-image
     runs-on: ubuntu-24.04

@@ -1900,3 +1900,6 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   then the arm64 package's release notes say the engine is refused there. My recommendation: amd64 only for R1, SB2a2
   right after, because the arm64 sidecars need their own sandbox proof (another block) and R1's testing machine is
   amd64. Until the owner answers, SB2p proves the window and the engine on amd64 only.
+- **Owner decision (2026-12-30, 09:43, « AMD puis arm »)**: W69 is guaranteed on amd64 for R1; arm64 (SB2a2) comes
+  right after R1. `docs/exigences.md` W69 and the R1 item of `PROGRESS.md` record it; the arm64 package's release
+  notes keep saying the engine is refused there until SB2a2.

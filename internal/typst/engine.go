@@ -263,9 +263,9 @@ func New(cfg Config) (*Engine, error) {
 // document, but no separation from the other processes).
 func (e *Engine) NetworkMode() string {
 	if e.noNet {
-		return "namespace"
+		return ModeNamespace
 	}
-	return "reduced"
+	return ModeReduced
 }
 
 // acquire waits for a free compilation slot.

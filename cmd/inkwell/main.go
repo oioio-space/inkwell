@@ -24,6 +24,7 @@ import (
 	"github.com/oioio-space/inkwell/internal/language"
 	"github.com/oioio-space/inkwell/internal/launch"
 	"github.com/oioio-space/inkwell/internal/project"
+	"github.com/oioio-space/inkwell/internal/selfcheck"
 	"github.com/oioio-space/inkwell/internal/transport"
 )
 
@@ -56,6 +57,7 @@ func liveDeps(configure func(*application.App, *application.WebviewWindow)) deps
 	var wails atomic.Pointer[application.App] // the export dialog needs the application, created last
 	return deps{
 		stdout:   os.Stdout,
+		stderr:   os.Stderr,
 		log:      log,
 		getenv:   startEnv(), // the activation token survives GTK there
 		unsetenv: os.Unsetenv,
@@ -97,6 +99,7 @@ func liveDeps(configure func(*application.App, *application.WebviewWindow)) deps
 		restartChange: (*app.Runtime).RestartChange,
 		restartFolder: (*app.Runtime).RestartFolder,
 		restart:       restartImage,
+		check:         selfcheck.Run,
 	}
 }
 

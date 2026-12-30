@@ -124,6 +124,37 @@ What the reviewers say they ran themselves:
 - Not proved by any review: the real profile loads, WebKit's sandbox under them and M8 with `podman` on the runner;
   only the candidate run proves them.
 
-Verdict: the packaging review is ACCEPT; the specification (round 2), Go and VM reviews were REJECT, their fixes are
-applied and reported by the authors, and none of those three was re-reviewed (round 2 of the specification said no
-third full round was needed).
+Verdict at the freeze (7a85fe83): the packaging review is ACCEPT; the specification (round 2), Go and VM reviews
+were REJECT, their fixes are applied and reported by the authors, and none of those three was re-reviewed (round 2
+of the specification said no third full round was needed; the integrator checked its fixes section by section).
+
+## Re-review of the Go and VM fixes (after the freeze, before the witness commit)
+
+Reviewer: dispatched Orca worker, Claude Opus, blind, read-only, 2026-12-30, with trial code through `-overlay`.
+REJECT: 1 must-fix, 1 should, 6 notes; every other finding of the Go and VM reviews found really fixed, the
+`/simplify` part 2 rework without defect, the guest's fact lines matching the checker's patterns.
+
+- M1, Go M1 was half fixed: `--check` still hung to its 60 s deadline when tinymist failed to launch or died during
+  a request (measured 60.09 / 60.05 / 60.10 s). Root cause, with a goroutine dump: the server's stdin was an
+  `io.Pipe`, which `exec.Cmd` copies in a goroutine that `Wait` awaits without bound after the child's death. Fix:
+  a kernel pipe (`os.Pipe`), the `AfterFunc` closing the write end only; test `server_death_linux_test.go` (real
+  tinymist killed with a request pending; red on the old code as a hang, green in 4.6 ms); the real binary now
+  exits 1 in 0.9 to 1.0 s in both kill cases with the cause logged. The pipe predates the block: the editor also
+  learned of a dead server only at its next message. Windows (PL1) unverified: `os.Pipe` is synchronous there.
+- S1, VM-W accepted a window opened after the plan's 30 s (`app` listed the windows again later). Fix: `launch`
+  writes `window.txt` when its wait ends and `app` copies it; a fake window at 45 s now gives `FAIL VM-W`.
+- N1, the plan called the tier decision « immediate ». Fix: plan (c) corrected by the integrator.
+- N2, a guest comment said the product bounds the whole run at 60 s. Fix: corrected.
+- N3, `sleep`, QMP calls and hashes in `vm-desktop.sh` are not interruptible (at most about 30 s). Accepted: the
+  next run removes a leftover.
+- N4, VM review N9 still open. Fix: five pure formatting functions in the guest, `GuestFormatTest` feeds them to
+  the checker (25 tests).
+- N5, a second Ctrl-C was swallowed by `--check`. Fix: `context.AfterFunc(ctx, stop)`, subprocess test (20 runs).
+- N6, this file called Go M1 fixed. Fix: this section.
+
+Replays by the reviewer: `go test -race` of `internal/language`, `internal/selfcheck`, `cmd/inkwell` (green before
+the fix, so the tests missed M1), the real binary with a SIGKILL on the launcher and on `tinymist`, the guest's
+`launch`/`state`/`app` with a fake clock and AT-SPI. Not run: QEMU, the linter, the CI job.
+
+Verdict: ACCEPT after the fixes (checked by the integrator on the diff and the fix report; `/simplify` part 3
+covers that diff in `SIMPLIFY.md`).

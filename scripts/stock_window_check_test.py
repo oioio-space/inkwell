@@ -1,0 +1,367 @@
+"""scripts/stock_window_check.py accepts a true record of every SB2p id and refuses each false one (plan
+docs/plans/2026-12-30-sb2p-apparmor-package.md, (d) to (g)). The records are modelled on the measured facts of
+gates/SB2p/EVIDENCE.md.
+"""
+
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+
+CHECKER = pathlib.Path(__file__).resolve().parent / "stock_window_check.py"
+sys.path.insert(0, str(CHECKER.parent))
+import stock_window_check as checker  # noqa: E402
+import vm_desktop_guest as guest  # noqa: E402
+
+W_IDS = ["SB2P-W0", "SB2P-W1", "SB2P-W2", "SB2P-W3"]
+E_IDS = ["SB2P-E1", "SB2P-E2", "SB2P-E3"]
+M_IDS = [f"SB2P-M{n}" for n in range(1, 10)]
+MU_IDS = [f"SB2P-Mu{n}" for n in range(1, 5)]
+VM_IDS = [f"VM-{n}" for n in "RNWPBC"]
+ALL_IDS = W_IDS + E_IDS + M_IDS + MU_IDS + VM_IDS
+
+MAGENTA = bytes((255, 0, 255))
+WHITE = bytes((255, 255, 255))
+
+
+def ppm(magenta=0, background=WHITE, width=400, height=300):
+    """A P6 screen whose first `magenta` pixels are magenta."""
+    pixels = MAGENTA * magenta + background * (width * height - magenta)
+    return b"P6\n%d %d\n255\n" % (width, height) + pixels
+
+
+BLANK = ppm()
+EDITED = ppm(magenta=110000)
+
+AA_HEAD = "apparmor module is loaded.\n83 profiles are loaded.\n"
+AA_LOADED = AA_HEAD + "1 profiles are in unconfined mode.\n   inkwell\n"
+AA_NOT_LOADED = AA_HEAD + "0 profiles are in unconfined mode.\n"
+
+XWIN_HEAD = 'xwininfo: Window id: 0x50d (the root window) (has no name)\n\n  2 children:\n'
+XWIN_HELPER = (
+    '     0x400002 "io.github.oioio_space.Inkwell": ("io.github.oioio_space.Inkwell" '
+    '"io.github.oioio_space.Inkwell")  1x1+0+0  +0+0\n'
+)
+XWIN_APP = (
+    '     0x400004 "Inkwell": ("io.github.oioio_space.Inkwell" "io.github.oioio_space.Inkwell")  '
+    '1280x800+0+0  +0+0\n'
+)
+WINDOW = XWIN_HEAD + XWIN_APP + XWIN_HELPER
+NO_WINDOW = XWIN_HEAD + XWIN_HELPER
+ATSPI = "app='io.github.oioio_space.Inkwell' pid=2485 role=frame name='Inkwell' size=1214x768 showing=True\n"
+
+
+def webprocess(label="inkwell (unconfined)", ns="user:[4026532529]", ancestors="bwrap,bwrap,inkwell,bash"):
+    fields = ["pid=2592", f"label={label}", f"ns={ns}", "appns=user:[4026531837]", f"ancestors={ancestors}"]
+    return "\t".join(fields) + "\n"
+
+
+def check(tier):
+    return f"sandbox: {tier}\ncheck: ok\n"
+
+
+def ops(*commands, extra=""):
+    return "".join(f"exit=0 cmd={c}\n" for c in commands) + extra
+
+
+INSTALL = "apt-get install -y ./inkwell.deb"
+REMOVE = "apt-get remove -y inkwell"
+PURGE = "apt-get purge -y inkwell"
+RELOAD = "apparmor_parser -r /etc/apparmor.d/inkwell"
+EDIT_LOG = 'level=INFO msg="project file edited outside Inkwell" file=main.typ\n'
+CONFFILE = "/etc/apparmor.d/inkwell\n"
+PLANTED = "".join(f"/etc/apparmor.d/{d}inkwell\n" for d in ("disable/", "force-complain/", "local/"))
+CACHED = "/var/cache/apparmor/0123abcd.0/inkwell\n"
+BEFORE_PURGE = CONFFILE + PLANTED + CACHED
+# What the real parser prints when the load is refused (ubuntu:24.04 container).
+PARSER_ERROR = (
+    "  Warning: unable to find a suitable fs in /proc/mounts, is it mounted?\n"
+    "  Use --subdomainfs to override.\n"
+)
+OUR_LINE = "  inkwell: apparmor_parser could not load /etc/apparmor.d/inkwell\n"
+PARSER = "exit=1 cmd=apparmor_parser -r -T -W /etc/apparmor.d/inkwell\n" + PARSER_ERROR
+UIDMAP = "bwrap: setting up uid map: Permission denied\n"
+DENIED_MU1 = (
+    'audit: apparmor="DENIED" operation="userns_create" class="namespace" profile="inkwell" comm="bwrap"\n'
+)
+
+
+def m8_ops(install_output):
+    return f"exit=0 cmd={INSTALL}\n{install_output}exit=0 cmd={PURGE}\n"
+
+
+def sysctl(before="1", after="1"):
+    return {"sysctl.before": before + "\n", "sysctl.after": after + "\n"}
+
+
+def checked(tier="namespace", aa=AA_LOADED):
+    return {**sysctl(), "aa-status.txt": aa, "check.out": check(tier), "check.exit": "0\n"}
+
+
+def row(*commands, tier="namespace"):
+    """A matrix row that ends with the package installed, loaded and self-checked."""
+    return {**checked(tier), "aa-status.before": AA_NOT_LOADED, "ops.txt": ops(*commands)}
+
+
+def mutant(**facts):
+    return {**sysctl(), "aa-status.before": AA_NOT_LOADED, "aa-status.txt": AA_LOADED, "ops.txt": ops(INSTALL),
+            **facts}
+
+
+def vm(**facts):
+    return {"session.txt": "XDG_SESSION_TYPE=wayland\n", **facts}
+
+
+APP_ENV = "XDG_SESSION_TYPE=wayland\0WAYLAND_DISPLAY=wayland-0\0"
+
+
+def true_record():
+    """The raw facts of a run where everything holds, one folder per id."""
+    record = {
+        "SB2P-W0": {**sysctl(), "aa-status.txt": AA_NOT_LOADED, "window.txt": NO_WINDOW, "app.status": "2\n",
+                    "app.log": UIDMAP, "ops.txt": ops(INSTALL)},
+        "SB2P-W1": {**sysctl(), "window.txt": WINDOW},
+        "SB2P-W2": {**sysctl(), "webprocess.txt": webprocess()},
+        "SB2P-W3": {**sysctl(), "shot.before.ppm": BLANK, "shot.ppm": EDITED, "app.log": EDIT_LOG},
+        "SB2P-E1": checked(),
+        "SB2P-E2": checked("reduced", AA_NOT_LOADED),
+        "SB2P-E3": checked("reduced"),
+        "SB2P-M1": row(INSTALL),
+        "SB2P-M2": row(INSTALL, INSTALL),
+        "SB2P-M3": {**row(INSTALL, INSTALL), "check.before": check("reduced")},
+        "SB2P-M4": {**sysctl(), "aa-status.before": AA_NOT_LOADED, "aa-status.txt": AA_NOT_LOADED,
+                    "files.txt": CONFFILE, "ops.txt": ops(INSTALL, REMOVE)},
+        "SB2P-M5": row(INSTALL, REMOVE, INSTALL),
+        "SB2P-M6": {**sysctl(), "aa-status.before": AA_NOT_LOADED, "aa-status.txt": AA_NOT_LOADED,
+                    "files.before": BEFORE_PURGE, "files.txt": "", "ops.txt": ops(INSTALL, PURGE)},
+        "SB2P-M7": {**row(INSTALL), **sysctl(before="0"), "window.txt": WINDOW},
+        "SB2P-M8": {"ops.txt": m8_ops(PARSER_ERROR + OUR_LINE), "parser.txt": PARSER},
+        "SB2P-M9": {**sysctl(), "aa-status.before": AA_NOT_LOADED, "aa-status.txt": AA_NOT_LOADED,
+                    "ops.txt": ops(INSTALL, REMOVE, RELOAD, PURGE)},
+        "SB2P-Mu1": mutant(**{"window.txt": NO_WINDOW, "app.status": "2\n", "kernel.log": DENIED_MU1}),
+        "SB2P-Mu2": mutant(**{"check.out": check("reduced"), "check.exit": "0\n"}),
+        "SB2P-Mu3": mutant(**{"aa-status.txt": AA_NOT_LOADED, "files.txt": CONFFILE,
+                              "check.out": check("reduced"), "check.exit": "0\n"}),
+        "SB2P-Mu4": mutant(**{"ops.txt": ops(INSTALL, REMOVE)}),
+        "VM-R": vm(**sysctl(), **{"aa-status.txt": AA_LOADED,
+                                  "machine.txt": "uname=7.0.0-56-generic\npackage=0.0.0~dev.e6baf43d-1\n"}),
+        "VM-N": vm(**sysctl(), **{"check.out": check("namespace"), "check.exit": "0\n"}),
+        "VM-W": vm(**sysctl(), **{"window.txt": ATSPI, "webprocess.txt": webprocess(), "app.env": APP_ENV}),
+        "VM-P": vm(**sysctl(), **{"shot.before.ppm": BLANK, "shot.ppm": EDITED, "app.log": EDIT_LOG,
+                                  "app.env": APP_ENV}),
+        "VM-B": vm(**checked(), **{"window.txt": ATSPI, "shot.ppm": EDITED, "app.env": APP_ENV}),
+        "VM-C": vm(**{"machine.txt": "uname=7.0.0-56-generic\ncmdline=root=/dev/vda1 apparmor=0\n",
+                      "check.out": check("namespace"), "check.exit": "0\n", "window.txt": ATSPI,
+                      "ops.txt": ops(INSTALL), "app.env": APP_ENV}),
+    }
+    return record
+
+
+class GuestFormatTest(unittest.TestCase):
+    """The lines scripts/vm_desktop_guest.py writes are the ones the checker reads."""
+
+    def test_checker_reads_the_guest_lines(self):
+        facts = {
+            "window.txt": guest.window_line("inkwell", 42, "frame", "Inkwell", 1214, 768, True, True),
+            "ops.txt": guest.ops_entry(0, ["apt-get", "install", "-y", "./inkwell.deb"], "W: note\n\nE: x\n"),
+            "machine.txt": guest.machine_facts("7.0.0-56-generic", "1.0-1", "root=/dev/vda1 apparmor=0"),
+            "session.txt": guest.session_line("wayland"),
+            "webprocess.txt": guest.web_process_line(
+                2592, "inkwell (unconfined)", "user:[2]", "user:[1]", ["bwrap", "inkwell"],
+            ),
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, text in facts.items():
+                pathlib.Path(tmp, name).write_text(text)
+            read = checker.Facts(pathlib.Path(tmp))
+            self.assertTrue(checker.has_window(read, atspi=True))
+            self.assertEqual(
+                checker.commands(read, "ops.txt"), [("0", "apt-get install -y ./inkwell.deb", ["W: note", "E: x"])],
+            )
+            self.assertEqual(checker.machine(read, "uname"), "7.0.0-56-generic")
+            self.assertEqual(checker.machine(read, "package"), "1.0-1")
+            self.assertIn("apparmor=0", checker.machine(read, "cmdline").split())
+            self.assertIn("XDG_SESSION_TYPE=wayland", read.text("session.txt").split())
+            checker.web_sandbox(read)
+
+
+class CheckerTest(unittest.TestCase):
+    def run_checker(self, record, ids):
+        with tempfile.TemporaryDirectory() as tmp:
+            for ident, facts in record.items():
+                folder = pathlib.Path(tmp, ident)
+                folder.mkdir()
+                for name, content in facts.items():
+                    data = content if isinstance(content, bytes) else content.encode()
+                    (folder / name).write_bytes(data)
+            return subprocess.run(
+                [sys.executable, "-I", str(CHECKER), tmp, *ids], capture_output=True, text=True, check=False
+            )
+
+    def assert_refused(self, ident, reason, **changes):
+        """The true record of ident with `changes` (file name -> content, None removes it) is refused for `reason`."""
+        facts = true_record()[ident]
+        for name, content in changes.items():
+            if content is None:
+                del facts[name]
+            else:
+                facts[name] = content
+        got = self.run_checker({ident: facts}, [ident])
+        self.assertEqual(got.returncode, 1, f"{ident} {sorted(changes)}: {got.stdout}{got.stderr}")
+        self.assertRegex(got.stdout, rf"(?m)^FAIL {ident} .*{reason}")
+
+    def test_accepts_true_record(self):
+        got = self.run_checker(true_record(), ALL_IDS)
+        self.assertEqual(got.stdout.splitlines(), [f"ok {ident}" for ident in ALL_IDS], got.stderr)
+        self.assertEqual(got.returncode, 0)
+
+    def test_refuses_missing_fact(self):
+        for ident, facts in true_record().items():
+            for name in facts:
+                with self.subTest(ident=ident, name=name):
+                    self.assert_refused(ident, "", **{name: None})
+
+    def test_refuses_unknown_id_and_absent_folder(self):
+        got = self.run_checker({}, ["SB2P-W1", "SB2P-X9"])
+        self.assertEqual(got.returncode, 1)
+        self.assertRegex(got.stdout, r"(?m)^FAIL SB2P-W1 missing window.txt$|^FAIL SB2P-W1 missing sysctl")
+        self.assertRegex(got.stdout, r"(?m)^FAIL SB2P-X9 unknown id$")
+
+    def test_refuses_lifted_sysctl(self):
+        for ident in ["SB2P-W1", "SB2P-E1", "SB2P-M1", "VM-N"]:
+            with self.subTest(ident=ident):
+                self.assert_refused(ident, "sysctl", **{"sysctl.after": "0\n"})
+        self.assert_refused("SB2P-M7", "sysctl", **{"sysctl.after": "0\n"})
+
+    def test_refuses_unlabelled_webprocess(self):
+        self.assert_refused("SB2P-W2", "label", **{"webprocess.txt": webprocess(label="unconfined")})
+
+    def test_refuses_shared_userns(self):
+        self.assert_refused("SB2P-W2", "user namespace", **{"webprocess.txt": webprocess(ns="user:[4026531837]")})
+
+    def test_refuses_no_bwrap_ancestor(self):
+        self.assert_refused("SB2P-W2", "bwrap", **{"webprocess.txt": webprocess(ancestors="inkwell,bash")})
+
+    def test_refuses_blank_screen(self):
+        self.assert_refused("SB2P-W3", "magenta", **{"shot.ppm": BLANK})
+        self.assert_refused("VM-B", "magenta", **{"shot.ppm": ppm(magenta=99999)})
+        self.assert_refused("SB2P-W3", "PPM", **{"shot.ppm": EDITED[:-3]})
+
+    def test_refuses_window_in_negative_control(self):
+        self.assert_refused("SB2P-W0", "window", **{"window.txt": WINDOW})
+        self.assert_refused("SB2P-W1", "window", **{"window.txt": NO_WINDOW})
+        self.assert_refused("SB2P-W1", "exited", **{"app.status": "0\n"})
+
+    def test_refuses_wrong_tier(self):
+        self.assert_refused("SB2P-E1", "sandbox", **{"check.out": check("reduced")})
+        self.assert_refused("SB2P-E2", "sandbox", **{"check.out": check("namespace")})
+        self.assert_refused("SB2P-E1", "check", **{"check.out": "sandbox: namespace\ncheck: failed: compile\n"})
+        self.assert_refused("SB2P-E1", "exit", **{"check.exit": "1\n"})
+        self.assert_refused("SB2P-E2", "loaded", **{"aa-status.txt": AA_LOADED})
+        self.assert_refused("SB2P-M3", "sandbox", **{"check.before": check("namespace")})
+
+    def test_refuses_profile_loaded_before_row(self):
+        for ident in ["SB2P-M1", "SB2P-M4", "SB2P-M9", "SB2P-Mu1", "SB2P-Mu4"]:
+            with self.subTest(ident=ident):
+                self.assert_refused(ident, "before", **{"aa-status.before": AA_LOADED})
+
+    def test_refuses_surviving_mutant(self):
+        self.assert_refused("SB2P-Mu1", "window", **{"window.txt": WINDOW})
+        self.assert_refused("SB2P-Mu2", "sandbox", **{"check.out": check("namespace")})
+        self.assert_refused("SB2P-Mu3", "loaded", **{"aa-status.txt": AA_LOADED})
+        self.assert_refused("SB2P-Mu4", "not loaded", **{"aa-status.txt": AA_NOT_LOADED})
+
+    def test_refuses_mutant_not_run(self):
+        failed = f"exit=100 cmd={INSTALL}\n"
+        for ident in MU_IDS:
+            with self.subTest(ident=ident):
+                self.assert_refused(ident, "exit", **{"ops.txt": failed})
+                self.assert_refused(ident, "install", **{"ops.txt": ""})
+        self.assert_refused("SB2P-Mu1", "DENIED", **{"kernel.log": "audit: apparmor=\"STATUS\"\n"})
+        self.assert_refused("SB2P-Mu1", "not loaded", **{"aa-status.txt": AA_NOT_LOADED})
+        self.assert_refused("SB2P-Mu4", "remove", **{"ops.txt": ops(INSTALL)})
+
+    def test_refuses_negative_control_not_run(self):
+        self.assert_refused("SB2P-W0", "app.status", **{"app.status": None})
+        self.assert_refused("SB2P-W0", "status", **{"app.status": "1\n"})
+        self.assert_refused("SB2P-W0", "uid map", **{"app.log": "cannot open display\n"})
+        self.assert_refused("SB2P-W0", "xwininfo", **{"window.txt": ""})
+        self.assert_refused("SB2P-W0", "exit", **{"ops.txt": f"exit=1 cmd={INSTALL}\n"})
+        self.assert_refused("SB2P-W0", "loaded", **{"aa-status.txt": AA_LOADED})
+        self.assert_refused("SB2P-W0", "aa-status", **{"aa-status.txt": "sudo: aa-status: command not found\n"})
+
+    def test_refuses_false_matrix_rows(self):
+        self.assert_refused("SB2P-M4", "conffile", **{"files.txt": ""})
+        self.assert_refused("SB2P-M4", "loaded", **{"aa-status.txt": AA_LOADED})
+        self.assert_refused("SB2P-M6", "left", **{"files.txt": "/etc/apparmor.d/local/inkwell\n"})
+        self.assert_refused("SB2P-M8", "apparmor_parser", **{"ops.txt": ops(INSTALL, PURGE)})
+        self.assert_refused("SB2P-M9", "apparmor_parser -r", **{"ops.txt": ops(INSTALL, REMOVE, PURGE)})
+
+    def test_refuses_hidden_parser_error(self):
+        self.assert_refused("SB2P-M8", "apparmor_parser", **{"ops.txt": m8_ops(OUR_LINE)})
+        self.assert_refused("SB2P-M8", "apparmor_parser", **{"ops.txt": m8_ops("") + PARSER_ERROR})
+        self.assert_refused("SB2P-M8", "apparmor_parser", **{"parser.txt": PARSER.splitlines(True)[0]})
+        self.assert_refused("SB2P-M8", "not refused", **{"parser.txt": PARSER.replace("exit=1", "exit=0")})
+
+    def test_refuses_purge_without_preconditions(self):
+        self.assert_refused("SB2P-M6", "files.before", **{"files.before": ""})
+        for line in BEFORE_PURGE.splitlines(True):
+            with self.subTest(line=line):
+                self.assert_refused("SB2P-M6", "files.before", **{"files.before": BEFORE_PURGE.replace(line, "")})
+
+    def test_refuses_x11_session(self):
+        for ident in VM_IDS:
+            with self.subTest(ident=ident):
+                self.assert_refused(ident, "wayland", **{"session.txt": "XDG_SESSION_TYPE=x11\n"})
+
+    def test_refuses_false_vm_facts(self):
+        self.assert_refused("VM-R", "kernel", **{"machine.txt": "uname=6.8.0-90-generic\npackage=1\n"})
+        self.assert_refused("VM-C", "apparmor=0", **{"machine.txt": "uname=7.0.0\ncmdline=root=/dev/vda1\n"})
+        hidden = ATSPI.replace("showing=True", "showing=False")
+        self.assert_refused("VM-W", "window", **{"window.txt": hidden})
+
+    def test_refuses_magenta_before_edit(self):
+        for ident in ["SB2P-W3", "VM-P"]:
+            with self.subTest(ident=ident):
+                self.assert_refused(ident, "before", **{"shot.before.ppm": ppm(magenta=1000)})
+
+    def test_refuses_foreign_fixture(self):
+        foreign = EDIT_LOG + 'err="project: file not owned by Inkwell: \\"main.typ\\""\n'
+        for ident in ["SB2P-W3", "VM-P"]:
+            with self.subTest(ident=ident):
+                self.assert_refused(ident, "not owned", **{"app.log": foreign})
+                self.assert_refused(ident, "edited outside", **{"app.log": "typst: offline\n"})
+
+    def test_refuses_gdk_backend_in_vm(self):
+        for ident in ["VM-W", "VM-P", "VM-B", "VM-C"]:
+            with self.subTest(ident=ident):
+                self.assert_refused(ident, "GDK_BACKEND", **{"app.env": APP_ENV + "GDK_BACKEND=x11\0"})
+
+    def poll_magenta(self, screen):
+        """`--magenta FILE` on a file holding `screen`, or on an absent file when it is None."""
+        with tempfile.TemporaryDirectory() as tmp:
+            shot = pathlib.Path(tmp, "shot.ppm")
+            if screen is not None:
+                shot.write_bytes(screen)
+            return subprocess.run(
+                [sys.executable, "-I", str(CHECKER), "--magenta", str(shot)],
+                capture_output=True, text=True, check=False,
+            )
+
+    def test_magenta_mode_exits_0_from_the_threshold_on(self):
+        for count, status in [(0, 1), (99999, 1), (100000, 0), (110000, 0)]:
+            with self.subTest(count=count):
+                got = self.poll_magenta(ppm(magenta=count))
+                self.assertEqual((got.returncode, got.stdout, got.stderr), (status, f"{count}\n", ""))
+
+    def test_magenta_mode_refuses_absent_and_non_ppm_file(self):
+        png = b"\x89PNG\r\n\x1a\n"
+        for screen, reason in [(None, "missing shot.ppm"), (png, "shot.ppm is not an 8-bit binary PPM")]:
+            with self.subTest(reason=reason):
+                got = self.poll_magenta(screen)
+                self.assertEqual((got.returncode, got.stdout, got.stderr), (1, "", f"{reason}\n"))
+
+
+if __name__ == "__main__":
+    unittest.main()

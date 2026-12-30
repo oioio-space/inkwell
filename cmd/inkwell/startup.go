@@ -18,14 +18,16 @@ import (
 	"github.com/oioio-space/inkwell/internal/instance"
 	"github.com/oioio-space/inkwell/internal/language"
 	"github.com/oioio-space/inkwell/internal/project"
+	"github.com/oioio-space/inkwell/internal/selfcheck"
 	"github.com/oioio-space/inkwell/internal/sidecar"
-	"github.com/oioio-space/inkwell/internal/version"
 )
 
 // Exit codes of a launch (plan docs/plans/2026-11-11-oi-single-instance-open.md, rows R10-R18).
 const (
 	exitOK    = 0
 	exitError = 1
+	// exitUsage: the command line is not understood.
+	exitUsage = 2
 	// exitNoAnswer: an Inkwell of this profile runs but does not answer, or is of another version
 	// (R11, R17).
 	exitNoAnswer = 3
@@ -46,6 +48,7 @@ const afterTakeOverEnv = "INKWELL_AFTER_TAKEOVER"
 // deps are the effects of a launch, injected so that the order of startup is tested.
 type deps struct {
 	stdout   io.Writer
+	stderr   io.Writer
 	log      *slog.Logger
 	getenv   func(string) string
 	unsetenv func(string) error
@@ -73,6 +76,8 @@ type deps struct {
 	// restart replaces this process image by a new launch on the project folder dir (rule N-12);
 	// it returns only when it failed.
 	restart func(dir string) error
+	// check is the headless self-check of « inkwell --check » ([selfcheck.Run]).
+	check func(context.Context) selfcheck.Result
 }
 
 // session is what the primary has open while its window runs.
@@ -132,13 +137,13 @@ func (s *session) stopAfterForce(log *slog.Logger) {
 }
 
 // startup runs a launch with the arguments args (the command line without the program name) and
-// returns its exit code. The order is fixed (plan section 4.3): the version, then the claim of the
-// profile, and only then, in the primary, the identity, the project, the network and the window.
+// returns its exit code. The order is fixed (plan section 4.3): the headless commands (version,
+// help, self-check), then the claim of the profile, and only then, in the primary, the
+// identity, the project, the network and the window.
 // A launch that hands its request over opens none of them.
 func startup(args []string, d deps) int {
-	if versionRequested(args) {
-		_, _ = fmt.Fprintln(d.stdout, version.Current())
-		return exitOK
+	if code, handled := headless(args, d); handled {
+		return code
 	}
 	dir, err := d.homeDir()
 	if err != nil {
