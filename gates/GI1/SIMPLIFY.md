@@ -105,3 +105,11 @@ only `bash --rcfile f -c` still passes. Its mutant that edits the former `-o` li
 its mutants after that one were not replayed.
 
 Not run, as instructed: lint, pregate, done, gate, rehearse.
+
+## After the merge of main 5cbdffbd (SB2b), 2026-12-30 15:20
+
+The worktree moved from main 39b9c343 to 5cbdffbd before the freeze. Files touched by that merge and by the
+conflict resolution (`mise.toml` test:py list, `PROGRESS.md`, `docs/objectif-en-cours.md`, `CLAUDE.md`, the SB2b
+documents and gate) carry a newer mtime than this report, but the GI1 diff itself is unchanged: the review above
+still covers every GI1 line (`git diff 5cbdffbd` holds the same hunks as the reviewed `git diff 39b9c343` minus
+SB2b's own lines). No new finding; nothing applied.
