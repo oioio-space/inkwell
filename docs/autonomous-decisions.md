@@ -1798,3 +1798,40 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   rehearsal, freeze and code resume together at item 11. The NC2 stack stays frozen as it was (branches `NC2`, `NC2b`).
 - Documents touched by this decision: `PROGRESS.md` (paragraph and list in « Cap à long terme », three lines in « Travaux en
   cours »), `docs/exigences.md` (row W119), and this file.
+
+## 2026-12-30 — TY1 retrospective: the write deadline, the runner rule FR1-4 corrected twice, what each slip became
+
+- Decision: TY1's retrospective (rule « Amélioration continue ») records the durations, the review rounds, the slips
+  and the artefact each one became. The block closes with the freeze commit `5b3ff082`, the witness commit `0bad7179`
+  (candidate run 52671328465) and the full gate green at 04:52 (`gates/TY1.json`).
+- Durations (Europe/Paris, 2026-12-30): specification by a Sonnet worker, 00:30 to 01:46, then a blind Opus review in
+  two rounds. Round 1 REJECT: the guard's five findings were unnamed in the plan, and E2 had a wall-clock bound that
+  the GitHub e2e shards would fail. Round 2 REJECT: M3, the brief's wording made a composition re-arm the deadline;
+  the integrator inverted it, then replayed the closing check. Implementation by Sonnet 01:47 to 02:00. Rehearsal 1
+  had one finding: the runner's FR1-4 flagged TY1's expected red `e2e` as an unlocked measurement. The
+  `unlocked_measurement` predicate followed. Rehearsal 2 had 0 findings. Freeze commit `5b3ff082` at 02:10.
+  `/simplify` by Opus at medium, 02:10 to 02:12 (11 findings, 4 applied, 7 set aside). Blind code review by Opus at
+  high, 02:12 to 02:18: REJECT with 1 must-fix, 2 should, 4 notes. Fixes by Sonnet, 02:19 to 02:22. Confirmation,
+  02:22 to 02:25: ACCEPT with one should (S3). Witness commit `0bad7179` at 02:28. `done` ran 02:29 to 04:28: fe:check
+  about 6 min, the formal step 1 h 45 because 8 009 cached verdicts had expired, Go 6 min, then Python. Candidate run
+  52671328465 was pushed at 04:29. The native measurement ran twice, at 04:30 under load 4.1 and at 04:38 at rest. The
+  full gate was green at 04:52: 11 results, `e2e` 22 s (E1 8.2 s, E2 4.3 s), run exclusive.
+- Implementation: one helper `afterNextPaint(run)` with `PAINT_DEADLINE_MS` (100 ms) in
+  `frontend/src/ui/afterPaint.ts`, shared by `afterPaint` and `amSync`; the deadline counter is
+  `__inkwellTypedWrites().deadline`. Result: 9 of 9 code mutants killed; the native measurement is unchanged
+  (`gates/TY1/PERF-NATIVE.md`).
+- Slip (a): the runner correction made during the block was wrong in the other direction. The first
+  `unlocked_measurement` rule treated a red exit with no record as « measured nothing », which is also what a command
+  that never takes the lock
+- Slip (b): `guard_reid.py` left five stale ids on the afterPaint and amSync findings after `/simplify` and the review
+- Slip (c): the weekly expiry of the formal verdict cache (TTL 7 days) fell inside `done`: 8 009 entries expired
+  together,
+- Slip (d): the native collector refuses an output folder outside the worktree, and one launch was lost. Artefact: the
+  output folder is inside the worktree (`gates/TY1/perf-native`, ignored by git); documented in `gates/TY1/PERF-
+  NATIVE.md`.
+- Slip (e): the review's N2 (two editors on one document diverge, already on `main`) is unreachable today because
+  `<Editor>` is mounted once. Artefact: filed under COH1 in `PROGRESS.md`.
+- Model use: Opus for the two blind reviews and `/simplify`; Sonnet for the specification, the implementation and the
+  fixes; Haiku for the scribe work; the integrator for one-line fixes.
+- Note: with TY1 removed from the « Ordre en vigueur » paragraph, its items are renumbered (CL2 is now (1)). The «
+  item 11 » of the 2026-12-30 product-first entry above is now item 10 in that paragraph.
