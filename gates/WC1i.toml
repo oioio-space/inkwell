@@ -1,0 +1,212 @@
+# WC1i (standard): on a first launch, showing the first preview page starts no scan of the GStreamer plugins, so a close
+# or a SIGTERM at that moment is not held past W-4's five seconds. DRAFT, not frozen.
+# Plan: docs/plans/2026-12-30-wc1i-first-preview-gstreamer-scan.md (rules WC1I-1 to WC1I-5). Need: main's run
+# 52800355927, desktop-walk, TestWC1NativeClose/SIGTERM.
+# Red on the base for the right reason: structure (no skipPluginScan), native (the scan is in GStreamer's own log, the
+# close expires), opener (undefined: skipPluginScan), verdict (the walk's verdict does not require the new cases). plan,
+# contracts, modes and clock-lint pass on the base. The others follow the candidate run.
+# Freeze set: this file, the plan, cmd/inkwell/wc1i_firstpreview_test.go, cmd/inkwell/wc1i_env_linux_test.go (behind
+# the freeze guard wc1ispec, which the witness drops), cmd/inkwell/testdata/hungscanner/main.go, the test page's event
+# `preview-shown` and command `media` in frontend/src/workspace/nativeCloseProbe.ts, WC1_NATIVE_RUN in
+# scripts/wc1-webkit.sh and scripts/wc1-ci-image.sh. Step 2 brings skipPluginScan, its stub, its call, and the two new
+# cases in scripts/wc1_native_check.py, with both loops of its test (« never ran » and « failed »).
+# Where it runs: native and modes run in the pinned CI image (scripts/wc1-ci-image.sh), WebKitGTK 2.52.6, the engine of
+# the failed run. The hung scanner needs no mount and no root: WebKitGTK's sandbox binds the file GST_PLUGIN_SCANNER
+# names. So CI's desktop-walk job runs the same two cases on every push (criterion github). They take the machine alone
+# (heavy.sh --exclusive), but are no measurement: no `exclusive = true`, so the rehearsal runs their green half too.
+# No protocol package (no gremlins), no hot path of CLAUDE.md (no benchstat), no interface change (no walkthrough), no
+# model change (WindowClose.tla already allows the expiry; plan, « Unchanged »).
+# Caps (G-1): 20 + 20 + 60 + (300 + 20) + 180 + (300 + 20) + 20 + 60 + 60 + 180 + 20 = 1 260 s <= 1 500 s.
+raw_results = [
+  "gates/WC1i/*", "docs/plans/2026-12-30-wc1i-first-preview-gstreamer-scan.md", "docs/objectif-en-cours.md",
+]
+max_minutes = 25
+
+[[criteria]]
+# The specification: the cause and its evidence, the rules, both measured arms, the open point, the sources.
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2026-12-30-wc1i-first-preview-gstreamer-scan.md")
+t = p.read_text() if p.is_file() else ""
+need = ["## Cause", "## Evidence", "## Candidates measured", "## Decision", "## Rules", "## Unchanged",
+        "## Programs the app starts", "## Open point for the integrator", "## Set aside", "## Not confirmed",
+        "## Sources", "WC1h3", "WC1j"] + [f"| WC1I-{n} |" for n in range(1, 6)]
+miss = [h for h in need if h not in t]
+sys.exit(f"WC1i plan: {p} lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# WC1I-3 to WC1I-5: one function, in the GTK build alone, called before Wails starts GTK; no other GStreamer setting in
+# the product, and never through Go's environment; the walk runs the new cases; no freeze guard left. os.Setenv is
+# looked for in the function's own file only: any other file that names a GStreamer variable is refused as such, and
+# criterion opener reads the environment itself.
+id = "structure"
+expect = "red"
+red_because = "WC1i structure: .*no skipPluginScan"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, shlex, sys
+bad = []
+d = pathlib.Path("cmd/inkwell")
+product = {p: p.read_text() for p in sorted(d.glob("*.go")) if not p.name.endswith("_test.go")}
+where = {p: s for p, s in product.items() if re.search(r"^func skipPluginScan\(\) error \{", s, re.M)}
+builds = {re.search(r"^//go:build (.*)$", s, re.M).group(1) if "//go:build" in s else "" for s in where.values()}
+if builds != {"linux && !server && !gtk3", "!linux || server || gtk3"}:
+    bad.append(f"no skipPluginScan for the GTK build and its stub for the others: {sorted(builds)}")
+window = product[d / "main.go"].split("\nfunc runWindow(", 1)[1].split("\nfunc ", 1)[0]
+if not 0 <= window.find("skipPluginScan()") < window.find("application.New("):
+    bad.append("runWindow does not call skipPluginScan before application.New")
+for p, s in product.items():
+    if "GST_" in s and p not in where:
+        bad.append(f"{p} names a GStreamer variable")
+    if p in where and re.search(r"\b(os|syscall|unix)\.Setenv\(", s):
+        bad.append(f"{p} sets Go's environment, which every opened program inherits")
+bad += [f"{p} names a GStreamer variable" for p in sorted(pathlib.Path("internal").rglob("*.go"))
+        if not p.name.endswith("_test.go") and "GST_" in p.read_text()]
+bad += [f"{p} keeps the freeze guard" for p in sorted(d.glob("*.go"))
+        if re.search(r"^//go:build .*\bwc1ispec\b", p.read_text(), re.M)]
+runs = re.findall(r'-run\s+("[^"]+")', pathlib.Path("scripts/wc1-webkit.sh").read_text())
+if len(runs) != 1 or not re.fullmatch(shlex.split(runs[0])[0], "TestWC1NativeFirstPreview"):
+    bad.append("scripts/wc1-webkit.sh does not run TestWC1NativeFirstPreview")
+sys.exit(f"WC1i structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The walk's verdict refuses a walk where a new case is absent or failed; its own test passes, holds both loops over
+# every required case, and names the two new ones, so that a list which lost them does not pass.
+id = "verdict"
+expect = "red"
+red_because = "WC1i verdict: .*accepts a walk without TestWC1NativeFirstPreview/NoPluginScan"
+command = '''timeout -k 5 60 python3 -I - <<'PY'
+import importlib.util, json, pathlib, subprocess, sys
+script, test = (pathlib.Path("scripts") / n for n in ("wc1_native_check.py", "wc1_native_check_test.py"))
+spec = importlib.util.spec_from_file_location("wc1_native_check", script)
+check = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(check)
+new = [f"TestWC1NativeFirstPreview/{c}" for c in ("NoPluginScan", "HungScannerSIGTERM")]
+green = dict.fromkeys([*check.REQUIRED, *new, "TestWC1NativeRecovery/relaunch"], "pass")
+judge = lambda walk: check.judge([json.dumps({"Test": t, "Action": a}) for t, a in walk.items()])[0]
+bad = [f"the green walk is refused: {judge(green)}"] if judge(green) else []
+for case in new:
+    if judge({t: a for t, a in green.items() if t != case}) != [case]:
+        bad.append(f"{script} accepts a walk without {case}")
+    if judge(green | {case: "fail"}) != [case]:
+        bad.append(f"{script} does not name {case}, failed")
+source = test.read_text()
+bad += [f"{test} does not name {c}" for c in new if c not in source]
+bad += [f"{test} has no {n} loop over every required case" for n, body in
+        (("« failed »", 'walk({case: "fail"})'), ("« never ran »", "walk({case: None})")) if body not in source]
+r = subprocess.run([sys.executable, "-I", str(test)], capture_output=True, text=True, timeout=50)
+if r.returncode:
+    bad.append(f"{test} fails: {r.stderr[-300:]}")
+sys.exit(f"WC1i verdict: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# WC1I-1 and WC1I-2, on an empty cache, twice each. NoPluginScan is decided by facts, not by a duration: once the
+# preview's own image has loaded, GStreamer's log holds no registry scan and no second process, and no registry was
+# written; then a media question starts GStreamer on any engine, which proves that the log is read. HungScannerSIGTERM:
+# the scanner never answers, the signal is sent once GStreamer starts or the image has loaded, whichever comes first,
+# and the app still exits and keeps the text written just before.
+id = "native"
+expect = "red"
+red_because = "WC1i native: exit 1, .*TestWC1NativeFirstPreview/NoPluginScan: fail"
+command = '''set -eu
+o="$PWD/.task/wc1i/native"
+rm -rf "$o" && mkdir -p "$o"
+rc=0
+WC1_NATIVE_COUNT=2 WC1_NATIVE_RUN='^TestWC1NativeFirstPreview$' \
+  ./scripts/heavy.sh --exclusive --timeout -k 10 300 scripts/wc1-ci-image.sh "$o" > .task/wc1i/native.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$o/native.jsonl" "$rc" <<'PY'
+import collections, json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+got = collections.defaultdict(list)
+for line in p.read_text().splitlines() if p.is_file() else []:
+    if line.startswith("{"):
+        e = json.loads(line)
+        if e.get("Action") in ("pass", "fail", "skip") and "/" in e.get("Test", ""):
+            got[e["Test"]].append(e["Action"])
+need = [f"TestWC1NativeFirstPreview/{c}" for c in ("NoPluginScan", "HungScannerSIGTERM")]
+bad = [f"{t}: {' '.join(got[t]) or 'absent'}" for t in need if got[t] != ["pass", "pass"]]
+if bad or set(got) != set(need) or sys.argv[2] != "0":
+    sys.exit(f"WC1i native: exit {sys.argv[2]}, {bad}, seen {sorted(got)}")
+PY'''
+
+[[criteria]]
+# WC1I-3: the setting reaches the C environment, and neither Go's, nor a program the app opens, nor a restarted image.
+id = "opener"
+expect = "red"
+red_because = "undefined: skipPluginScan"
+command = '''./scripts/heavy.sh --timeout -k 10 180 go test -tags wc1ispec -count=1 -v \
+  -run '^TestOpenedProgramsKeepTheirPlugins$' ./cmd/inkwell'''
+
+[[criteria]]
+# WC1I-5: the three application-wide closes, their tests unchanged, pass twice in the same image.
+id = "modes"
+expect = "pass"
+command = '''set -eu
+o="$PWD/.task/wc1i/modes"
+rm -rf "$o" && mkdir -p "$o"
+rc=0
+WC1_NATIVE_COUNT=2 WC1_NATIVE_RUN='^TestWC1NativeClose$/^(Quit|SIGTERM|GNOMELogout)$' \
+  ./scripts/heavy.sh --exclusive --timeout -k 10 300 scripts/wc1-ci-image.sh "$o" > .task/wc1i/modes.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$o/native.jsonl" "$rc" <<'PY'
+import collections, json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+got = collections.defaultdict(list)
+for line in p.read_text().splitlines() if p.is_file() else []:
+    if line.startswith("{"):
+        e = json.loads(line)
+        if e.get("Action") in ("pass", "fail", "skip") and "/" in e.get("Test", ""):
+            got[e["Test"]].append(e["Action"])
+want = {f"TestWC1NativeClose/{m}": ["pass", "pass"] for m in ("Quit", "SIGTERM", "GNOMELogout")}
+if dict(got) != want or sys.argv[2] != "0":
+    sys.exit(f"WC1i modes: exit {sys.argv[2]}, {dict(got)}")
+PY'''
+
+[[criteria]]
+# WC1I-5: no deadline, budget, model or existing walk case moves with this fix. The comparison is with the merge base
+# with main: it judges the gate's own run, and says nothing once the block is merged.
+id = "contracts"
+expect = "pass"
+command = '''set -eu
+timeout -k 5 20 sh -eu <<'SH'
+grep -qE '^\s*(const )?closeDeadline\s*= 5 \* time\.Second$' cmd/inkwell/window_close.go ||
+  { echo "WC1i contracts: closeDeadline moved"; exit 1; }
+grep -qE '^\s*walkBudget = 240 \* time\.Second$' cmd/inkwell/wc1_native_test.go ||
+  { echo "WC1i contracts: walkBudget moved"; exit 1; }
+base=$(git merge-base HEAD main)
+git diff --quiet "$base" -- docs/protocol/tla cmd/inkwell/wc1_native_test.go cmd/inkwell/window_close.go ||
+  { echo "WC1i contracts: the model, the walk's cases or the coordinator changed"; exit 1; }
+SH'''
+
+[[criteria]]
+id = "clock-lint"
+expect = "pass"
+command = '''timeout -k 10 60 mise run lint:clock'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# Rule G-4. The candidate's desktop-walk job runs the whole walk, the new cases included.
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py WC1i'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/WC1i/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Applied", "## Set aside", "## Verified") if h not in t]
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in t.splitlines()):
+    miss.append("Reviewer: line")
+sys.exit(f"WC1i simplify-report: {p} lacks {miss}" if miss else 0)
+PY'''

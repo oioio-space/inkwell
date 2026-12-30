@@ -5,7 +5,7 @@
 # offline. The container's `mise` is a stub: the frontend is already built and `go` is on PATH. The container is
 # scripts/ci-image.sh's (TB1c1): the runner's 4 CPUs (--cpus 4, the `desktop-walk` job's size) and the SELinux label
 # lifted on the mounted tree, which the walk's former container invocation did not set.
-#   scripts/wc1-ci-image.sh ABSOLUTE_EVIDENCE_DIR      (WC1_NATIVE_COUNT repeats the walk, as in wc1-webkit.sh)
+#   scripts/wc1-ci-image.sh ABSOLUTE_EVIDENCE_DIR      (WC1_NATIVE_COUNT and WC1_NATIVE_RUN: see wc1-webkit.sh)
 set -euo pipefail
 out="${1:?absolute evidence directory required}"
 [[ "$out" = /* && -d "$out" ]] || { echo "Expected an existing absolute evidence directory" >&2; exit 2; }
@@ -31,7 +31,8 @@ gocache="$tree/.task/wc1-gocache"
 mkdir -p "$gocache"
 exec scripts/ci-image.sh --privileged --ipc-host \
     -v "$out:$out" -v "$goroot:$goroot:ro" -v "$modcache:$modcache:ro" \
-    -e WC1_NATIVE_COUNT="${WC1_NATIVE_COUNT:-1}" -e GOROOT="$goroot" -e GOMODCACHE="$modcache" \
+    -e WC1_NATIVE_COUNT="${WC1_NATIVE_COUNT:-1}" -e WC1_NATIVE_RUN="${WC1_NATIVE_RUN:-}" \
+    -e GOROOT="$goroot" -e GOMODCACHE="$modcache" \
     -e GOFLAGS=-mod=readonly -e GOPROXY=off -e GOTOOLCHAIN=local -e GOCACHE="$gocache" \
     -e CGO_CFLAGS="-O2 -Wno-deprecated-declarations" \
     -e PATH="$out/stub:$goroot/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \

@@ -47,8 +47,18 @@ export function nativeCloseProbe(mode: string, ready: Promise<unknown>) {
     // goodbye, not Presence's 45 s pruning; another document's goodbye never counts here.
     ...removalsOf(peerRemovals(workspace.file.handle)),
   });
+  // The first preview page shown (block WC1i): a load event does not bubble, and may come before the socket opens.
+  const previewShown = new Promise<void>((resolve) => {
+    const loaded = ({ target }: Event) => {
+      if (!(target instanceof HTMLImageElement) || !target.closest("[data-testid=pages]")) return;
+      document.removeEventListener("load", loaded, true);
+      resolve();
+    };
+    document.addEventListener("load", loaded, true);
+  });
   let release: (() => void) | undefined;
   socket.onopen = () => {
+    void previewShown.then(() => send("preview-shown"));
     void ready
       .then(async () => {
         await waitFor(() => editing() !== undefined);
@@ -115,6 +125,11 @@ export function nativeCloseProbe(mode: string, ready: Promise<unknown>) {
           send(command, inspect());
           break;
         }
+        case "media":
+          // Every WebKitGTK asks GStreamer here, so its log must follow (block WC1i).
+          document.createElement("video").canPlayType("video/mp4");
+          send(command);
+          break;
         case "invite":
           await workspace.host();
           if (!workspace.invitation) throw new Error(workspace.error || "no invitation");
