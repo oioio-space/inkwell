@@ -3,10 +3,18 @@
 # pinned typst and tinymist, and a candidate AppArmor profile. Started by hand only; it never changes
 # kernel.apparmor_restrict_unprivileged_userns, and it fails only on an error of the probe itself.
 #
-#   gh workflow run sandbox-probe.yml --ref main
+# The second job, stock-window (block SB2p), installs the .deb of a ci run on the same machines and records
+# whether it opens a window with WebKit's sandbox untouched (scripts/stock-window-probe.sh).
+#
+#   gh workflow run sandbox-probe.yml --ref main -f packages_run_id=<id of a ci run, less than 3 days old>
 name: sandbox-probe
 on:
   workflow_dispatch:
+    inputs:
+      packages_run_id:
+        description: Id of a ci run whose desktop-pkg job uploaded the desktop-packages artifact
+        required: true
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -65,4 +73,52 @@ jobs:
         with:
           name: sandbox-probe-${{ matrix.runner }}
           path: sandbox-probe.txt
+          retention-days: 14
+  stock-window:
+    name: stock window (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 5
+        with:
+          name: desktop-packages
+          path: packages
+          run-id: ${{ inputs.packages_run_id }}
+          github-token: ${{ github.token }}
+      - name: Install the package on this machine and open its window
+        timeout-minutes: 10
+        run: scripts/stock-window-probe.sh packages stock-window
+      - name: Show the answers
+        if: always()
+        timeout-minutes: 2
+        run: |
+          {
+            echo '### Stock window (${{ matrix.runner }})'
+            echo
+            echo '```text'
+            cat stock-window/q.txt || echo 'no answer recorded'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the raw answers
+        if: always()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stock-window-${{ matrix.runner }}
+          path: |
+            stock-window/app.log
+            stock-window/shot.png
+            stock-window/q.txt
           retention-days: 14
