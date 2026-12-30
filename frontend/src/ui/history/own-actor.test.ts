@@ -308,11 +308,11 @@ describe("E2E3d my own typing is never someone else's (OA-1..OA-3)", () => {
     const stale = A.getHeads(r.handle.doc());
     r.handle.update((doc) => A.changeAt(doc, A.getHeads(doc), edit("b")).newDoc); // not in `stale`
     await at(1_000);
-    // Robustness case, not reached by the app today: the app isolates in place (rebaseWaiting,
-    // integrate), where Automerge leaves `before` stale and the event also reports this device's own
-    // latest change, so a raw actor comparison re-arms there by accident (see the next test). On a
-    // copy the event says what Automerge wrote and nothing else: M4 guards that path, should a write
-    // ever reach the history this way.
+    // Robustness case, not reached by the app today: the app writes as of past heads with writeAt,
+    // on a clone (ES1). The library's changeAt in place leaves `before` stale and the event also
+    // reports this device's own latest change, so a raw actor comparison re-arms there by accident
+    // (see the next test). On a copy the event says what Automerge wrote and nothing else: M4 guards
+    // that path, should a write ever reach the history this way.
     r.handle.update((doc) => A.changeAt(A.clone(doc, { actor: r.actor }), stale, edit("c")).newDoc);
     const at1000 = r.written.filter((w) => w.at === 1_000);
     expect(at1000, "precondition: the event holds the isolated change alone").toHaveLength(1);
@@ -326,7 +326,7 @@ describe("E2E3d my own typing is never someone else's (OA-1..OA-3)", () => {
     expect(r.claims).toEqual([1_000 + PAUSE]);
   });
 
-  it("E2E3d-T7b OA-1 C-1 an isolated change written in place, as integrate does, re-arms the pause", async () => {
+  it("E2E3d-T7b OA-1 C-1 an isolated change written in place by the library's changeAt re-arms the pause", async () => {
     const r = rig();
     const edit = (text: string) => (d: HDoc) => A.splice(d, ["text"], 0, 0, text);
     r.handle.update((doc) => A.changeAt(doc, A.getHeads(doc), edit("a")).newDoc); // t = 0

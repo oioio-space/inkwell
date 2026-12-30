@@ -1,0 +1,93 @@
+# CL2 (standard, a suspected product defect of the document core): an in-place write as of past heads would leave
+# automerge-repo's `before` stale (docs/plans/2026-12-30-cl2-stale-heads-in-place.md, rules CL2-1..CL2-4). Refuted on
+# main: every such write goes through writeAt since ES1, which writes on a clone. The block proves it and keeps the
+# proof: no product change, so no criterion is red on the base. The test that would see the defect carries its own
+# positive control (CL2-0, a canary); the weakened variants X1-X3 and Y1 are recorded in gates/CL2/FREEZE.md. No protocol
+# package (no gremlins), no hot path of CLAUDE.md (no benchstat), no interface change (no walkthrough).
+# Caps (G-1): 20 + 240 + (60 + 200) + 60 + 60 + 180 + 20 = 840 s <= 900 s (max_minutes 15).
+raw_results = ["gates/CL2/*", "docs/plans/2026-12-30-cl2-stale-heads-in-place.md"]
+max_minutes = 15
+
+[[criteria]]
+# The specification: the requirement, the refutation with the probe's result, the rules, the upstream fix and the
+# sources.
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2026-12-30-cl2-stale-heads-in-place.md")
+t = p.read_text() if p.is_file() else ""
+need = ["**Requirement.**", "## Refutation", "PROBE raw-changeAt", "f786360958", "**Weakened variants**",
+        "## Sources"] + [f"**CL2-{n}**" for n in range(0, 5)]
+miss = [h for h in need if h not in t]
+sys.exit(f"CL2 plan: {p} lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# Vitest, named: the regression on the real Repo, DocHandle and editor (frontend/src/editor/changeBefore.test.ts:
+# CL2-0..CL2-4), with the tests of the paths it covers: amSync, writeAt, the merge of an outside edit, the pending
+# text and the claims' observer. Each named test runs and passes, none skipped.
+id = "vitest"
+expect = "pass"
+command = '''set -eu
+mkdir -p .task/cl2
+rm -f .task/cl2/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 240 pnpm --config.verifyDepsBeforeRun=false exec vitest run --configLoader runner src/editor/changeBefore.test.ts src/editor/amSync.test.ts src/store/writeAt.test.ts src/store/merge.test.ts src/store/merge.es1.test.ts src/store/pendingText.test.ts src/workspace/observe.claims.test.ts --reporter=json --outputFile=../.task/cl2/vitest.json > /dev/null) || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+need = ["CL2-0 canary (→ ES2): the library's changeAt in place (3.5.0) reports this device's « one » again",
+        "CL2-1 writeAtHandle brings its own change alone",
+        "CL2-2 integrate brings the outside edit alone: plain",
+        "CL2-2 integrate brings the outside edit alone: fileWins with no conflict",
+        "CL2-2 integrate brings the outside edit alone: skip",
+        "CL2-2 integrate brings the outside edit alone: several pieces",
+        "CL2-2 integrate with fileWins over a conflict brings the edit and its correction",
+        "CL2-3 a rebase of a waiting key over a peer's change reports the peer's, then the key",
+        "CL2-4 a rebase over this device's own claim reports the claim once, then the key"]
+p = pathlib.Path(".task/cl2/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "passed"}
+failed = [k for k, v in status.items() if v == "failed"]
+broken = [f["name"] for f in r["testResults"] if f["status"] != "passed"]
+if bad or failed or broken or len(r["testResults"]) != 7 or sys.argv[1] != "0":
+    sys.exit(f"CL2 vitest: exit {sys.argv[1]}, {len(r['testResults'])} files, named {bad}, failed {failed[:5]}, "
+             f"broken {broken[:5]}")
+PY'''
+
+[[criteria]]
+# The frontend's static checks on the whole tree.
+id = "fe-check"
+expect = "pass"
+command = '''cd frontend && ../scripts/heavy.sh --timeout -k 10 60 pnpm --config.verifyDepsBeforeRun=false exec biome check . && ../scripts/heavy.sh --timeout -k 10 200 pnpm --config.verifyDepsBeforeRun=false exec svelte-check --tsconfig ./tsconfig.json --threshold error'''
+
+[[criteria]]
+# The new test makes no timing claim and declares no timeout.
+id = "clock-lint"
+expect = "pass"
+command = '''timeout -k 10 60 mise run lint:clock'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py CL2'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/CL2/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Applied", "## Set aside", "## Verified") if h not in t]
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in t.splitlines()):
+    miss.append("Reviewer: line")
+sys.exit(f"CL2 simplify-report: {p} lacks {miss}" if miss else 0)
+PY'''

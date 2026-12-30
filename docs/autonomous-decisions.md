@@ -1835,3 +1835,12 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   fixes; Haiku for the scribe work; the integrator for one-line fixes.
 - Note: with TY1 removed from the « Ordre en vigueur » paragraph, its items are renumbered (CL2 is now (1)). The «
   item 11 » of the 2026-12-30 product-first entry above is now item 10 in that paragraph.
+
+## 2026-12-30 — CL2: a gate with no red criterion
+
+- Decision: `gates/CL2.toml` has `expect = "pass"` criteria only (and the after-candidate ones).
+- Reason: the block proves a non-defect; `PROGRESS.md` asks to prove first, and
+  `docs/plans/2026-11-08-spec-executable.md` (« Shape ») makes a regression green on the base an `expect = "pass"`
+  criterion. The positive control CL2-0 and the weakened variants X1-X3 and Y1 (`gates/CL2/FREEZE.md`) stand in for
+  the red.
+- Alternative rejected: a red criterion on a fake defect.
