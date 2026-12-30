@@ -1844,3 +1844,35 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   criterion. The positive control CL2-0 and the weakened variants X1-X3 and Y1 (`gates/CL2/FREEZE.md`) stand in for
   the red.
 - Alternative rejected: a red criterion on a fake defect.
+
+## 2026-12-30 — CL2 retrospective: a suspicion refuted by a probe, the half-truth about 3.6.0, what each slip became
+
+- Decision: CL2's retrospective (rule « Amélioration continue ») records the durations, the review rounds, the slips
+  and the artefact each one became. The block closes as a proved non-defect: no product change, no version bump, a
+  regression test `frontend/src/editor/changeBefore.test.ts` (CL2-0 canary, CL2-1..4 pin `before`, messages and
+  patches). Freeze commit `56e536ab`; candidate run 52681543168; full gate `GATE_RESULT` (see `PROGRESS.md`, CL2).
+- Durations (Europe/Paris, 2026-12-30): worktree created 04:57. Specification by a Sonnet worker, 04:58 to 05:03: a
+  probe on the real Repo and DocHandle in a scratch copy refuted the defect for every product path and reproduced it
+  for a raw in-place `changeAt`; then the plan, a gate with pass criteria only, the freeze, and the objectif row. Blind
+  Opus review at high, 05:04 to 05:12: REJECT with 3 must-fix, 5 should, 7 notes. Fixes by Sonnet, 05:13 to 05:16.
+  Round 2, 05:16 to 05:19: ACCEPT with S6 and N8-N9, applied by the integrator. REVIEW.md by Haiku. Rehearsal 1 at
+  05:23, 0 findings. `/simplify` by Opus at medium, 05:24 to 05:27: 11 findings, 3 applied, 8 set aside; the test
+  blob changed, so rehearsal 2 at 05:28, 0 findings. Freeze commit `56e536ab` at 05:29, the whole specification and no
+  implementation step. `done --skip-gate` ran 05:30 to 05:45 (fe:check 6.7 min, formal 34 s from cache, Go 6 min,
+  Python). Candidate run 52681543168 was pushed at 05:46; the full gate followed.
+- Implementation: none in the product. The test pins what the probe showed: the stale `before` is real for a raw
+  in-place `changeAt` on Automerge 3.5.0 and nowhere else, because no product path writes in place since ES1
+  (`writeAt` clones).
+- Slip (a): the first specification claimed « fixed in 3.6.0 » from a probe that printed the heads and the messages but
+  not the patches. 3.6.0 fixes the heads only; the patches still re-insert the device's earlier text (M1). CL2-2..4 did
+  not assert the patches, so they stayed green on 3.6.0 with an in-place write (M2), and one fileWins case was vacuous
+  (M3). Artefact: a library claim is checked on every field the requirement names (`docs/engineering-principles.md`
+  § 0, « Bien faire du premier coup »).
+- Slip (b): the PROGRESS line of CL2 (2026-12-03) predated ES1 (2026-12-17), which had already removed the in-place
+  path. Artefact: a block's premise is re-read against the tree before the probe. The worker did this, which is why the
+  block closed in about an hour.
+- Slip (c): `gate.py --preflight` is not a CLI flag (argparse exit 2, silent under rtk). The workers called the
+  function instead. Artefact: the rehearsal runs the preflight itself.
+- Slip (d): the stale T7 and T7b comments of `own-actor.test.ts` had no owner until the review (S3) gave them to CL2.
+- Model use: Opus for the two blind review rounds and `/simplify`; Sonnet for the specification and the fixes; Haiku
+  for REVIEW.md and this close-out; the integrator for one-line fixes (S6, N8, N9, the COH1 line).
