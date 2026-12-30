@@ -5,12 +5,14 @@ Reviewed: the uncommitted witness on the freeze 6eb572fd (`cmd/inkwell/webproces
 `scripts/wc1_native_check.py` and its test). Blind Opus review (medium) and /simplify on the same diff, 2026-12-30:
 verdict ACCEPT, no M, no S, four N.
 
+Reviewer: blind Opus worker (medium), report WC1i-code-review-report.md, 2026-12-30 20:38.
+
 ## Applied
 
 - N3: the comment on the `skipPluginScan` call now says what a failure costs: the first preview stays slower and
   deaf to a close meanwhile, which is the defect of this block.
 
-## Skipped
+## Set aside
 
 - N1: `setenv` runs after the network threads have started (`startup.go`). A glibc older than 2.41 may move the C
   environment under a concurrent C `getenv`. Theoretical, not reproduced; the app already accepts it with the
@@ -21,6 +23,12 @@ verdict ACCEPT, no M, no S, four N.
   that the witness only drops the guard line; adding a constraint would depart from the frozen text.
 - N4: `scripts/wc1_native_check_test.py` reads `CASES` from the script, so a list that lost a close case would not show
   there. Pre-existing, outside this block.
+
+## Verified
+
+Replayed by the reviewer on the witness: plan, structure, verdict, contracts, opener verbatim (pass); native and
+modes in the pinned image, exclusive (pass); gofmt, gofumpt, go vet (wc1native, server, Windows), golangci-lint,
+clock lint, env reference, arch-exec: clean; 14 Python tests, 2 mutants of 2 caught.
 
 ## /simplify angles
 
