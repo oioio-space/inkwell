@@ -13,7 +13,9 @@ from pathlib import Path
 
 # The cases that must pass, by name; TestWC1NativeRecovery has subtests, at least one of which must have run.
 CLOSE_CASES = ("SAV-03b", "PC1b-join", "Quit", "SIGTERM", "GNOMELogout", "SHEET-MU-01b")
-REQUIRED = {f"TestWC1NativeClose/{case}" for case in CLOSE_CASES} | {"TestWC1NativeRecovery"}
+PREVIEW_CASES = ("NoPluginScan", "HungScannerSIGTERM")
+REQUIRED = ({f"TestWC1NativeClose/{case}" for case in CLOSE_CASES}
+            | {f"TestWC1NativeFirstPreview/{case}" for case in PREVIEW_CASES} | {"TestWC1NativeRecovery"})
 
 
 def judge(lines):

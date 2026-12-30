@@ -209,6 +209,10 @@ func runWindow(ctx context.Context, s *session, log *slog.Logger, wailsApp *atom
 		}
 	})
 
+	// Before GTK starts (block WC1i). A failure leaves the first preview as it was: slower, and deaf to a close meanwhile.
+	if err := skipPluginScan(); err != nil {
+		log.Warn("skipping the plugin scan", "err", err)
+	}
 	loops := &s.loops
 	assetToken := app.NewAssetToken()
 	wails := application.New(application.Options{

@@ -17,6 +17,8 @@ check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
 
 CASES = check.CLOSE_CASES
+# Named here, not read from the script, so that a list which lost one of them shows.
+PREVIEW = ("TestWC1NativeFirstPreview/NoPluginScan", "TestWC1NativeFirstPreview/HungScannerSIGTERM")
 
 
 def event(action, test=None, output=None):
@@ -33,6 +35,7 @@ def walk(results=None, outputs=()):
     want = {f"TestWC1NativeClose/{c}": "pass" for c in CASES}
     want |= {"TestWC1NativeRecovery": "pass", "TestWC1NativeRecovery/relaunch": "pass",
              "TestWC1NativeClose": "pass"}
+    want |= dict.fromkeys([*PREVIEW, "TestWC1NativeFirstPreview"], "pass")
     want.update(results or {})
     lines = [event(action, test) for test, action in want.items() if action]
     lines += [event("output", output=o) for o in outputs]
@@ -61,14 +64,19 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(bad, ["TestWC1NativeClose/SHEET-MU-01b"])
 
     def test_a_required_case_failing_is_refused(self):
-        for case in CASES:
+        for case in sorted(check.REQUIRED):
             with self.subTest(case=case):
-                bad, _ = check.judge(walk({f"TestWC1NativeClose/{case}": "fail"}))
-                self.assertEqual(bad, [f"TestWC1NativeClose/{case}"])
+                bad, _ = check.judge(walk({case: "fail"}))
+                self.assertEqual(bad, [case])
 
     def test_a_required_case_that_never_ran_is_refused(self):
-        bad, _ = check.judge(walk({"TestWC1NativeClose/Quit": None}))
-        self.assertEqual(bad, ["TestWC1NativeClose/Quit"])
+        for case in sorted(check.REQUIRED):
+            with self.subTest(case=case):
+                bad, _ = check.judge(walk({case: None}))
+                self.assertEqual(bad, [case])
+
+    def test_the_first_preview_cases_are_required(self):
+        self.assertLessEqual(set(PREVIEW), check.REQUIRED)
 
     def test_recovery_needs_a_subtest_and_every_one_passing(self):
         bad, _ = check.judge(walk({"TestWC1NativeRecovery/relaunch": None}))

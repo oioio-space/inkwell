@@ -1,5 +1,3 @@
-//go:build wc1ispec
-
 package main
 
 import (
