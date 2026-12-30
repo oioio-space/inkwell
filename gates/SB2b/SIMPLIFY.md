@@ -109,3 +109,18 @@ prefix finds four lines of `scripts/vm-desktop.sh`, the `ubuntu` account inside 
 l. 224 to 226 (cloud-init, the `.config` folder) and l. 352 (the package path of `begin_install`). None is new.
 
 Not run: any VM, any GitHub job, the arm64 tests (vetted only).
+
+## Stalled-check test fix (after the candidate run)
+
+Scope: `cmd/inkwell/check_signal_test.go` and the new `cmd/inkwell/check_signal_linux_test.go`, against dc834ae0. Same
+reviewer, same four angles.
+
+- Applied, simplification: the comment on the signal loop, five lines to three; it keeps the count bound, the choice of
+  the thread and the failure of `kill(2)`.
+- Set aside, reuse: `internal/sidecar` tests also call `unix.Tgkill(unix.Getpid(), unix.Gettid(), …)`; a shared helper
+  across packages for one line costs more than it saves.
+- Set aside, simplification: `syscall` stays beside `unix`, since `ExitError.Sys()` returns a `syscall.WaitStatus`.
+- Altitude: the fix is in the test, where the storm is; `cli.go` is unchanged.
+
+Verified: the helper under load, 40 at a time, dies of SIGTERM 500/500 (coverage build) and 1000/1000 (plain build); with
+`kill(2)` put back, 158/1000 die of SIGSEGV. Without `context.AfterFunc(ctx, stop)` the test fails 3/3.
