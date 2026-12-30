@@ -35,7 +35,8 @@ class HeavyTimeout(unittest.TestCase):
 
     def hold_slot(self, seconds, *flags, end=None, release=None):
         """A heavy job that holds the only slot (every slot with --exclusive) for `seconds`, or, with `release` (a FIFO
-        path), until a line arrives there; with `end`, a path, it records the instant it lets go there."""
+        path), until a line arrives there; with `end`, a path, it records the instant it lets go there. Returns once it
+        holds them all: --exclusive takes slot 0 first, so the probe is on the last slot it takes."""
         if release is not None:
             command = ["sh", "-c", 'read -r _ < "$1"; date +%s.%N > "$0"', str(end), str(release)]
         else:
@@ -43,12 +44,21 @@ class HeavyTimeout(unittest.TestCase):
         p = subprocess.Popen([str(HEAVY), *flags, *command], env=self.env,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(lambda: (p.kill(), p.wait()))
-        lock = self.runtime / "inkwell-heavy" / "slot-0.lock"
+        last = int(self.env["INKWELL_HEAVY_SLOTS"]) - 1 if "--exclusive" in flags else 0
+        lock = self.runtime / "inkwell-heavy" / f"slot-{last}.lock"
         for _ in range(100):
             if lock.exists() and subprocess.run(["flock", "-n", str(lock), "true"]).returncode != 0:
                 return p
             time.sleep(0.1)
         self.fail("the sleeper never took the slot")
+
+    def await_queued(self, wait, count):
+        """Polls until `count` jobs have written their `queued` line in the wait file; fails when they never do."""
+        for _ in range(100):
+            if wait.exists() and wait.read_text().count("queued ") >= count:
+                return
+            time.sleep(0.1)
+        self.fail(f"never saw {count} queued line(s): {wait.read_text() if wait.exists() else 'no wait file'!r}")
 
     def check_cap(self, *flags):
         # The queue wait (3 s held, about 6 s shared since heavy.sh polls every 5 s) is longer than the 2 s cap and must
@@ -146,20 +156,21 @@ class HeavyTimeout(unittest.TestCase):
         wait.unlink()
         del self.env["INKWELL_HEAVY_WAIT_FILE"]  # the sleepers are exclusive: they would write their own lines
         self.env.update(INKWELL_HEAVY_SLOTS="2", INKWELL_PERF_MAX_LOAD="100000")
-        self.hold_slot(1, "--exclusive")
+        release = testwait.open_fifo(self.runtime / "release")
+        self.addCleanup(os.close, release)
+        self.hold_slot(0, "--exclusive", end=self.runtime / "end", release=self.runtime / "release")
         self.env["INKWELL_HEAVY_WAIT_FILE"] = str(wait)
         jobs = [subprocess.Popen([str(HEAVY), "true"], env=self.env, stderr=subprocess.DEVNULL) for _ in range(2)]
-        self.assertEqual([j.wait(timeout=60) for j in jobs], [0, 0])  # both get a slot at their first poll, 5 s on
+        self.await_queued(wait, 2)
+        os.write(release, b"go\n")
+        self.assertEqual([j.wait(timeout=60) for j in jobs], [0, 0])  # each gets a slot at its next poll, 5 s on
         self.assertEqual(sorted(self.waits(wait)), sorted(str(j.pid) for j in jobs), "one pair of lines per call")
         wait.unlink()
         del self.env["INKWELL_HEAVY_WAIT_FILE"]
         self.hold_slot(10, "--exclusive")  # outlives the job's first poll: it is killed while still queued
         self.env["INKWELL_HEAVY_WAIT_FILE"] = str(wait)
         job = subprocess.Popen([str(HEAVY), "true"], env=self.env, stderr=subprocess.DEVNULL)
-        for _ in range(100):
-            if wait.exists() and wait.read_text().startswith("queued"):
-                break
-            time.sleep(0.1)
+        self.await_queued(wait, 1)
         job.terminate()
         self.assertEqual(job.wait(timeout=30), 143)
         self.assertEqual(list(self.waits(wait)), [str(job.pid)], "killed in the queue, the wait is closed")

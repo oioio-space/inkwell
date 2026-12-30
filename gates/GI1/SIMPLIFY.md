@@ -113,3 +113,19 @@ conflict resolution (`mise.toml` test:py list, `PROGRESS.md`, `docs/objectif-en-
 documents and gate) carry a newer mtime than this report, but the GI1 diff itself is unchanged: the review above
 still covers every GI1 line (`git diff 5cbdffbd` holds the same hunks as the reviewed `git diff 39b9c343` minus
 SB2b's own lines). No new finding; nothing applied.
+
+## Wait-file test fix after candidate gi1-1 (run 52771898102), 2026-12-30 16:55
+
+`test:py` failed on `heavy_cap_test.test_wait_file_closes_every_wait`: one of two jobs wrote no `queued` line. Root
+cause (Sonnet diagnosis, replayed by a blind Opus review): `hold_slot(…, "--exclusive")` returned once `slot-0.lock`
+was held while the exclusive holder takes the slots one by one (`heavy.sh:233-239`), so the first job could take the
+still-free `slot-1` at its first poll and never queue. Forced window (a scratch heavy.sh sleeping after each slot
+taken): old test red 20/20 and 3/3 with the CI signature, new test red 0/20; natural runs 0/30 idle, 0/20 under load.
+Change (`scripts/heavy_cap_test.py` only): the probe is on the last slot the holder takes; step two holds on a FIFO
+(`testwait.open_fifo`) until both `queued` lines exist instead of a one-second clock hold; `await_queued` replaces the
+inline poll and fails explicitly. Step three keeps its frozen TB2b form (`hold_slot(10, "--exclusive")`, required by
+`gates/TB2b.toml` `structure`, which exits 0 on this tree); a FIFO there too was tried and reverted for that reason.
+Review verdict ACCEPT, no must-fix; S1 (two guard overrides, in `gates/guard-overrides.json`) done; N1 (`release=`
+without `end=` would name a file `None`, pre-existing, no caller) left. `lint:clock` 0 problems, ledger counts
+unchanged. The diagnosis the brief suggested (the one-second hold too short for two start-ups) was measured and
+refuted: start-up to first poll 14 ms idle, 99 ms loaded at most.

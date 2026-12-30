@@ -5609,6 +5609,16 @@
       "id": "5d20af3db6af738946f4e328a8933e561f18fe4534728668bf382f6e6c724fe3",
       "reason": "scripts/guard_reid_test.py: gate dependency changed (GI1-6/7 cases: line-level findings left to a human, --new)",
       "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
+    },
+    {
+      "id": "cddf90611f9c4dd175cbd5f3cec6d36bd3087a9b0323efbea2154828f83eba4c",
+      "reason": "scripts/heavy_cap_test.py: gate dependency changed (candidate gi1-1 red: hold_slot probes the last slot the exclusive holder takes, step two of the wait-file test holds on a FIFO until both queued lines exist, await_queued fails explicitly; TB2b structure still passes)",
+      "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
+    },
+    {
+      "id": "80ce275bdd0d194c16cb540956803687f9bd4f8d8b8e75b714c54289ce69209a",
+      "reason": "scripts/heavy_cap_test.py: timeout expression rewritten: only the trailing comment of the jobs' wait line changed (each job now gets its slot at its next poll); the timeout= value itself is unchanged",
+      "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
     }
   ]
 }
