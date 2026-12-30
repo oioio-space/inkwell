@@ -5524,6 +5524,91 @@
       "id": "14011be753f1e6d1a8a7f0f2abca4030107e4e111101f8ec807394783098a79d",
       "reason": "scripts/vm_desktop_guest.py: gate dependency changed (SB2B-8: guest verbs overview, overview-app, control)",
       "decision": "docs/plans/2026-12-30-sb2b-sandbox-rest.md"
+    },
+    {
+      "id": "d09c6e6c43bd174899764249ca366dad8939857f180af26d407c748c0408bd27",
+      "reason": "mise.toml: gate dependency changed: mise task test:py (new refs to scripts/intact_hook_test.py and scripts/git_guard_test.py)",
+      "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
+    },
+    {
+      "id": "ee81e134dc40d7a2dae040a4204632d6de2eaccd9af7ddd98f0c522a1a8260f2",
+      "reason": "mise.toml: timeout expression removed or rewritten: test:py run line (two test files appended; the heavy.sh --timeout bound of the suite is unchanged)",
+      "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
+    },
+    {
+      "id": "fe83c451dc1c0bd032baa120910e744bd459677d8877beb865357c3529283ba9",
+      "reason": "scripts/block_done.py: gate dependency changed (GI1-3b: objective-row check through scripts/objective_row.py in the preflight and step 8)",
+      "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
+    },
+    {
+      "id": "566b7e5b17e872885005e7b9c5727d18e7b3cc420f492d587d233024b200c1b8",
+      "reason": "scripts/block_done_test.py: gate dependency changed (GI1-3b: PreflightTest gains the objective-row cases)",
+      "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
+    },
+    {
+      "id": "7755e7689f2e56a22b70940759e1389cf14cbb183fb09a5e12c9c2357266928d",
+      "reason": "scripts/candidate.sh: gate dependency changed (GI1-3: objective-row check before the push)",
+      "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
+    },
+    {
+      "id": "15c67e0c40edcf7842a3c1db7c9016468befc61aaa297c281a26216ff14a6767",
+      "reason": "scripts/candidate_test.py: gate dependency changed (GI1-3: the refusal pinned; fixture copies objective_row.py)",
+      "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
+    },
+    {
+      "id": "4602c3a03e104c57fa676be5e7641d821415c1323b8a3357d628369d9d2da040",
+      "reason": "scripts/ci_image_test.py: gate dependency changed (one fixture line: objective_row.py copied beside candidate.sh)",
+      "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
+    },
+    {
+      "id": "5f278c6b5aacda44ce80b5df713efbaa6082791959fd64c9be6c0a3b7eb817cc",
+      "reason": "scripts/commit_target_test.py: gate dependency changed (GI1-2: test_no_verify_and_non_commit_pass now pins the refusal of --no-verify, stricter)",
+      "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
+    },
+    {
+      "id": "353f14b78c233869948b1477f69fb0b3332d3bf38ddecae83d1a9ae543333085",
+      "reason": "scripts/gate.py: gate dependency changed (GI1-4 command_text for G-3, GI1-7..10 rehearsal order, full ids, yaml-lint logged check)",
+      "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
+    },
+    {
+      "id": "619a94e1e62e1438be918357cc87ec6fd5fd5114409c26b5202403d12e33ea1b",
+      "reason": "scripts/gate.py: gate machinery changed (GI1-4, GI1-7..10: see the plan's Rules; census over all gates unchanged: 26 unflagged legacy, 0 newly flagged)",
+      "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
+    },
+    {
+      "id": "959e38240bee4beacc84eaf8e9da3b5a564bfee16989354a71b5d34a9f1502bd",
+      "reason": "scripts/gate_pkgs_rule_test.py: gate dependency changed (GI1-4: 13 legacy lots leave the closed list; test_listed_gate_runs_with_hand_named_packages proves G-3 on command text)",
+      "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
+    },
+    {
+      "id": "f2f4ce72d6a4ca0c3b9ed246fcf8d7db491839b1f493994f4acec7a713dc03a0",
+      "reason": "scripts/gate_pkgs_rule_test.py: gate machinery changed (GI1-4 cases of the G-3 rule)",
+      "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
+    },
+    {
+      "id": "9bb892fdae5a39b1753df0ece2e4dfc953f0739fd1deef5e2a83e8373a1bef80",
+      "reason": "scripts/gate_pkgs_rule_test.py: timeout expression removed or rewritten: a G-3 fixture string (self.write(\"timeout # touch sentinel/ran # go test ./a ./b\")) rewritten as a real command case; no test bound involved",
+      "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
+    },
+    {
+      "id": "4b839d973758783b408245fb69a2c03199602a7d4f7a367b7090fc0ca0c858de",
+      "reason": "scripts/gate_rehearse_test.py: gate dependency changed (GI1-7..10: rehearsal order, full ids, yaml-lint logged, not-rehearsed lines)",
+      "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
+    },
+    {
+      "id": "de2da0bf58019663353240756c2512a5dc441d84508e58f85fe75bce9383a0b4",
+      "reason": "scripts/gate_rehearse_test.py: gate machinery changed (GI1-7..10 cases)",
+      "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
+    },
+    {
+      "id": "f6f91a0d922cfa2085540ed706db0c5948e957d5f717fb4b6c57175a2d821213",
+      "reason": "scripts/guard_reid.py: gate dependency changed (GI1-7 --new: gate dependency changed of new files only; one cover())",
+      "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
+    },
+    {
+      "id": "5d20af3db6af738946f4e328a8933e561f18fe4534728668bf382f6e6c724fe3",
+      "reason": "scripts/guard_reid_test.py: gate dependency changed (GI1-6/7 cases: line-level findings left to a human, --new)",
+      "decision": "docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md"
     }
   ]
 }

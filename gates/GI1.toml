@@ -1,0 +1,103 @@
+# GI1 (light, tooling): the freeze guard, the rehearsal and the hooks fail early and raise no false alarm
+# (docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md, rules GI1-1..GI1-10). Red on the base for the right reason:
+# the named tests are absent. No protocol package (no gremlins), no hot path of CLAUDE.md (no benchstat), no
+# interface change (no walkthrough). DRAFT: not frozen.
+# Caps (G-1): 20 + 120 + (60 + 60) + 60 + 60 + 180 + 20 = 580 s <= 600 s (max_minutes 10).
+raw_results = ["docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md", "gates/GI1/*", "gates/guard-overrides.json"]
+max_minutes = 10
+
+[[criteria]]
+# The specification: the requirement, the measured state of the eight items, the rules and the sources.
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2026-12-30-gi1-freeze-guard-hygiene.md")
+t = p.read_text() if p.is_file() else ""
+need = ["**Requirement.**", "## Why", "## The eight items", "## Rules", "## Rule to cases", "## Research", "## Scope",
+        "## Not confirmed"] + [f"**GI1-{n}**" for n in ("1", "2", "2b", "3", "3b", "4", "6", "7", "8", "9", "10")]
+miss = [h for h in need if h not in t]
+sys.exit(f"GI1 plan: {p} lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# One named test per rule, each run alone and required to pass (none skipped), and the two new test files wired into
+# test:py so that they keep running after the block.
+id = "tests"
+expect = "red"
+red_because = "GI1 tests: absent \\["
+command = '''./scripts/heavy.sh --timeout -k 10 120 python3 -I - <<'PY'
+import pathlib, sys, tomllib, unittest
+sys.path.insert(0, "scripts")
+NEED = """
+intact_hook_test.GateIntact.test_an_added_gate_is_silent
+intact_hook_test.GateIntact.test_a_changed_removed_or_renamed_committed_gate_is_reported
+git_guard_test.GitGuard.test_commit_bypasses_are_refused
+git_guard_test.GitGuard.test_forced_pushes_are_refused
+git_guard_test.GitGuard.test_ordinary_commands_and_quoted_text_pass
+git_guard_test.GitGuard.test_claude_and_codex_run_the_guard
+git_guard_test.PrePushForce.test_main_is_never_rewritten_or_deleted
+candidate_test.Candidate.test_a_block_without_its_objective_row_is_refused_before_the_push
+block_done_test.PreflightTest.test_the_objective_row_is_checked_before_the_long_steps
+gate_pkgs_rule_test.PackageRuleTests.test_rule_g3_reads_command_text_only
+guard_reid_test.Cover.test_a_raised_timeout_is_left_to_a_human
+guard_reid_test.Cover.test_a_second_skip_is_left_to_a_human
+guard_reid_test.NewFiles.test_new_covers_the_files_the_block_creates_and_nothing_else
+gate_rehearse_test.Rehearsal.test_a_failed_guard_stops_before_the_criteria
+gate_rehearse_test.Rehearsal.test_guard_findings_are_printed_whole
+gate_rehearse_test.Rehearsal.test_a_yaml_lint_failure_stops_before_the_criteria
+""".split()
+absent, failed = [], []
+for name in NEED:
+    loader = unittest.TestLoader()
+    suite = loader.loadTestsFromName(name)
+    if loader.errors:
+        absent.append(name)
+        continue
+    result = unittest.TestResult()
+    suite.run(result)
+    if result.testsRun != 1 or result.errors or result.failures or result.skipped:
+        failed.append((name, [t[1][-400:] for t in result.errors + result.failures]))
+run = tomllib.loads(pathlib.Path("mise.toml").read_text())["tasks"]["test:py"]["run"]
+# Paths built here: written whole, a file that does not exist yet fails gate-guard's self-test on the base.
+unwired = [f for f in (f"scripts/{m}_test.py" for m in ("intact_hook", "git_guard")) if f not in " ".join(run)]
+if absent or failed or unwired:
+    sys.exit(f"GI1 tests: absent {absent}, failed {failed}, not in test:py {unwired}")
+print(f"GI1 tests: {len(NEED)} passed")
+PY'''
+
+[[criteria]]
+# The guard's and the runner's own self-tests stay green: GI1 edits scripts/gate.py.
+id = "self-test"
+expect = "pass"
+command = '''./scripts/heavy.sh --timeout -k 10 60 python3 -I scripts/gate-guard.py --self-test && ./scripts/heavy.sh --timeout -k 10 60 python3 -I scripts/gate-selftest.py'''
+
+[[criteria]]
+# The new tests make no timing claim and declare no timeout (TB1).
+id = "clock-lint"
+expect = "pass"
+command = '''timeout -k 10 60 mise run lint:clock'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py GI1'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/GI1/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Applied", "## Set aside", "## Verified") if h not in t]
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in t.splitlines()):
+    miss.append("Reviewer: line")
+sys.exit(f"GI1 simplify-report: {p} lacks {miss}" if miss else 0)
+PY'''
