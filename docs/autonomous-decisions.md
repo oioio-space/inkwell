@@ -1903,3 +1903,39 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
 - **Owner decision (2026-12-30, 09:43, « AMD puis arm »)**: W69 is guaranteed on amd64 for R1; arm64 (SB2a2) comes
   right after R1. `docs/exigences.md` W69 and the R1 item of `PROGRESS.md` record it; the arm64 package's release
   notes keep saying the engine is refused there until SB2a2.
+
+## 2026-12-30 — SB2p retrospective: durations, the rehearsal guard, the lost rehearsals, what each one became
+
+- Decision: SB2p's retrospective (rule « Amélioration continue ») records the durations, the review rounds, the
+  slips and the artefact each one became. The block closes with the freeze commit `7a85fe83` (09:47), the witness
+  commit `ac570778` (10:18), `done --skip-gate` green (10:35), candidate run 52722470752 green (10:58, the new
+  host job `stock-window` passed on a stock `ubuntu-24.04` runner) and the full gate `mise run gate -- SB2p` green.
+- Durations (CET, 2026-12-30): measurements (two probe runs, hand-driven VM) 06:30 to 08:00; specification and two
+  blind reviews 07:00 to 08:30; first rehearsal failed at 08:30 (FR1 witness rule: the red criteria must be green on
+  the prototype before the freeze); implementation by four Sonnet workers 08:30 to 09:20, with Go, packaging and VM
+  blind reviews and their fixes; `/simplify` parts 1 to 3; freeze docs. Two rehearsals were lost: the guard overrides
+  for the block's new scripts (ids computed against the B+D commit) and a `yamlfmt` rejection. Freeze at 09:47; blind
+  re-review at 09:52 (REJECT, M1: the language server's stdin was an `io.Pipe`); fixes; witness 10:18; `done` 10:35;
+  candidate 10:35 to 10:58; full gate after.
+- Result: the window opens on a stock Ubuntu 24.04 once the profile is installed; without it, no window (measured,
+  `gates/SB2p/PROBE.md`). Mutant Mu1 (same profile without `userns`) opens no window, so the `userns` rule is
+  necessary. `inkwell --check` is 0.9 s with the cause; before the fix it hung 60 s.
+- Slip (a): the first rehearsal ran the criteria before the B+D guard, and a finding line truncated the first id to 5
+  hex characters. Artefact: the rehearsal runs the B+D guard first and prints full ids; filed under GI1 (automation
+  of guard overrides), which also owns slip (b).
+- Slip (b): `yamlfmt -lint` was not in the pre-rehearsal checklist; pregate's `lint:yaml` caught it later, and the
+  second rehearsal was lost. Artefact: `yamlfmt -lint` goes into the pre-rehearsal checklist; filed under GI1.
+- Slip (c): a fix applied by a Sonnet worker after a REJECT review went to the witness without an Opus re-review; the
+  re-review found M1. Artefact: rule line for the block briefs: « a fix made by a worker after a REJECT review is
+  re-reviewed by Opus before the witness commit ». The rule lives in this entry until the briefs get a home; it is
+  not duplicated elsewhere.
+- Slip (d): the test suite stayed green while `--check` hung, because no test killed the process. Artefact: a
+  death-of-process test now exists beside the language-server stdin fix (done).
+- Deviation kept as proof, not a slip: the re-review found a defect outside the block (the language-server stdin was
+  an `io.Pipe`, so a dead tinymist went unnoticed until the next write). Fixed in the block with `os.Pipe`.
+- Model use: Sonnet for the four implementation workers and the fixes; Opus for the blind reviews and `/simplify`;
+  Haiku for the close-out; the integrator for the freeze, witness and gate.
+- Left open, filed as the next blocks: SB2b (rest of SB2: the memory-scope check on a GNOME overview launch by hand,
+  the two security defects); SB2t (the `.tar.gz` and other unpackaged builds do not open a window on a stock Ubuntu
+  24.04; `ADR 0044` and the release notes say so until SB2t decides); SB2a2 (arm64, after R1).
+- Next, in the order « Ordre en vigueur depuis le 2026-12-30 »: SB2b, then FM1 (rest), SR1, PEO1.
