@@ -5409,6 +5409,56 @@
       "id": "217d4dec50fd6cc9025d004cfdfc8db830ca5dfefb170aa220dbf1ba2e05c256",
       "reason": "scripts/gate_rehearse_test.py: timeout expression removed or rewritten: self.freeze(deferred + criterion(\"bench\", \"timeout # true\", extra=\"exclusive = true\\n\")): block TY1 (code review S3) makes the test command name `heavy.sh --exclusive` after a green `timeout 20 true`, so the green-exit half of unlocked_measurement stays tested; the 20 s bound is unchanged",
       "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
+    },
+    {
+      "id": "683176ac2affe97544c6d828f32132e3fc5490e80f7efe39a0ce45fe06e08d9d",
+      "reason": ".github/workflows/sandbox-probe.yml: timeout increased: timeout-minutes: #: block SB2p adds the hand-dispatched probe job stock-window (new job, timeout-minutes 20, the same bound as its sibling probe job); nothing existing is relaxed, the job asserts nothing and only records how the installed .deb behaves on a stock runner (gates/SB2p/PROBE.md).",
+      "decision": "docs/plans/2026-12-30-sb2p-apparmor-package.md"
+    },
+    {
+      "id": "c7e0daddf565a2fdc53ce950e4739d197799fb8ac21ffececb6ebc91aa8345c1",
+      "reason": "internal/selfcheck/selfcheck_test.go: added test skip: block SB2p's runReal skips the real self-check only when this machine refuses the sandbox (sidecar.ErrSandboxRefused: arm64 until SB2a2, or no isolation at all), the environment skip the sidecar tests already use; on the machine of the gate's self-check criterion the sandbox holds and the test runs in full (gates/SB2p/FREEZE.md, 25 s), and the stock-window criteria prove the installed package on the runner.",
+      "decision": "docs/plans/2026-12-30-sb2p-apparmor-package.md"
+    },
+    {
+      "id": "b72dde9b7e6fa3b2485cabea9b9e30a9d47c6646dd4093e1398f3df21181f309",
+      "reason": "mise.toml: gate dependency changed: mise task test:py: block SB2p adds scripts/stock_window_check_test.py (the checker's tests, criterion checker) to the test:py list; nothing is removed.",
+      "decision": "docs/plans/2026-12-30-sb2p-apparmor-package.md"
+    },
+    {
+      "id": "37ec2f4f0951af1e5c35301bd5c46e6e8ed4ded3daf9795549b7987056ab8005",
+      "reason": "mise.toml: timeout expression removed or rewritten: the same addition of scripts/stock_window_check_test.py to the test:py list; the heavy.sh caps of the entry are unchanged, only the file list grows.",
+      "decision": "docs/plans/2026-12-30-sb2p-apparmor-package.md"
+    },
+    {
+      "id": "867c8581e8e968bb92b0fd6060da27015788fb8b4e88472ef2f5ea1c8d641b62",
+      "reason": ".github/workflows/ci.yml: timeout increased: timeout-minutes: #: block SB2p adds the host job stock-window (new job on a stock ubuntu-24.04 runner: timeout-minutes 20 for the job, 15 for the recording step, 2 for the judgement), which installs the built .deb and judges the raw facts with scripts/stock_window_check.py (criteria stock-window, stock-engine, matrix, mutants); no existing job or step is relaxed.",
+      "decision": "docs/plans/2026-12-30-sb2p-apparmor-package.md"
+    },
+    {
+      "id": "a64de296e0e859b9cf6b2bed8341f42fa24032c2b2b7bc9cd631860db03d7fa6",
+      "reason": "scripts/stock-window-probe.sh: gate dependency changed: block SB2p creates this file, the recorder of the stock-window job (raw facts only, no verdict); against the freeze commit it is a new dependency of the block's own gate (gates/SB2p.toml), written in the witness commit as the FR1 rule requires; no other gate depends on it.",
+      "decision": "docs/plans/2026-12-30-sb2p-apparmor-package.md"
+    },
+    {
+      "id": "8d1da58e6f56a7c5f7a2192d0393c5887c71a8cf8e6e936a89e42a10363417eb",
+      "reason": "scripts/stock_window_check.py: gate dependency changed: block SB2p creates this file, the checker that judges the raw facts (criteria checker, stock-window, stock-engine, matrix, mutants, vm-desktop); against the freeze commit it is a new dependency of the block's own gate (gates/SB2p.toml), written in the witness commit as the FR1 rule requires; no other gate depends on it.",
+      "decision": "docs/plans/2026-12-30-sb2p-apparmor-package.md"
+    },
+    {
+      "id": "a6c4788cae56496cd9628dae08d3cbc5eaa6648256ca2549a4b97235e13c99a0",
+      "reason": "scripts/stock_window_check_test.py: gate dependency changed: block SB2p creates this file, the checker's own tests (criterion checker); against the freeze commit it is a new dependency of the block's own gate (gates/SB2p.toml), written in the witness commit as the FR1 rule requires; no other gate depends on it.",
+      "decision": "docs/plans/2026-12-30-sb2p-apparmor-package.md"
+    },
+    {
+      "id": "70f96656614616a8ebbada850029ac364ed8cf1b85bcf90531eea8ec049f0098",
+      "reason": "scripts/vm-desktop.sh: gate dependency changed: block SB2p creates this file, the desktop VM driver (criterion vm-desktop); against the freeze commit it is a new dependency of the block's own gate (gates/SB2p.toml), written in the witness commit as the FR1 rule requires; no other gate depends on it.",
+      "decision": "docs/plans/2026-12-30-sb2p-apparmor-package.md"
+    },
+    {
+      "id": "f70c4efdaf0eec236589a48e12409c89f3cbc014f8ec068a9b074dece023a84c",
+      "reason": ".github/workflows/sandbox-probe.yml: timeout increased: timeout-minutes: #: against the freeze commit, block SB2p's witness retires the hand-dispatched probe job stock-window (commits 075fa398 and 1a8cca93, used for the measurements PRE-1 to PRE-6 of gates/SB2p/PROBE.md) now that the ci.yml job stock-window asserts the same facts on every run; the criterion ci-job refuses a leftover probe job. The removal of its timeout-minutes lines relaxes nothing.",
+      "decision": "docs/plans/2026-12-30-sb2p-apparmor-package.md"
     }
   ]
 }

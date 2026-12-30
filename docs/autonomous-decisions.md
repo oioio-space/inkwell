@@ -1876,3 +1876,27 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
 - Slip (d): the stale T7 and T7b comments of `own-actor.test.ts` had no owner until the review (S3) gave them to CL2.
 - Model use: Opus for the two blind review rounds and `/simplify`; Sonnet for the specification and the fixes; Haiku
   for REVIEW.md and this close-out; the integrator for one-line fixes (S6, N8, N9, the COH1 line).
+
+## 2026-12-30 — SB2p: the W69 gap and the arm64 question
+
+- Choice: open block SB2p (the id ADR 0044 point 6 already planned) as the first product block after CL2, at
+  complete rigour. Scope: the dossier § 3 list (AppArmor profile as a conffile of the `.deb`; `postinstall` and
+  `preremove` load and unload it, both inert without `apparmor_parser` or the file; headless self-check
+  `inkwell --check`; host-runner job `stock-window`; install matrix; a QEMU desktop VM on this
+  machine). First, a 10-minute smoke of `stock-window` on GitHub's `ubuntu-24.04` host runner, to reproduce the
+  suspected window failure before any criterion is frozen.
+- Reason: W69 is an R1 criterion. SB2a1 proved the engine (tier F on stock amd64, job `sandbox-stock`), but no job
+  installs the `.deb`, opens the window, or compiles under the restriction. WebKitGTK 6.0's always-on bubblewrap
+  sandbox needs a user namespace, which stock 24.04 refuses to unprofiled programs (dossier § 0.2; the cited sources
+  are the WebKitGTK migration guide, LP #2046477, and two nsgo issues; not yet measured on inkwell).
+- Result (2026-12-30, `gates/SB2p/PROBE.md`): measured on inkwell. Without a profile the installed `.deb` opens no
+  window (runner and desktop VM); with the candidate profile installed by hand it opens one in both.
+- Alternatives set aside: profile plus `stock-window` only, with the VM left to the owner's session. It does not meet
+  W69's wording ("vraie machine ou machine virtuelle"). Keeping the podman smoke with `WEBKIT_DISABLE_SANDBOX`: it
+  proves nothing about the restriction.
+- **Owner decision pending** (it changes a promise, outside my list): W69 for R1 is amd64 only, or SB2a2 moves before
+  R1. Facts: releases ship an arm64 `.deb` (`release.yml`, `ubuntu-24.04-arm`; `README.md`) carrying the profile,
+  while CI builds none, so SB2p cannot prove anything on arm64; SB2a2 proves the arm64 window and engine, and until
+  then the arm64 package's release notes say the engine is refused there. My recommendation: amd64 only for R1, SB2a2
+  right after, because the arm64 sidecars need their own sandbox proof (another block) and R1's testing machine is
+  amd64. Until the owner answers, SB2p proves the window and the engine on amd64 only.

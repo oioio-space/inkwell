@@ -332,6 +332,10 @@ Ubuntu without the package (a build, an archive, an AppImage) is no preview at a
 the kernel's own, the level of the Landlock-and-seccomp confinement used where namespaces are unavailable. Packaged
 Ubuntu runs in N (point 6).
 
+**Correction (2026-12-30, SB2p)**, point 5: a build or an archive on a stock Ubuntu 24.04 gets no preview, because the
+application's window itself does not open there (WebKitGTK's bubblewrap sandbox is refused; measured,
+`gates/SB2p/PROBE.md`). Tier F still serves the engine; the window of the `.tar.gz` archive is block SB2t.
+
 ### 6. Ubuntu: the package allows the namespaces (measured form)
 
 The .deb installs `/etc/apparmor.d/inkwell` as a configuration file:
@@ -354,6 +358,11 @@ profile inkwell /usr/bin/inkwell flags=(unconfined) {
 anywhere else runs in F (measured on the runner: refused today, F after SB2a). The .rpm ships no profile: Fedora's
 SELinux lets `unconfined_t` create user namespaces (measured on Fedora 45 here; the policy of other SELinux distributions
 is not measured).
+
+**Correction (2026-12-30, SB2p)**, point 6: the unload moves from `postremove.sh` to a new `preremove.sh`, since after
+a purge the file `apparmor_parser -R` reads is gone; `postremove.sh` unloads by name on purge only. « A binary anywhere
+else runs in F » holds for the engine, not for the window: see the note on point 5. Plan:
+`docs/plans/2026-12-30-sb2p-apparmor-package.md`.
 
 **The widening, accepted explicitly (decision D9).** The profile is `unconfined` plus `userns`: it removes Ubuntu's
 restriction for `/usr/bin/inkwell` and everything it starts, before any confinement of ours. Beyond our sandbox this
@@ -408,6 +417,9 @@ focus back to « Détails ».
   stock runner becomes a permanent proof.
 - Bad: two tiers to test for ever; an Ubuntu-only packaging file; F's kernel surface; N always pays for the network
   namespace and the tmpfs even where a run does not need them.
+
+**Correction (2026-12-30, SB2p)**, Consequences: « Ubuntu 24.04 works packaged (N) and unpackaged (F) » is proved for
+the engine only; unpackaged, the window does not open there (block SB2t).
 
 ## Residuals
 

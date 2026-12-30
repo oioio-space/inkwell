@@ -1,0 +1,294 @@
+# SB2p (complete: the sandbox boundary; requirement W69, an R1 criterion): the .deb ships, loads and unloads the
+# AppArmor profile of ADR 0044 point 6, the installed binary checks itself (`inkwell --check`), and the installed
+# package is proved on a stock Ubuntu 24.04 (CI host job `stock-window`, and a desktop VM on this machine).
+# Plan: docs/plans/2026-12-30-sb2p-apparmor-package.md (decision table, ids SB2P-*, VM-*).
+# Red on the base for the right reason: ci-job, docs, package, self-check and checker find no job, no option, no
+# profile, no test and no checker. plan, ux and clock-lint pass on the base. The other criteria read the candidate run
+# (gates/SB2p/GITHUB.md) or run after it. The stock and VM verdicts are recomputed by scripts/stock_window_check.py
+# from the raw facts of the run, never read from a line the script under test wrote. No nested
+# gate, no protocol package (no gremlins), no hot path of CLAUDE.md (no benchstat).
+# Measured before the freeze (gates/SB2p/PROBE.md, PRE-1 to PRE-6): the profile's effect, Mu1, the desktop VM's
+# durations (hence the vm-desktop cap of 600 s) and the magenta count (hence the checker's threshold of 100000).
+# Caps (G-1): 3 * 20 + (600 + 120) + 420 + 300 + 4 * (120 + 30) + (120 + 30 + 600) + 20 + 2 * 60 + 60 + 180 + 20
+# = 3250 s <= 3900 s; the margin covers slot and idle waits.
+raw_results = ["gates/SB2p/*", "docs/plans/2026-12-30-sb2p-apparmor-package.md", "docs/objectif-en-cours.md"]
+max_minutes = 65
+
+[[criteria]]
+# The specification: the decision table, every assertion id, the profile text, the sources.
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2026-12-30-sb2p-apparmor-package.md")
+t = p.read_text() if p.is_file() else ""
+need = ["## Decision table", "<!-- profile -->", "<!-- /profile -->", "## Out of scope", "## Owner decision",
+        "## Durations and caps", "## Sources", "Not confirmed"]
+need += [f"SB2P-{n}" for n in ("W0", "W1", "W2", "W3", "E1", "E2", "E3", "Mu1", "Mu2", "Mu3", "Mu4")]
+need += [f"SB2P-M{n}" for n in range(1, 10)] + [f"VM-{n}" for n in "RNWPBC"]
+miss = [h for h in need if h not in t]
+sys.exit(f"SB2p plan: {p} lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# Plan (d): the job runs on the stock host after desktop-pkg, through the probe script's assertion mode, and keeps
+# its results. The job's verdict itself is read from the run (stock-window, stock-engine, matrix, mutants).
+id = "ci-job"
+expect = "red"
+red_because = "SB2p ci-job: no job stock-window"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+t = pathlib.Path(".github/workflows/ci.yml").read_text()
+m = re.search(r"(?ms)^  stock-window:\n(.*?)(?=^  (?:# |[a-z0-9-]+:\n)|\Z)", t)
+if not m:
+    sys.exit("SB2p ci-job: no job stock-window in ci.yml")
+job = m[1]
+need = ["needs: desktop-pkg", "runs-on: ubuntu-24.04\n", "timeout-minutes:", "name: desktop-packages",
+        "scripts/stock-window-probe.sh --assert", "name: stock-window", "scripts/stock_window_check.py"]
+miss = [n for n in need if n not in job]
+bad = [n for n in ("container:", "WEBKIT_DISABLE", "continue-on-error") if n in job]
+if "\n  stock-window:\n" in pathlib.Path(".github/workflows/sandbox-probe.yml").read_text():
+    bad.append("the probe job stock-window is still in sandbox-probe.yml")
+sys.exit(f"SB2p ci-job: lacks {miss}, holds {bad}" if miss or bad else 0)
+PY'''
+
+[[criteria]]
+# Plan (b) and (c) and the decision table: the man page names --check and says « person »; ADR 0044 says the unload
+# happens in preremove and carries the dated corrections of points 5, 6 and Consequences.
+id = "docs"
+expect = "red"
+red_because = "SB2p docs: .*--check"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+man = pathlib.Path("build/linux/inkwell.1").read_text()
+adr = pathlib.Path("docs/adr/0044-sandbox-tiers.md").read_text()
+bad = []
+if "\\-\\-check" not in man:
+    bad.append("build/linux/inkwell.1 lacks --check")
+if "the user" in man or "of the user" in man:
+    bad.append("build/linux/inkwell.1 says « the user », not « the person »")
+if "preremove" not in adr:
+    bad.append("ADR 0044 point 6 does not say preremove")
+if adr.count("**Correction (2026-12-30, SB2p)**") < 3:
+    bad.append("ADR 0044 lacks a dated correction on point 5, point 6 or Consequences")
+sys.exit(f"SB2p docs: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Plan (a) and (b), rules « conffile of the .deb only » and « the parser accepts it »: the built packages. The source
+# profile equals the plan's block; the .deb lists it in conffiles with that content and has a prerm; the .rpm has no
+# apparmor file; Ubuntu 24.04's apparmor_parser accepts the shipped file.
+id = "package"
+expect = "red"
+red_because = "SB2p package: build/linux/apparmor/inkwell is absent"
+command = '''set -eu
+test -f build/linux/apparmor/inkwell || { echo "SB2p package: build/linux/apparmor/inkwell is absent"; exit 1; }
+python3 -I - <<'PY'
+import pathlib, sys
+t = pathlib.Path("docs/plans/2026-12-30-sb2p-apparmor-package.md").read_text()
+want = t.split("<!-- profile -->\n```\n", 1)[1].split("```\n<!-- /profile -->", 1)[0]
+if pathlib.Path("build/linux/apparmor/inkwell").read_text() != want:
+    sys.exit("SB2p package: build/linux/apparmor/inkwell differs from the plan's profile")
+PY
+scripts/heavy.sh --timeout -k 10 600 mise run pkg:build
+rpm_files=$(rpm -qlp dist/*.x86_64.rpm)
+case "$rpm_files" in *apparmor*) echo "SB2p package: the .rpm ships an apparmor file"; exit 1 ;; esac
+timeout -k 10 120 podman run --rm -v "$PWD/dist:/pkg:ro,z" -v "$PWD/build/linux/apparmor:/src:ro,z" \
+  docker.io/library/ubuntu:24.04 bash -euc '
+apt-get update -qq >/dev/null
+DEBIAN_FRONTEND=noninteractive apt-get install -y -qq apparmor >/dev/null
+dpkg-deb -e /pkg/*_amd64.deb /tmp/control
+dpkg-deb -x /pkg/*_amd64.deb /tmp/data
+grep -qx /etc/apparmor.d/inkwell /tmp/control/conffiles || { echo "SB2p package: not a conffile"; exit 1; }
+test -x /tmp/control/prerm || { echo "SB2p package: no prerm"; exit 1; }
+cmp /src/inkwell /tmp/data/etc/apparmor.d/inkwell || { echo "SB2p package: shipped profile differs"; exit 1; }
+apparmor_parser -Q -K -T /tmp/data/etc/apparmor.d/inkwell'
+'''
+
+[[criteria]]
+# Plan (c), the self-check: the one tier mapping, the verdict table, the real sidecars, no write in the person's
+# cache, no launch effect, extra arguments refused, --help.
+id = "self-check"
+expect = "red"
+red_because = "SB2p self-check: .*'TestRunRealSidecars': 'absent'"
+command = '''set -eu
+mkdir -p .task/sb2p
+rm -f .task/sb2p/check.json
+rc=0
+names='TestModeOf|TestRunReportsTierAndVerdict|TestRunRealSidecars|TestRunLeavesTheUserCacheUntouched'
+names="$names|TestCheckRunsBeforeTheProfile|TestCheckRejectsExtraArguments|TestHelpNamesCheck"
+scripts/heavy.sh --timeout -k 10 420 go test -json -race -count=1 -run "^($names)\$" \
+  ./internal/typst ./internal/selfcheck ./cmd/inkwell > .task/sb2p/check.json || rc=$?
+python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+status = {}
+for line in pathlib.Path(".task/sb2p/check.json").read_text().splitlines():
+    if line.startswith("{"):
+        e = json.loads(line)
+        if e.get("Test") and e.get("Action") in ("pass", "fail", "skip"):
+            status[e["Test"]] = e["Action"]
+need = ["TestModeOf", "TestRunReportsTierAndVerdict", "TestRunRealSidecars", "TestRunLeavesTheUserCacheUntouched",
+        "TestCheckRunsBeforeTheProfile", "TestCheckRejectsExtraArguments", "TestHelpNamesCheck"]
+bad = {n: status.get(n, "absent") for n in need if status.get(n) != "pass"}
+other = {n: s for n, s in status.items() if s != "pass" and n not in bad}
+if bad or other or sys.argv[1] != "0":
+    sys.exit(f"SB2p self-check: exit {sys.argv[1]}, named {bad}, subtests {other}")
+PY'''
+
+[[criteria]]
+# Plan (d), « the verdict is not the script's »: the checker accepts a true record and refuses each false one; its
+# test file runs in test:py.
+id = "checker"
+expect = "red"
+red_because = "SB2p checker: scripts/stock_window_check.py is absent"
+command = '''set -eu
+test -f scripts/stock_window_check.py || { echo "SB2p checker: scripts/stock_window_check.py is absent"; exit 1; }
+grep -q 'scripts/stock_window_check_test.py' mise.toml || { echo "SB2p checker: its tests are not in test:py"; exit 1; }
+mkdir -p .task/sb2p
+rc=0
+scripts/heavy.sh --timeout -k 10 300 python3 -m unittest -v scripts/stock_window_check_test.py \
+  > .task/sb2p/checker.log 2>&1 || rc=$?
+python3 -I - "$rc" <<'PY'
+import pathlib, re, sys
+log = pathlib.Path(".task/sb2p/checker.log").read_text()
+passed = set(re.findall(r"(?m)^(test_\w+) \(.*\)(?:\n.*?)? \.\.\. ok$", log))
+need = ["test_accepts_true_record", "test_refuses_missing_fact", "test_refuses_lifted_sysctl",
+        "test_refuses_unlabelled_webprocess", "test_refuses_shared_userns", "test_refuses_no_bwrap_ancestor",
+        "test_refuses_blank_screen", "test_refuses_window_in_negative_control", "test_refuses_wrong_tier",
+        "test_refuses_profile_loaded_before_row", "test_refuses_surviving_mutant", "test_refuses_x11_session",
+        "test_refuses_magenta_before_edit", "test_refuses_foreign_fixture", "test_refuses_mutant_not_run",
+        "test_refuses_negative_control_not_run", "test_refuses_gdk_backend_in_vm"]
+bad = [n for n in need if n not in passed]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"SB2p checker: exit {sys.argv[1]}, not passed {bad}")
+PY'''
+
+[[criteria]]
+# Plan (d), W1-W3 and W0: under the restriction the installed package opens a window, runs WebKit in its own sandbox
+# under the profile and renders the preview; without the profile no window opens.
+id = "stock-window"
+expect = "after-candidate"
+command = '''set -eu
+test -f gates/SB2p/GITHUB.md || { echo "SB2p stock-window: gates/SB2p/GITHUB.md is absent"; exit 1; }
+run=$(sed -n 's/^run: //p' gates/SB2p/GITHUB.md | tail -n 1)
+mkdir -p .task/sb2p
+d=$(mktemp -d .task/sb2p/art.XXXXXX)
+timeout -k 10 120 gh run download "$run" -R oioio-space/inkwell -n stock-window -D "$d"
+timeout -k 5 30 python3 -I scripts/stock_window_check.py "$d" SB2P-W1 SB2P-W2 SB2P-W3 SB2P-W0'''
+
+[[criteria]]
+# Plan (d), E1-E3 and ADR 0044 point 6: tier N with the profile, F without it and from a copy, both still compiling
+# and completing.
+id = "stock-engine"
+expect = "after-candidate"
+command = '''set -eu
+test -f gates/SB2p/GITHUB.md || { echo "SB2p stock-engine: gates/SB2p/GITHUB.md is absent"; exit 1; }
+run=$(sed -n 's/^run: //p' gates/SB2p/GITHUB.md | tail -n 1)
+mkdir -p .task/sb2p
+d=$(mktemp -d .task/sb2p/art.XXXXXX)
+timeout -k 10 120 gh run download "$run" -R oioio-space/inkwell -n stock-window -D "$d"
+timeout -k 5 30 python3 -I scripts/stock_window_check.py "$d" SB2P-E1 SB2P-E2 SB2P-E3'''
+
+[[criteria]]
+# Plan (e), the decision table's cells: install, both upgrades, remove, reinstall, purge, restriction off, refused
+# load, purge after a restart. Each row starts purged and asserted not loaded.
+id = "matrix"
+expect = "after-candidate"
+command = '''set -eu
+test -f gates/SB2p/GITHUB.md || { echo "SB2p matrix: gates/SB2p/GITHUB.md is absent"; exit 1; }
+run=$(sed -n 's/^run: //p' gates/SB2p/GITHUB.md | tail -n 1)
+mkdir -p .task/sb2p
+d=$(mktemp -d .task/sb2p/art.XXXXXX)
+timeout -k 10 120 gh run download "$run" -R oioio-space/inkwell -n stock-window -D "$d"
+timeout -k 5 30 python3 -I scripts/stock_window_check.py "$d" SB2P-M1 SB2P-M2 SB2P-M3 SB2P-M4 \
+  SB2P-M5 SB2P-M6 SB2P-M7 SB2P-M8 SB2P-M9'''
+
+[[criteria]]
+# Plan (g): the stock assertions go red on each broken package. The checker says « ok SB2P-Mun » only when the
+# mutant started unloaded and its one named assertion, recomputed from its facts, is red.
+id = "mutants"
+expect = "after-candidate"
+command = '''set -eu
+test -f gates/SB2p/GITHUB.md || { echo "SB2p mutants: gates/SB2p/GITHUB.md is absent"; exit 1; }
+run=$(sed -n 's/^run: //p' gates/SB2p/GITHUB.md | tail -n 1)
+mkdir -p .task/sb2p
+d=$(mktemp -d .task/sb2p/art.XXXXXX)
+timeout -k 10 120 gh run download "$run" -R oioio-space/inkwell -n stock-window -D "$d"
+timeout -k 5 30 python3 -I scripts/stock_window_check.py "$d" SB2P-Mu1 SB2P-Mu2 SB2P-Mu3 SB2P-Mu4'''
+
+[[criteria]]
+# Plan (f): a real desktop session in a VM on this machine, with the candidate run's own .deb, including the machine
+# after a restart. The base image is prepared once, outside the gate (scripts/vm-desktop.sh prepare). The output folder
+# is emptied first: no record of an earlier run counts. Cap 600 s (PRE-3: 93 s for a run with a restart; VM-C and
+# --check are added by step 2). VM-P and VM-W are judged on a project the application creates and that is then edited
+# from outside, never a hand-written one (a false proof, PRE-5): under 1000 magenta pixels before the edit and at least
+# 100000 after it (PRE-6: 235575 and 240345 measured, a white page or no window gives 0).
+id = "vm-desktop"
+expect = "after-candidate"
+exclusive = true
+command = '''set -eu
+test -f scripts/vm-desktop.sh || { echo "SB2p vm-desktop: scripts/vm-desktop.sh is absent"; exit 1; }
+test -f gates/SB2p/GITHUB.md || { echo "SB2p vm-desktop: gates/SB2p/GITHUB.md is absent"; exit 1; }
+run=$(sed -n 's/^run: //p' gates/SB2p/GITHUB.md | tail -n 1)
+rm -rf gates/SB2p/vm
+mkdir -p .task/sb2p gates/SB2p/vm
+d=$(mktemp -d .task/sb2p/pkg.XXXXXX)
+timeout -k 10 120 gh run download "$run" -R oioio-space/inkwell -n desktop-packages -D "$d"
+scripts/heavy.sh --exclusive --timeout -k 10 600 scripts/vm-desktop.sh run "$d/dist" gates/SB2p/vm
+timeout -k 5 30 python3 -I scripts/stock_window_check.py gates/SB2p/vm VM-R VM-N VM-W VM-P VM-B VM-C'''
+
+[[criteria]]
+# No sentence of the interface changes (plan (c): --check is a command line with fixed lines), so no walkthrough. A
+# frontend change in this block turns this red: then the skill ux-walkthrough and a new gate apply.
+id = "ux"
+expect = "pass"
+command = '''timeout -k 5 20 git diff --quiet "$(git merge-base HEAD main)" -- frontend ||
+  { echo "SB2p ux: frontend changed, a walkthrough is due"; exit 1; }'''
+
+[[criteria]]
+id = "clock-lint"
+expect = "pass"
+command = '''timeout -k 10 60 mise run lint:clock'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+# The jobs SB2a1 required, plus stock-window, and desktop-pkg and desktop-install (the decision table's container
+# cells are PKG-01, PKG-06 and PKG-08): present and successful in the candidate run (candidate_run.py, below,
+# checks the run as a whole but not that a job exists).
+id = "jobs"
+expect = "after-candidate"
+command = '''set -eu
+test -f gates/SB2p/GITHUB.md || { echo "SB2p jobs: gates/SB2p/GITHUB.md is absent"; exit 1; }
+run=$(sed -n 's/^run: //p' gates/SB2p/GITHUB.md | tail -n 1)
+mkdir -p .task/sb2p
+timeout -k 10 60 gh run view "$run" -R oioio-space/inkwell --json jobs > .task/sb2p/jobs.json
+python3 -I - <<'PY'
+import json, pathlib, sys
+jobs = {j["name"]: j["conclusion"] for j in json.loads(pathlib.Path(".task/sb2p/jobs.json").read_text())["jobs"]}
+need = ["ci", "netsim", "sandbox-stock", "sidecars-arm64", "desktop-pkg", "desktop-install", "stock-window"]
+bad = {n: jobs.get(n, "absent") for n in need if jobs.get(n) != "success"}
+sys.exit(f"SB2p jobs: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py SB2p'''
+
+[[criteria]]
+# The /simplify review is written.
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/SB2p/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Applied", "## Set aside", "## Verified") if h not in t]
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in t.splitlines()):
+    miss.append("Reviewer: line")
+sys.exit(f"SB2p simplify-report: {p} lacks {miss}" if miss else 0)
+PY'''
