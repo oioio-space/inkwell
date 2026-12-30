@@ -270,7 +270,7 @@ Rien n'est « fait » sans tests verts et sans une passe `ux-walkthrough` réuss
 | L4 | 2026-10-25 | Icône moderne, fluide, agréable, représentative | `build/icons/` | ✅ « les traits qui se rejoignent » choisie |
 | L5 | 2026-10-25 | **But :** une release GitHub testée et fonctionnelle à 100 % (exécutable seul, deb, rpm) qui s'installe proprement | Objectif final PKG-01…12, D1 ; bloc R1 | 🔨 reste : dépend de L1, L2, L3 ; aucune release testée |
 | W119 | 2026-12-30 | « Tu fais quoi en ce moment ? Toujours de l'outillage ? » (00:19), puis « Fait les meilleurs choix pour avoir une application de qualité, en autonome » (00:20) : l'outillage passe après les blocs produit | `PROGRESS.md`, « Cap à long terme », ordre du 2026-12-30 ; `docs/autonomous-decisions.md` | ✅ ordre réécrit le 2026-12-30 ; s'applique à chaque ouverture de bloc |
-| W120 | 2026-12-30 | « Prépare tout pour que je puisse faire le test qui bloque R1. Comme ça quand je serai prêt demain, tu le seras aussi. » (16:33), puis « Pour le test, je serai seul sur 1 pc » (16:44) : la séance se joue seule, sur un seul PC | bloc R1 point 6 de `PROGRESS.md` ; `docs/ux/2026-12-31-r1-owner-session-plan.md` | préparé le 2026-12-30 ; séance à faire |
+| W120 | 2026-12-30 | « Prépare tout pour que je puisse faire le test qui bloque R1. Comme ça quand je serai prêt demain, tu le seras aussi. » (16:33), puis « Pour le test, je serai seul sur 1 pc » (16:44) : la séance se joue seule, sur un seul PC ; précision du 2026-12-31 00:17 : « utiliser pkexec plutôt que sudo quand je n'ai pas accès au terminal » (plan de séance, vague 6) | bloc R1 point 6 de `PROGRESS.md` ; `docs/ux/2026-12-31-r1-owner-session-plan.md` | préparé le 2026-12-30 ; séance à faire |
 
 ## Questions ouvertes
 

@@ -183,8 +183,10 @@ Ubuntu 24.04 desktop VM, on the same PC. `docs/releasing.md` gives the build and
 the VM image is the one of `scripts/vm-desktop.sh`, whose own commands run it without a display, so the session starts
 QEMU with a window instead.
 
-Install on the host (the owner types it, `sudo`): `sudo dnf install /var/tmp/inkwell-r1-packages/inkwell-*.x86_64.rpm`;
-afterwards `sudo dnf remove inkwell`. The host is Fedora 45; `pkg:test` covers Fedora 44, Debian 13 and Ubuntu 24.04.
+Install on the host (the owner types it): `sudo dnf install /var/tmp/inkwell-r1-packages/inkwell-*.x86_64.rpm`;
+afterwards `sudo dnf remove inkwell`. Without a terminal at hand (owner's rule, 2026-12-31), use `pkexec` instead of
+`sudo`: `pkexec dnf install /var/tmp/inkwell-r1-packages/inkwell-*.x86_64.rpm`, then `pkexec dnf remove inkwell`;
+it asks the password in a GNOME dialog and needs no terminal. The host is Fedora 45; `pkg:test` covers Fedora 44, Debian 13 and Ubuntu 24.04.
 
 Terminal D (start the VM, a window opens, Ubuntu logs in by itself):
 
@@ -266,5 +268,5 @@ The VM keyboard is probably US: use the mouse and Ctrl+A / Ctrl+C / Ctrl+V there
 | VM with `-display gtk` (under headless Mutter) | boots, SSH in 12 s, `.deb` installs on Ubuntu 24.04.5, `inkwell --version` answers |
 | VM to host join by invitation | « Synchronisé », with the **server** build on both sides; the desktop gestures of 6.1 to 6.5 (window, clipboard, file) are **not** verified |
 
-Not reached: the Print Screen folder, the `sudo` install of the `.rpm`, and the appearance of the desktop windows on
+Not reached: the Print Screen folder, the `sudo`/`pkexec` install of the `.rpm`, and the appearance of the desktop windows on
 the owner's own GNOME session.
