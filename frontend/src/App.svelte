@@ -5,7 +5,7 @@ import { onMount, tick, untrack } from "svelte";
 import { innerWidth } from "svelte/reactivity/window";
 import { Session } from "../bindings/github.com/oioio-space/inkwell/internal/app/index";
 import type { JoinRequest } from "../bindings/github.com/oioio-space/inkwell/internal/app/models";
-import { flushAllTyped, whenWritten } from "./editor/amSync";
+import { flushAllTyped, typedWrites, whenWritten } from "./editor/amSync";
 import { markExternal } from "./editor/external";
 import {
   formatsOf,
@@ -85,7 +85,12 @@ import { openOverlay, overlaid, sidebarToggle, windowState } from "./ui/shell/wi
 import { showStartupNotice } from "./ui/startupNotice";
 import { ClosePage } from "./workspace/closePage";
 import { nativeCloseProbe } from "./workspace/nativeCloseProbe";
-import { observeDocText, observeHeads, observeLinks } from "./workspace/observe";
+import {
+  observeDocText,
+  observeHeads,
+  observeLinks,
+  observeTypedWrites,
+} from "./workspace/observe";
 import { OpenRequests } from "./workspace/openRequests";
 import { readOnlyText } from "./workspace/readOnly";
 import { offersTable, viewChoice } from "./workspace/viewChoice.svelte";
@@ -560,6 +565,7 @@ onMount(() => {
     })
     .catch(() => undefined);
   observeDocText(() => session.state?.doc.toString());
+  observeTypedWrites(typedWrites);
   observeHeads(() => workspace.handle?.heads());
   observeLinks(
     () => links.view(),

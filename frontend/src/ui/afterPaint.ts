@@ -1,14 +1,14 @@
 /**
- * Runs non-urgent work just after the next paint (requestAnimationFrame, then a task), in arrival
+ * Runs non-urgent work just after the next paint (see {@link afterNextPaint}), in arrival
  * order. A message landing at any moment then starts at the beginning of a frame and has the whole
  * frame to finish, instead of straddling the next refresh: in a fresh window the first preview,
  * language-server and history results each cost a missed refresh this way
  * (docs/perf/2026-11-07-mutter-instrumentation.md, "Cold missed refreshes"). A drain stops after
- * `SLICE_MS` and continues after the following paint. A hidden page paints nothing: work then runs
- * in a plain task, and a page hidden while work waits is caught by `FALLBACK_MS`.
+ * `SLICE_MS` and continues after the following paint.
  */
 const SLICE_MS = 8;
-const FALLBACK_MS = 100;
+/** The longest work waits for a paint that does not come. */
+export const PAINT_DEADLINE_MS = 100;
 const queue: (() => void)[] = [];
 let scheduled = false;
 
@@ -31,19 +31,36 @@ function drain(): void {
 function schedule(): void {
   if (scheduled) return;
   scheduled = true;
-  if (document.hidden || typeof requestAnimationFrame !== "function") {
-    setTimeout(drain, 0);
-    return;
-  }
-  let ran = false;
-  const run = () => {
-    if (ran) return;
-    ran = true;
-    clearTimeout(fallback);
-    drain();
+  afterNextPaint(drain);
+}
+
+/**
+ * Runs `run` once (TY1-1): in a task after the next paint (requestAnimationFrame, then a task), or
+ * `PAINT_DEADLINE_MS` after this call if that comes first, since a visible window may stop painting
+ * with no bound. `by` tells which came first. It is a deadline, not a debounce: the caller calls
+ * once for a batch, so later arrivals never push it back (TY1-2). A hidden page paints nothing:
+ * `run` then takes a plain task, told as "paint". The returned function voids the call, frame and
+ * deadline alike (TY1-3).
+ */
+export function afterNextPaint(run: (by: "paint" | "deadline") => void): () => void {
+  let done = false;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  const cancel = () => {
+    done = true;
+    clearTimeout(deadline);
   };
-  const fallback = setTimeout(run, FALLBACK_MS);
-  requestAnimationFrame(() => setTimeout(run, 0));
+  const go: typeof run = (by) => {
+    if (done) return;
+    cancel();
+    run(by);
+  };
+  if (document.hidden || typeof requestAnimationFrame !== "function") {
+    setTimeout(() => go("paint"), 0);
+  } else {
+    deadline = setTimeout(() => go("deadline"), PAINT_DEADLINE_MS);
+    requestAnimationFrame(() => setTimeout(() => go("paint"), 0));
+  }
+  return cancel;
 }
 
 /** Runs everything queued now, in order (tests play the paint with it). */

@@ -7,6 +7,7 @@ import { applyEdits, type Edit, splicePieces } from "../store/chunked";
 import { holdsHeads } from "../store/heads";
 import { growthRefused } from "../store/limits";
 import { writeAt } from "../store/writeAt";
+import { afterNextPaint } from "../ui/afterPaint";
 import { applyAmPatchesToCm, isReconcileTx, reconcileAnnotationType } from "./amPatches";
 
 export { isReconcileTx, reconcileAnnotationType };
@@ -23,6 +24,12 @@ const editorsOf = new WeakMap<object, Set<Waiting>>();
 const editorOfView = new WeakMap<EditorView, Waiting>();
 /** Every live editor, whatever its document: the page writes them all as it goes. */
 const live = new Set<Waiting>();
+const writes = { paint: 0, deadline: 0 };
+
+/** The scheduled writes of typed keys so far, by what made them: the paint or the deadline (TY1-6). */
+export function typedWrites(): Readonly<typeof writes> {
+  return { ...writes };
+}
 
 /**
  * Writes now the keys typed in the editors of `handle` that wait for the paint. Call it before
@@ -94,8 +101,12 @@ function reportLost(edits: readonly Edit[], error: unknown): void {
  *   64 Ki, 7 bytes of WASM per character instead of 300, on every write path.
  *
  * A typed key is written after the next paint (PERF-TYPE-native), so its handler only updates the
- * editor. Until then the editor is ahead of the document: a shortcut, a click, leaving the editor
- * or the page write it first; `flushTyped` and `whenWritten` are for other readers.
+ * editor; a window that paints writes one change per frame (TY1-4). Until then the editor is ahead
+ * of the document: a shortcut, a click, leaving the editor or the page write it first;
+ * `flushTyped` and `whenWritten` are for other readers. A window that stops painting writes it at
+ * the deadline of {@link afterNextPaint}, so every reader waiting for typed text sees it by then
+ * (TY1-5), during a composition too: what is composed so far is written and the composition goes
+ * on (TY1-7).
  */
 export function amSync({
   handle,
@@ -136,7 +147,8 @@ export function amSync({
       // Local edits not yet in the document, in order, in the coordinates of reconciledHeads.
       pending: Edit[] = [];
       failed = false;
-      scheduled = false;
+      // Voids the scheduled write of what waits; undefined when none is scheduled.
+      cancelScheduled: (() => void) | undefined;
       // The waiting edits are being written concurrently with a change that came in; `local` is
       // set, to the heads of the last change written, when the handle runs that write.
       rebase: { local?: A.Heads } | undefined;
@@ -185,13 +197,19 @@ export function amSync({
         if (!typesText(e)) this.flush();
       };
       schedule() {
-        if (this.scheduled) return;
-        this.scheduled = true;
-        requestAnimationFrame(() => setTimeout(this.flush, 0));
+        this.cancelScheduled ??= afterNextPaint((by) => {
+          writes[by]++;
+          this.flush();
+        });
+      }
+      /** What waits is being written otherwise: the scheduled write is void (TY1-3). */
+      unschedule() {
+        this.cancelScheduled?.();
+        this.cancelScheduled = undefined;
       }
       /** Writes the waiting edits as one change (several for a big paste, ADR 0028). */
       flush = () => {
-        this.scheduled = false;
+        this.unschedule();
         if (this.pending.length === 0) return;
         const edits = this.pending;
         this.pending = [];
@@ -246,6 +264,7 @@ export function amSync({
        * heads of the written changes are known exactly, not guessed from the document's history.
        */
       rebaseWaiting() {
+        this.unschedule();
         const edits = this.pending;
         const base = this.reconciledHeads;
         this.pending = [];

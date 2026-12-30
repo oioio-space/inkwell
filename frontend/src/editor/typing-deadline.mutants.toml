@@ -1,0 +1,74 @@
+# Code mutants of TY1 (docs/plans/2026-12-03-ty1-write-deadline.md), run by gates/TY1.toml.
+[[mutant]]
+id = "M1"
+rule = "TY1-1 amSync writes only after a paint, as on main"
+file = "frontend/src/editor/amSync.ts"
+anchor = "this.cancelScheduled ??= afterNextPaint((by) => {"
+replacement = """requestAnimationFrame(() => setTimeout(this.flush, 0));
+        void ((by: "paint" | "deadline") => {"""
+
+[[mutant]]
+id = "M2"
+rule = "TY1-2 the deadline is re-armed at each key"
+file = "frontend/src/editor/amSync.ts"
+anchor = "this.cancelScheduled ??= afterNextPaint("
+replacement = """this.cancelScheduled?.();
+        this.cancelScheduled = afterNextPaint("""
+
+[[mutant]]
+id = "M3"
+rule = "TY1-3 a flush does not cancel the pending write"
+file = "frontend/src/editor/amSync.ts"
+anchor = """this.unschedule();
+        if (this.pending.length === 0) return;"""
+replacement = """this.cancelScheduled = undefined;
+        if (this.pending.length === 0) return;"""
+
+[[mutant]]
+id = "M4"
+rule = "TY1-4 the deadline writes before the paint"
+file = "frontend/src/ui/afterPaint.ts"
+anchor = 'go("deadline"), PAINT_DEADLINE_MS)'
+replacement = 'go("deadline"), 0)'
+
+[[mutant]]
+id = "M5"
+rule = "TY1-3 cancelled or already run work runs"
+file = "frontend/src/ui/afterPaint.ts"
+anchor = "if (done) return;"
+replacement = ""
+
+[[mutant]]
+id = "M6"
+rule = "TY1-1 the helper has no deadline"
+file = "frontend/src/ui/afterPaint.ts"
+anchor = 'deadline = setTimeout(() => go("deadline"), PAINT_DEADLINE_MS);'
+replacement = ""
+
+[[mutant]]
+id = "M7"
+rule = "TY1-6 every write is counted as painted"
+file = "frontend/src/editor/amSync.ts"
+anchor = "writes[by]++"
+replacement = "writes.paint++"
+
+[[mutant]]
+id = "M8"
+rule = "TY1-3 a rebase does not cancel the pending write"
+file = "frontend/src/editor/amSync.ts"
+anchor = """this.unschedule();
+        const edits"""
+replacement = """this.cancelScheduled = undefined;
+        const edits"""
+
+[[mutant]]
+id = "M9"
+rule = "TY1-7 the deadline is refused during a composition"
+file = "frontend/src/editor/amSync.ts"
+anchor = "writes[by]++;"
+replacement = """if (by === "deadline" && this.view.compositionStarted) {
+            this.cancelScheduled = undefined;
+            this.schedule();
+            return;
+          }
+          writes[by]++;"""

@@ -34,3 +34,45 @@ integrator's conclusions. Review date: 2026-12-30. Two rounds, then a closing co
   exit 0 with 9 of 9 killed (20 s), probe `doc= "a"`.
 
 Verdict: ACCEPT (round 2 + replay of the M3 correction; ACCEPT recorded by the integrator after the closing replay).
+
+## Code
+
+Reviewer: dispatched Orca worker, Claude Opus (`model=opus effort=high`), blind (brief and report in the integrator's
+scratch directory outside the repository), 2026-12-30. Reviewed: the uncommitted implementation on HEAD `5b3ff082`
+(`amSync.ts`, `afterPaint.ts`, `observe.ts`, `App.svelte`, the tests, the e2e spec, the mutants, `gate.py` and its
+tests), read against the gate and the plan, not against the integrator's conclusions. Fixes: a Sonnet worker for M1, S1,
+S2, N1 and N4; the integrator for S3. Review report and fix report kept in the same scratch directory.
+
+- round 1 (REJECT: 1 must-fix, 2 should, 4 notes): M1, the exclusive-lock rule FR1-4 no longer caught E2E4f2's defect.
+  `unlocked_measurement` treated « non-zero exit, no record » as « measured nothing », which is also what a command
+  that never takes the lock gives on the base (E2E4f2's shape). The defect would surface only at the first full gate
+  run, after implementation. Proof: the predicate on the committed gates gave `problem: False` for E2E4f2 (exit 1, no
+  record) before the fix and `True` after; a whole-rehearsal probe gave exit 1 with findings at HEAD and exit 0 with no
+  findings on this tree. Fix: with no record, a problem when the exit is green or the command does not name
+  `heavy.sh --exclusive`; test FR1-4c added; the docstring, the TY1 plan's « Guard » and FR1 plan § 4.5.5 corrected.
+  S1, `setTimeout(go, 0, "paint")` passed the winner's name through an untyped `any` argument (a typo would compile and
+  add a `NaN` counter property). Fix: `setTimeout(() => go("paint"), 0)` in both places. S2, E2 skipped its save
+  silently through `__inkwellSaveNow?.()`. Fix: throw when the hook is absent, as `save.spec.ts` does. N1, E2's title
+  claimed « each typed key after its paint », which the test did not check; title reworded, first word unchanged (the
+  only word the gate reads). N2, two editors on one document diverge: already on `main`, not TY1's to fix; filed by the
+  integrator in `PROGRESS.md`. N3, mutant anchors fragile under reformatting, but they fail loudly: accepted. N4,
+  `SIMPLIFY.md` said no change to `gate.py` was needed: a dated note added.
+- confirmation (ACCEPT with one should, S3): both rehearsal test files (FR1-4 and the `silent` case of
+  `gate_resume_test.py`) used commands that never name `heavy.sh --exclusive`, so the new clause flagged them whatever
+  the exit. A mutant removing `code == 0 or` survived both files. Fix by the integrator: `timeout 20 true || ./heavy.sh
+  --exclusive --timeout 20 true` and `true || ./heavy.sh --exclusive --timeout 20 true`; the mutant is now killed by
+  `test_runner_problem` and `test_unlocked_measurement`.
+
+Replays on the final tree (reviewer, then the integrator for S3):
+- `once`, `vitest`, `code-mutants`, `fe-check`, `clock-lint`: all exit 0; `code-mutants` 9 of 9 killed.
+- `gate_rehearse_test.py` and `gate_resume_test.py`: exit 0 (22 tests each).
+- Editor probes on the new `afterPaint.ts`: 15 of 16 pass; the one failure is N2, present on `main`.
+- Not run by the reviewer: the e2e spec, the application, the guard, the rehearsal and `gate-selftest.py`.
+
+Closed by the integrator (2026-12-30): the TY1 overrides in `gates/guard-overrides.json` recomputed on the final files
+(`gate-guard.py` passes on base `main` and on the freeze commit `5b3ff082`); `lint` and `lint:clock` exit 0. The
+rehearsal is not rerun: rule G-5 binds the freeze delta of the freeze commit (plan, gate, objectif row as committed) and
+the gate's TOML, both unchanged; the plan's « Guard » paragraph amended here is part of the witness commit, and the
+runner hash in `REHEARSAL.md` is context, not a bound. `perf:type-native` runs once on the candidate (plan S4).
+
+Verdict: ACCEPT.

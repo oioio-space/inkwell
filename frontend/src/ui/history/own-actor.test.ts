@@ -11,6 +11,7 @@ import { changeMarks } from "../../history/gutter";
 import { authorActor } from "../../history/log";
 import { type HDoc, parseAction } from "../../history/types";
 import { workspace } from "../../workspace/workspace.svelte";
+import { PAINT_DEADLINE_MS } from "../afterPaint";
 import { history } from "./history.svelte";
 
 vi.mock("@wailsio/runtime", () => ({ Stream: vi.fn() }));
@@ -21,6 +22,9 @@ vi.mock("../../../bindings/github.com/oioio-space/inkwell/internal/app/index", (
 
 /** The pause of history.svelte.ts (CLAIM_PAUSE_MS), restated: the rules OA-2 and C-3 are about this number. */
 const PAUSE = 2_000;
+/** A key typed just before the pause ends, the paint held, and when its deadline writes it: it waits as the pause ends. */
+const TYPED = PAUSE - PAINT_DEADLINE_MS / 2;
+const WRITTEN = TYPED + PAINT_DEADLINE_MS;
 
 type History = typeof history;
 const HistoryState = history.constructor as new () => History;
@@ -160,19 +164,18 @@ describe("E2E3d my own typing is never someone else's (OA-1..OA-3)", () => {
   it("E2E3d-R1 the pause ends while a key waits: no isolated actor, the claim lands a pause after the key's write, the typing is mine and named", async () => {
     const r = rig();
     await typeAndPaint(r, "a"); // t = 0: arms the pause
-    await at(1_500);
+    await at(TYPED);
     typeKey(r.view, "b"); // waits for the paint, which is held
-    await at(PAUSE - 1);
+    await at(PAUSE + 1); // the pause has ended, the key's deadline has not
     expect(r.handle.doc().text, "precondition: the key is not in the document").toBe("a");
     expect(r.view.state.doc.toString()).toBe("ab");
-    await at(PAUSE + 300); // the pause has ended; the paint happens now
-    await paint();
+    await at(WRITTEN); // the key's deadline
     expect(r.handle.doc().text).toBe("ab");
     expect(r.actors(), "no actor but this device's").toEqual(new Set([r.actor]));
-    await at(2_300 + PAUSE - 1);
+    await at(WRITTEN + PAUSE - 1);
     expect(r.claims, "no claim before a pause after the key's write").toEqual([]);
-    await at(2_300 + PAUSE);
-    expect(r.claims, "the claim lands a pause after the key's write").toEqual([2_300 + PAUSE]);
+    await at(WRITTEN + PAUSE);
+    expect(r.claims, "the claim lands a pause after the key's write").toEqual([WRITTEN + PAUSE]);
     await at(now() + 1_000); // the history follows
     const a = r.history.analysis;
     expect(a).toBeDefined();
@@ -189,24 +192,19 @@ describe("E2E3d my own typing is never someone else's (OA-1..OA-3)", () => {
   it("E2E3d-T2 OA-2 nothing is written when the pause ends while a key waits or a rebase is in flight; the claim lands CLAIM_PAUSE_MS after the key's write", async () => {
     const r = rig();
     await typeAndPaint(r, "a"); // t = 0
-    await at(1_500);
+    await at(TYPED);
     typeKey(r.view, "b");
     const heads = A.getHeads(r.handle.doc());
     await at(PAUSE);
     expect(typingWaits(r.handle), "precondition: the key waits").toBe(true);
     expect(A.getHeads(r.handle.doc()), "nothing written when the pause ends").toEqual(heads);
-    await at(2 * PAUSE); // the pause restarted and ended again, the key still waits
-    expect(A.getHeads(r.handle.doc()), "nothing written when the next pause ends").toEqual(heads);
     expect(r.claims).toEqual([]);
-    await at(2 * PAUSE + 100);
-    await paint(); // the key is written now
+    await at(WRITTEN); // the key's deadline writes it
     expect(r.handle.doc().text).toBe("ab");
-    await at(2 * PAUSE + 100 + PAUSE - 1);
+    await at(WRITTEN + PAUSE - 1);
     expect(r.claims).toEqual([]);
-    await at(2 * PAUSE + 100 + PAUSE);
-    expect(r.claims, "the claim lands a pause after the key's write").toEqual([
-      2 * PAUSE + 100 + PAUSE,
-    ]);
+    await at(WRITTEN + PAUSE);
+    expect(r.claims, "the claim lands a pause after the key's write").toEqual([WRITTEN + PAUSE]);
     expect(r.actors()).toEqual(new Set([r.actor]));
 
     // A rebase in flight is typing too: a peer's change while a key waits, read from a change
@@ -236,13 +234,13 @@ describe("E2E3d my own typing is never someone else's (OA-1..OA-3)", () => {
       changes: { from: 1, insert: "zz" },
       annotations: reconcileAnnotationType.of({}),
     });
+    await at(TYPED);
     typeKey(r.view, "d");
     const written = r.written.length;
     await at(PAUSE);
     expect(typingWaits(r.handle), "precondition: the key waits when the pause ends").toBe(true);
     expect(r.claims).toEqual([]);
-    await at(2_300);
-    await paint(); // the key cannot be written
+    await at(WRITTEN); // the key's deadline: it cannot be written
     expect(errors, "precondition: the key could not be written").toHaveBeenCalled();
     expect(typingWaits(r.handle)).toBe(false);
     expect(r.written.length).toBe(written);
@@ -250,6 +248,18 @@ describe("E2E3d my own typing is never someone else's (OA-1..OA-3)", () => {
     expect(r.claims).toEqual([]);
     await at(2 * PAUSE);
     expect(r.claims, "the owed claim lands a pause after the first one ended").toEqual([2 * PAUSE]);
+  });
+
+  it("TY1-T5 TY1-5 a key in a window that stops painting is claimed a pause after the deadline", async () => {
+    const r = rig();
+    typeKey(r.view, "a"); // t = 0; the paint never comes
+    await at(PAINT_DEADLINE_MS - 1);
+    expect(frames.length, "precondition: a frame is held").toBeGreaterThan(0);
+    expect(r.handle.doc().text, "precondition: the key is not in the document").toBe("");
+    await at(PAINT_DEADLINE_MS + PAUSE - 1);
+    expect(r.claims).toEqual([]);
+    await at(PAINT_DEADLINE_MS + PAUSE);
+    expect(r.claims).toEqual([PAINT_DEADLINE_MS + PAUSE]);
   });
 
   describe("E2E3d-T3", () => {

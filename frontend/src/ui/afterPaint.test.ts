@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { afterPaint } from "./afterPaint";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterNextPaint, afterPaint, PAINT_DEADLINE_MS } from "./afterPaint";
 
 const paintThenTask = () =>
   new Promise<void>((done) =>
@@ -56,5 +56,71 @@ describe("afterPaint", () => {
     await new Promise<void>((done) => setTimeout(done, 0));
     expect(seen).toEqual([1]);
     expect(raf).not.toHaveBeenCalled();
+  });
+});
+
+describe("afterNextPaint", () => {
+  /** The paint, held until the test releases it. */
+  const frames: FrameRequestCallback[] = [];
+  const releaseFrame = () => {
+    for (const cb of frames.splice(0)) cb(0);
+  };
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    frames.length = 0;
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("TY1-AP1 TY1-1 TY1-3 runs once, at the paint or at the deadline, and cancel voids both", async () => {
+    const painted = vi.fn();
+    afterNextPaint(painted);
+    expect(frames).toHaveLength(1);
+    releaseFrame();
+    expect(painted, "a task after the frame, not the frame").not.toHaveBeenCalled();
+    await wait(0);
+    expect(painted.mock.calls).toEqual([["paint"]]);
+    expect(vi.getTimerCount(), "no timer left").toBe(0);
+
+    const late = vi.fn();
+    afterNextPaint(late);
+    await wait(PAINT_DEADLINE_MS - 1);
+    expect(late).not.toHaveBeenCalled();
+    await wait(1);
+    expect(late.mock.calls).toEqual([["deadline"]]);
+    releaseFrame();
+    await wait(0);
+    expect(late, "the late paint runs nothing").toHaveBeenCalledOnce();
+
+    const cancelled = vi.fn();
+    const cancel = afterNextPaint(cancelled);
+    cancel();
+    releaseFrame();
+    await wait(PAINT_DEADLINE_MS);
+    expect(cancelled).not.toHaveBeenCalled();
+
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const hidden = vi.fn();
+    afterNextPaint(hidden);
+    expect(frames, "a hidden page: no frame asked").toHaveLength(0);
+    await wait(0);
+    expect(hidden.mock.calls).toEqual([["paint"]]);
+  });
+
+  it("TY1-AP2 TY1-1 the after-paint queue drains at the deadline when no paint comes", async () => {
+    const seen: number[] = [];
+    afterPaint(() => seen.push(1));
+    afterPaint(() => seen.push(2));
+    await wait(PAINT_DEADLINE_MS - 1);
+    expect(frames, "precondition: the frame is held").toHaveLength(1);
+    expect(seen).toEqual([]);
+    await wait(1);
+    expect(seen).toEqual([1, 2]);
   });
 });

@@ -246,10 +246,34 @@ class Rehearsal(unittest.TestCase):
         self.assert_finding(r"^slow: expected red, killed at its cap on the base \(exit 124\)")
 
     def test_runner_problem(self):
-        """FR1-4 a runner problem (exclusive without the heavy lock, E2E4f2's shape) is a finding whatever the exit."""
-        self.freeze(criterion("bench", "timeout 20 true", extra="exclusive = true\n"))
+        """FR1-4 a green exclusive run that never took the heavy lock is a runner problem, so a finding."""
+        self.freeze(criterion("bench", "timeout 20 true || ./heavy.sh --exclusive --timeout 20 true", extra="exclusive = true\n"))
         self.rehearse()
         self.assert_finding(r"^bench: runner problem on the base: .*exclusive heavy lock")
+
+    def test_nothing_measured(self):
+        """FR1-4b an exclusive red that stops before any heavy.sh call measured nothing: no runner problem (TY1), nor
+        with an exclusive record; a record without the lock is a finding whatever the exit."""
+        record = """echo '{"criterion":"e2e","exclusive":%s}' >> "$INKWELL_PERF_OUT/exclusive.jsonl"; """
+        red = ("timeout 20 sh -c 'test -f impl.txt || { echo no scenario; exit 1; }'"
+               " && ./heavy.sh --exclusive --timeout 20 true")
+        for step in ("", record % "true"):
+            self.freeze(criterion("e2e", step + red, "red", 'exclusive = true\nred_because = "no scenario"\n'))
+            self.rehearse()
+            self.assert_no_finding(r"^e2e:")
+        self.freeze(criterion("e2e", record % "false" + red, "red",
+                              'exclusive = true\nred_because = "no scenario"\n'))
+        self.rehearse()
+        self.assert_finding(r"^e2e: runner problem on the base: .*exclusive heavy lock")
+
+    def test_never_takes_the_lock(self):
+        """FR1-4c an exclusive red whose command never calls heavy.sh (E2E4f2's shape, red for want of the scenario) is
+        a runner problem on the base."""
+        red = "timeout 20 sh -c 'test -f impl.txt || { echo no scenario; exit 1; }'"
+        self.freeze(criterion("e2e", red, "red", 'exclusive = true\nred_because = "no scenario"\n'))
+        self.witness()
+        self.rehearse()
+        self.assert_finding(r"^e2e: runner problem on the base: .*exclusive heavy lock")
 
     def test_required_witness(self):
         """FR1-5 a required criterion not green on the witness is a finding; after-candidate is not run there."""
@@ -476,7 +500,7 @@ class Rehearsal(unittest.TestCase):
                 self.rehearse()
                 self.assert_finding(pattern)
         deferred = criterion("x", long, "red", 'red_because = "no impl"\nwitness = "deferred"\nwitness_reason = "r"\n')
-        self.freeze(deferred + criterion("bench", "timeout 20 true", extra="exclusive = true\n"))
+        self.freeze(deferred + criterion("bench", "timeout 20 true || ./heavy.sh --exclusive --timeout 20 true", extra="exclusive = true\n"))
         sha = hashlib.sha256((self.root / "gates/T.toml").read_bytes()).hexdigest()
         for review in ("x deferred\n", f"{sha[:12]} reviewed\n"):
             with self.subTest(review=review):

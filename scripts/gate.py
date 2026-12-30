@@ -148,6 +148,20 @@ def exclusive_records(out):
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
+UNLOCKED = "performance measurement ran without the exclusive heavy lock"
+
+
+def unlocked_measurement(c, records, code):
+    """Whether exclusive criterion c measured without the lock: a record without it; with no record, a green exit, or a
+    command that never names `heavy.sh --exclusive` (E2E4f2's shape). A red exit (or a deadline) with no record from a
+    command that does name it measured nothing: it stands as the criterion's own failure, judged by red_because on a
+    base (TY1, 2026-12-30: an expected red stopping before its heavy.sh call)."""
+    if not c.get("exclusive"):
+        return False
+    return not all(r["exclusive"] for r in records) if records \
+        else code == 0 or "heavy.sh --exclusive" not in c["command"]
+
+
 # Per-criterion records, in gates/<lot>/resume/<id>.json, and the fields of their body.
 RECORDS = "resume"
 RECORD_FIELDS = {"lot", "id", "criterion", "entry", "evidence", "digest", "runner", "tools", "environment"}
@@ -731,8 +745,8 @@ def run(lot, root=ROOT, pins=None, guard=True, resume=False):
         if records:
             entry["exclusive"] = all(r["exclusive"] for r in records)
             entry["exclusive_steps"] = records
-        if c.get("exclusive") and not entry.get("exclusive"):
-            entry.update(status="fail", problem="performance measurement ran without the exclusive heavy lock")
+        if unlocked_measurement(c, records, code):
+            entry.update(status="fail", problem=UNLOCKED)
         # The criterion keeps its own commands' status; a chained gate is an obligation, never a pass for that lot.
         obligations, problem = take_nested(root, lot, out)
         if obligations:
@@ -1059,9 +1073,7 @@ def execute(c, tree, lot, deadline, stream, wait, credit=float("inf")):
                      stderr=subprocess.STDOUT, env=env)
     records = [r for r in exclusive_records(out) if r["criterion"] == c["id"]]
     take_nested(tree, lot, out)
-    problem = "performance measurement ran without the exclusive heavy lock" \
-        if c.get("exclusive") and not (records and all(r["exclusive"] for r in records)) else None
-    return ("deadline" if code is None else code), problem
+    return ("deadline" if code is None else code), UNLOCKED if unlocked_measurement(c, records, code) else None
 
 
 HEAVY_TIMEOUT = re.compile(r"heavy\.sh\s+(?:--exclusive\s+)?--timeout\s+(?:-k\s+\S+\s+)?\d+(?:\.\d+)?[smhd]?(?=\s)")

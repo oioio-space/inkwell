@@ -265,6 +265,21 @@ class Resume(unittest.TestCase):
         self.assertEqual(len(steps["x"]), 1, "the previous run's measurement steps were kept")
         self.assertEqual(len(steps["y"]), 1)
 
+    def test_unlocked_measurement(self):
+        """The runner problem is a measurement without the lock: an unlocked record, or a green exit without any
+        record; a failure before the command's `heavy.sh --exclusive` call measured nothing and keeps its own exit as
+        its failure."""
+        step = 'echo \'{"criterion":"%s","exclusive":false}\' >> "$INKWELL_PERF_OUT/exclusive.jsonl"'
+        self.write_gate(criterion("stopped", "false && ./heavy.sh --exclusive --timeout 20 true", "exclusive = true\n") +
+                        criterion("silent", "true || ./heavy.sh --exclusive --timeout 20 true", "exclusive = true\n") +
+                        criterion("unlocked", step % "unlocked" + "; false", "exclusive = true\n"))
+        self.run_gate()
+        entries = {e["id"]: e for e in self.manifest()["criteria"]}
+        self.assertEqual({i: e["status"] for i, e in entries.items()}, dict.fromkeys(entries, "fail"))
+        self.assertNotIn("problem", entries["stopped"])
+        for cid in ("silent", "unlocked"):
+            self.assertRegex(entries[cid].get("problem", ""), "exclusive heavy lock", cid)
+
     def test_resume_removes_stale_evidence(self):
         self.write_gate(criterion("a", counted("a", 'echo a > "$INKWELL_PERF_OUT/a.out"')) +
                         criterion("b", counted("b")))

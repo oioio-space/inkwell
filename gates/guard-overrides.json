@@ -5314,6 +5314,101 @@
       "id": "fa9b3aaf39989e473de771baf1536dfff4451d9695eda1dee7a867261db249b3",
       "reason": "scripts/quotas_test.py: gate dependency changed: new file, the offline unit tests the `readers` criterion runs; on the freeze base the gate lists it before it exists",
       "decision": "docs/plans/2026-12-29-qt1-live-quotas.md"
+    },
+    {
+      "id": "a9abd9741c5c6b5bbadd73eb5d9337f448c8eb9a9337e361b1607509cebea263",
+      "reason": "frontend/src/editor/amSync.ts: timeout removed: requestAnimationFrame(() => setTimeout(this.flush, #)): block TY1 gives the unbounded yield-after-paint a bound; the wait goes through afterNextPaint (PAINT_DEADLINE_MS 100 ms)",
+      "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
+    },
+    {
+      "id": "9ee141584c5c121ce26ed2d01cba12930e725332e56ea1c1055c6ef06cbb6f58",
+      "reason": "frontend/src/ui/afterPaint.ts: timeout expression removed or rewritten: setTimeout(drain, #): block TY1 rewrites the drain's own yield around the shared afterNextPaint helper; no delay changes",
+      "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
+    },
+    {
+      "id": "a1298a7bdfafe9e564d2aa3351bbaeb806df418c587d83b08dd0aa918666568a",
+      "reason": "frontend/src/ui/afterPaint.ts: timeout expression removed or rewritten: clearTimeout(fallback): block TY1 moves the fallback timer into afterNextPaint, cleared by its winner and by cancel",
+      "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
+    },
+    {
+      "id": "b8bcd711b489c2d07af18dc3cfa5e9b185fceb95bae706147cdb6cc18b88175c",
+      "reason": "frontend/src/ui/afterPaint.ts: timeout expression removed or rewritten: const fallback = setTimeout(run, FALLBACK_MS): block TY1 keeps the same 100 ms, now PAINT_DEADLINE_MS inside afterNextPaint",
+      "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
+    },
+    {
+      "id": "8e5d84b7ba56c7b950592d8d9149026c6661c6012eee7c42969f625b4872054f",
+      "reason": "frontend/src/ui/afterPaint.ts: timeout expression removed or rewritten: requestAnimationFrame(() => setTimeout(run, #)): block TY1 moves the frame-then-task yield into afterNextPaint, unchanged",
+      "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
+    },
+    {
+      "id": "efb6cf77e5a93d57af78425ecaa61cf3588f5a7232ce358462aaa1417d9bda0e",
+      "reason": "scripts/gate.py: gate dependency changed: block TY1 corrects the exclusive-lock rule FR1-4 of the runner (an expected red that exits before its heavy.sh call measured nothing; only an unlocked record or a green exit without record is a runner problem), with its tests",
+      "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
+    },
+    {
+      "id": "58ae7673dde0650a20cb0b350fb0942c90a1edde3685500db0777bc3890bc3a6",
+      "reason": "scripts/gate.py: gate machinery changed: block TY1 corrects the exclusive-lock rule FR1-4 of the runner (an expected red that exits before its heavy.sh call measured nothing; only an unlocked record or a green exit without record is a runner problem), with its tests",
+      "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
+    },
+    {
+      "id": "13233f293edbb5d66cf8fb4d62a3355004371b24ec84b5d1d0faab4e4873e9f4",
+      "reason": "scripts/gate_rehearse_test.py: gate dependency changed: block TY1 corrects the exclusive-lock rule FR1-4 of the runner (an expected red that exits before its heavy.sh call measured nothing; only an unlocked record or a green exit without record is a runner problem), with its tests (FR1-4b)",
+      "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
+    },
+    {
+      "id": "cc0604fb290657e5553fe113fd628cd1882a6a555abe1089dd434b8325ac90bd",
+      "reason": "scripts/gate_rehearse_test.py: gate machinery changed: block TY1 corrects the exclusive-lock rule FR1-4 of the runner (an expected red that exits before its heavy.sh call measured nothing; only an unlocked record or a green exit without record is a runner problem), with its tests (FR1-4b)",
+      "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
+    },
+    {
+      "id": "af27e29c8fb264e69e164716076a7b9046e91464ab36fa5033115e3670af8408",
+      "reason": "scripts/gate_resume_test.py: gate dependency changed: block TY1 corrects the exclusive-lock rule FR1-4 of the runner (an expected red that exits before its heavy.sh call measured nothing; only an unlocked record or a green exit without record is a runner problem), with its tests (run site)",
+      "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
+    },
+    {
+      "id": "5bd2fe4951beaa903d1fbda165baf732f69bc64c79867bd9bba2ae990eaa99c6",
+      "reason": "scripts/gate_resume_test.py: gate machinery changed: block TY1 corrects the exclusive-lock rule FR1-4 of the runner (an expected red that exits before its heavy.sh call measured nothing; only an unlocked record or a green exit without record is a runner problem), with its tests (run site)",
+      "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
+    },
+    {
+      "id": "cabe1523c7e93d0fffb361583031d41c2d8f0152b30579ee44622e8b067eca8e",
+      "reason": "scripts/gate.py: gate dependency changed: block TY1 corrects the exclusive-lock rule FR1-4 of the runner (an expected red that exits before its heavy.sh call measured nothing; only an unlocked record or a green exit without record is a runner problem), with its tests",
+      "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
+    },
+    {
+      "id": "c5192c193c9ff674ecab32a8e737ef6e3ecc43bed7ff40f47ddb0cf03501f112",
+      "reason": "scripts/gate.py: gate machinery changed: block TY1 corrects the exclusive-lock rule FR1-4 of the runner (an expected red that exits before its heavy.sh call measured nothing; only an unlocked record or a green exit without record is a runner problem), with its tests",
+      "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
+    },
+    {
+      "id": "ae78862a98e397ff623a8b553f5a75b3b911574dc03072538d4552569e5d49dd",
+      "reason": "scripts/gate_rehearse_test.py: gate dependency changed: block TY1 corrects the exclusive-lock rule FR1-4 of the runner (an expected red that exits before its heavy.sh call measured nothing; only an unlocked record or a green exit without record is a runner problem), with its tests (FR1-4b)",
+      "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
+    },
+    {
+      "id": "048ae607233ce90304a0fbf336c9810b0f180f366177f4bc398684764f4b27cb",
+      "reason": "scripts/gate_rehearse_test.py: gate machinery changed: block TY1 corrects the exclusive-lock rule FR1-4 of the runner (an expected red that exits before its heavy.sh call measured nothing; only an unlocked record or a green exit without record is a runner problem), with its tests (FR1-4b)",
+      "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
+    },
+    {
+      "id": "6a09e02f4f849ad0b66c4dd4a9670355f9c47b2a0cc0442a524ee710418f0846",
+      "reason": "scripts/gate_resume_test.py: gate dependency changed: block TY1 corrects the exclusive-lock rule FR1-4 of the runner (an expected red that exits before its heavy.sh call measured nothing; only an unlocked record or a green exit without record is a runner problem), with its tests (run site)",
+      "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
+    },
+    {
+      "id": "6cb22cb31fc93d120c20834d467229567cd53c306edbd388edfa9592dc750f0b",
+      "reason": "scripts/gate_resume_test.py: gate machinery changed: block TY1 corrects the exclusive-lock rule FR1-4 of the runner (an expected red that exits before its heavy.sh call measured nothing; only an unlocked record or a green exit without record is a runner problem), with its tests (run site)",
+      "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
+    },
+    {
+      "id": "9f44f5d2248ec570d1a0d394e505342c70fac7b1b9ab123aa6f06c8304b0bf89",
+      "reason": "scripts/gate_rehearse_test.py: timeout expression removed or rewritten: self.freeze(criterion(\"bench\", \"timeout # true\", extra=\"exclusive = true\\n\")): block TY1 (code review S3) makes the test command name `heavy.sh --exclusive` after a green `timeout 20 true`, so the green-exit half of unlocked_measurement stays tested; the 20 s bound is unchanged",
+      "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
+    },
+    {
+      "id": "217d4dec50fd6cc9025d004cfdfc8db830ca5dfefb170aa220dbf1ba2e05c256",
+      "reason": "scripts/gate_rehearse_test.py: timeout expression removed or rewritten: self.freeze(deferred + criterion(\"bench\", \"timeout # true\", extra=\"exclusive = true\\n\")): block TY1 (code review S3) makes the test command name `heavy.sh --exclusive` after a green `timeout 20 true`, so the green-exit half of unlocked_measurement stays tested; the 20 s bound is unchanged",
+      "decision": "docs/plans/2026-12-03-ty1-write-deadline.md"
     }
   ]
 }

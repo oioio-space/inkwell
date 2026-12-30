@@ -161,10 +161,11 @@ decision, before `--rehearse`.
 
 The first rehearsal added a sixth kind of finding: the runner's rule FR1-4 (`scripts/gate.py`) read the base's
 red `e2e` (exit 1 before any `heavy.sh --exclusive` call) as « a measurement without the exclusive lock ». TY1 corrects
-the rule at its root, one predicate for both sites (`unlocked_measurement`: a record without the lock, or a green exit
-with no record; a non-zero exit with no record measured nothing and is judged by `red_because`), with tests FR1-4b in
-`scripts/gate_rehearse_test.py` and the run site in `scripts/gate_resume_test.py`; the guard's six findings on these
-three files are overridden with this section as their decision.
+the rule at its root, one predicate for both sites (`unlocked_measurement`: a record without the lock; with no record,
+a green exit, or a command that does not name `heavy.sh --exclusive`, the E2E4f2 shape, a runner problem; a red exit
+with no record is accepted only when the command names `heavy.sh --exclusive`, and is then judged by `red_because`),
+with tests FR1-4b and FR1-4c in `scripts/gate_rehearse_test.py` and the run site in `scripts/gate_resume_test.py`; the
+guard's findings on these three files are overridden with this section as their decision.
 
 **Set aside.** Each key written at once (loses L3's gain); `requestIdleCallback` + `timeout` (not in WebKitGTK); Wails
 window events (blur and `visibilitychange` already flush; a stall sends none); stall detection from frame timestamps

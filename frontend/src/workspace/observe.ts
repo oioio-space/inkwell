@@ -48,6 +48,17 @@ export function observeDocText(text: () => string | undefined): void {
 }
 
 /**
+ * How many writes of typed keys the paint made, and how many the deadline (TY1-6): the e2e of TY1
+ * tells which one wrote.
+ */
+export function observeTypedWrites(writes: () => { paint: number; deadline: number }): void {
+  if (!observing()) return;
+  (
+    globalThis as typeof globalThis & { __inkwellTypedWrites?: typeof writes }
+  ).__inkwellTypedWrites = writes;
+}
+
+/**
  * The heads of the document shown, sorted: an e2e spec compares two replicas before asserting on what
  * the same heads promise (PRV-108: the same date in both exports).
  */

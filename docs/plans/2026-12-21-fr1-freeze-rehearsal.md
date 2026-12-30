@@ -254,7 +254,8 @@ base tree's own `gates/<lot>/`, deleted with the tree.
    - preflight: any problem;
    - base: `pass` not green; `red` green, killed at its cap, or its log not matching `red_because`; `red_because`
      matching the empty string; `after-candidate` not executable; any runner `problem` (the exclusive flag) whatever
-     the exit;
+     the exit (amended by TY1, 2026-12-30: with no measurement record, a red exit is no runner problem when the command
+     names `heavy.sh --exclusive`, having stopped before that call);
    - witness: a required criterion not green; D not byte-identical; gate-guard refusing;
    - deferral: any breach of § 4.4; [FR1]
    - caps (§ 4.6): a green run longer than its cap / 1.5, the heavy.sh slot wait subtracted when every cap of the
