@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Push one commit as the branch candidate/<name> and dispatch N GitHub CI runs on it (2026-11-24; one branch since CA1a).
+# It first refuses a commit adding a gate whose block docs/objectif-en-cours.md does not mention (block GI1).
 # Usage: scripts/candidate.sh <name> [commit] [runs]   (commit: HEAD; runs: 1)
 # .github/workflows/ci.yml has `cancel-in-progress: true` with a concurrency group that is the run id for a
 # workflow_dispatch run and the ref otherwise (block CA1a): runs dispatched on ONE branch no longer cancel each other
@@ -28,6 +29,8 @@ runs=${3:-1}
   { echo "usage: $0 [--image] <name> [commit] [runs 1-99]" >&2; exit 2; }
 [[ $image -eq 0 || $runs -eq 1 ]] || { echo "candidate: --image takes one run" >&2; exit 2; }
 sha=$(git rev-parse --verify --quiet "$commit^{commit}") || { echo "candidate: unknown commit $commit" >&2; exit 1; }
+# A gate the commit adds needs its block's row first: a row added after the push costs a second GitHub run (GI1-3).
+python3 -I scripts/objective_row.py "$sha" || exit 1
 workflow=.github/workflows/ci.yml
 grep -qF "group: \${{ github.workflow }}-\${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}" "$workflow" ||
   echo "candidate: $workflow concurrency group changed: runs dispatched on one branch may cancel each other" >&2

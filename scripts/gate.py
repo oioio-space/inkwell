@@ -427,9 +427,57 @@ COMPILE_ONLY = re.compile(r"\s-c(?=\s|$)")
 DERIVED_PACKAGES = re.compile(r"\./\.\.\.|\bgate_pkgs\.py\b")
 
 
+# The tokens rule G-3 reads (block GI1, rule GI1-4): an escape, a comment, a quoted literal closed on its line or left
+# open, any other character.
+SHELL_TOKEN = re.compile(r"""\\.|(?P<comment>(?<![^\s;&|(])#.*)"""
+                         r"""|(?P<closed>'[^']*'|"(?:\\.|[^"\\])*")|(?P<open>['"].*)|.""")
+EVALUATED = re.compile(r"(?:(?<!\S)-[A-Za-z]*c|\beval)\s*$")  # what precedes a literal a shell reads as a command
+# `go test` followed by a word a shell would hand it: a flag, a variable, a template or a package path.
+GO_TEST_ARGS = re.compile(GO_TEST.pattern + r"""\s+(?:\\?["']?[-${]|\S*(?:/|\.\.\.))""")
+
+
+def shell_tokens(text):
+    """(text, kind) of each token; kind is "comment", "closed", "open" or None."""
+    return [(m[0], m.lastgroup) for m in SHELL_TOKEN.finditer(text)]
+
+
+def uncommented(text):
+    return "".join(token for token, kind in shell_tokens(text) if kind != "comment")
+
+
+def command_text(command):
+    """The command as rule G-3 reads it, line by line, a backslash-newline joined first unless a comment holds it
+    (one inside an open literal counts): comments dropped, those of a `-c` or `eval` body too, and each quoted literal
+    closed on its line emptied unless `-c` or `eval` precedes it or a `go test` with arguments is inside it (the quotes
+    stay: an argument is still a word). An unclosed quote keeps the rest of its line, so the rule fires."""
+    lines, pending = [], ""
+    for line in command.split("\n"):
+        line = pending + line
+        tokens = shell_tokens(line)
+        commented = any(kind == "comment" or kind == "open" and uncommented(token[1:]) != token[1:]
+                        for token, kind in tokens)
+        if (len(line) - len(line.rstrip("\\"))) % 2 and not commented:
+            pending = line[:-1]
+            continue
+        pending, kept = "", ""
+        for token, kind in tokens:
+            if kind == "comment":
+                continue
+            if kind in ("closed", "open") and EVALUATED.search(kept):
+                end = token[0] if kind == "closed" else ""
+                kept += token[0] + uncommented(token[1:len(token) - len(end)]) + end
+            elif kind == "closed" and not GO_TEST_ARGS.search(token):
+                kept += token[0] * 2
+            else:
+                kept += token
+        lines.append(kept)
+    return "\n".join(lines + [pending])
+
+
 def hand_named_suite(command):
     """True when the command runs a `go test` suite (no `-run`, not compile-only) that neither derives nor wildcards
     its packages."""
+    command = command_text(command)
     if not GO_TEST.search(command) or NAMED_TEST.search(command) or DERIVED_PACKAGES.search(command):
         return False
     starts = [m.start() for m in GO_TEST.finditer(command)] + [len(command)]
@@ -839,8 +887,14 @@ TRAILER_LINE = re.compile(r"rehearse-trailer key=([0-9a-f]{64}) phase=(base|witn
 WAIT_FILE_ENV = "INKWELL_HEAVY_WAIT_FILE"
 # A phase whose slot waits pass max_minutes stops on this set-up problem (plan § 4.5.4), never a criterion finding.
 STARVED = "slot-starved"
-# Witness checks run before its criteria, logged and recomputed like criteria.
+# Checks of the witness tree, run before any criterion, logged and recomputed like criteria; a failed one stops the
+# rehearsal there (block GI1, rule GI1-8).
 DELTA_CHECK, GUARD_CHECK = "freeze-delta", "gate-guard"
+# GI1-10: `lint:yaml` of mise.toml, inside the tool every freeze runs. Its result is recorded apart (`yaml_lint`), so
+# that a runner predating it (gate.sh runs the merge-base's) still reads the record, and a record without it stands.
+YAML_CHECK = "yaml-lint"
+LOGGED_CHECKS = (DELTA_CHECK, GUARD_CHECK, YAML_CHECK)
+YAML_LINT_PATHS = (".golangci.yml", ".github/workflows")
 PRUNE_DAYS = 30
 
 
@@ -997,7 +1051,7 @@ def rehearse_keys(lot, config, delta, context, witness_digest):
     key = lambda phase, cid, command: hashlib.sha256(_canonical(dict(
         shared, phase=phase, id=cid, command=hashlib.sha256(command.encode()).hexdigest(),
         witness=witness_digest if phase == "witness" else None))).hexdigest()
-    keys = {("witness", check): key("witness", check, check) for check in (DELTA_CHECK, GUARD_CHECK)}
+    keys = {("witness", check): key("witness", check, check) for check in LOGGED_CHECKS}
     for c in config["criteria"]:
         if "command" in c:
             keys[("base", c["id"])] = key("base", c["id"], c["command"])
@@ -1188,11 +1242,19 @@ def rehearsal_findings(lot, config, results, bodies, review, toml_sha):
     findings, notes = [], []
     # A starved phase stopped: its criteria not run are covered by its set-up problem, not reported one by one.
     stopped = {r["phase"] for r in results.values() if (r["problem"] or "").startswith(STARVED)}
-    for check in (DELTA_CHECK, GUARD_CHECK):
+    failed = False
+    for check in LOGGED_CHECKS:
         r = results.get(("witness", check))
+        if r is None and check == YAML_CHECK:
+            continue
         if r is None or r["exit"] != 0:
-            findings.append(f"witness: {check} {'not run' if r is None else 'failed'} "
-                            f"({bodies.get(('witness', check), '').strip()[-300:]})")
+            failed |= r is not None
+            # Whole lines: a guard's finding starts with the id its override needs (GI1-9).
+            lines = [line for line in bodies.get(("witness", check), "").splitlines()
+                     if line.strip() and not line.startswith("OVERRIDE ")]
+            findings.append(f"witness: {check} {'not run' if r is None else 'failed'} ({chr(10).join(lines)})")
+    if failed:  # no criterion was run (GI1-8)
+        return findings, notes
     for c in config["criteria"]:
         cid, expect = c["id"], c.get("expect")
         if "command" not in c:
@@ -1265,7 +1327,7 @@ def recompute(lot, config, root, record):
     logs = rehearse_logs(root, lot)
     keys = rehearse_keys(lot, config, record["delta"], record["context"], record["witness_digest"])
     results, bodies = {}, {}
-    for r in record["results"]:
+    for r in record["results"] + ([record["yaml_lint"]] if "yaml_lint" in record else []):
         log = logs / f"{r['key']}.log"
         if not log.is_file():
             return f"rehearsal log {log.name} is missing: rehearse again (gate.py --rehearse {lot})", None
@@ -1318,8 +1380,9 @@ def preflight_problems(lot, config, root):
 
 
 def rehearse(lot, root=ROOT, at=None, stream=sys.stdout):
-    """Rehearses gates/<lot>.toml (plan § 4.5): preflight, base half on B + D outside the worktree, witness half in
-    the worktree, verdict, record. Returns 1 on any finding."""
+    """Rehearses gates/<lot>.toml (plan § 4.5): preflight, the logged checks of the worktree, then, if they pass, the
+    base half on B + D outside the worktree and the witness half in the worktree; verdict, record. Returns 1 on any
+    finding."""
     if not NAME.fullmatch(lot):
         raise ValueError("invalid lot name")
     config = tomllib.loads((root / "gates" / f"{lot}.toml").read_text())
@@ -1345,8 +1408,6 @@ def rehearse(lot, root=ROOT, at=None, stream=sys.stdout):
         with (logs / "base-tree.log").open("wb") as setup:
             preflight.extend(build_base_tree(root, tree, {"refs/heads/main": base, "refs/remotes/origin/main": base},
                                              freeze, setup))
-    rehearse_phase("base", lot, config, tree, keys, logs, stream, lambda c: True, prepare)
-    shutil.rmtree(tree, ignore_errors=True)
 
     def delta_check(s, wait):
         problems = witness_delta_problems(root, delta, freeze_guard_tags(lot, config))
@@ -1355,16 +1416,37 @@ def rehearse(lot, root=ROOT, at=None, stream=sys.stdout):
 
     def guard_check(s, wait):
         return base_guard(root, s, base=freeze).get("exit_code", 1), None
-    for check, run in ((DELTA_CHECK, delta_check), (GUARD_CHECK, guard_check)):
-        write_result(logs / f"{keys[('witness', check)]}.log", keys[("witness", check)], "witness", check, run, 0)
-    rehearse_phase("witness", lot, config, root, keys, logs, stream, lambda c: witness_obligation(c) == "required")
+
+    def yaml_check(s, wait):
+        paths = [p for p in YAML_LINT_PATHS if (root / p).exists()]
+        if not paths:
+            return 0, None
+        tool = shutil.which("yamlfmt")
+        if tool is None:
+            s.write(b"yamlfmt is not on PATH (mise install)\n")
+            return 1, None
+        s.flush()
+        return subprocess.run([tool, "-lint", *paths], cwd=root, stdout=s, stderr=subprocess.STDOUT).returncode, None
+    failed = False
+    for check, run in zip(LOGGED_CHECKS, (delta_check, guard_check, yaml_check), strict=True):
+        log = logs / f"{keys[('witness', check)]}.log"
+        write_result(log, keys[("witness", check)], "witness", check, run, 0)
+        failed |= read_log(log)[1]["exit"] != 0
+    if not failed:
+        rehearse_phase("base", lot, config, tree, keys, logs, stream, lambda c: True, prepare)
+        shutil.rmtree(tree, ignore_errors=True)
+        rehearse_phase("witness", lot, config, root, keys, logs, stream,
+                       lambda c: witness_obligation(c) == "required")
     record = dict(schema=1, lot=lot, base=base, freeze=freeze, delta=delta, toml_sha256=toml_sha(root, lot),
                   context=context, witness_digest=witness_digest, results=[], date=_now(), host=platform.node())
     for (phase, cid), key in keys.items():
         log = logs / f"{key}.log"
         if log.is_file():
-            record["results"].append(dict(phase=phase, id=cid, key=key,
-                                          log_sha256=hashlib.sha256(log.read_bytes()).hexdigest()))
+            result = dict(phase=phase, id=cid, key=key, log_sha256=hashlib.sha256(log.read_bytes()).hexdigest())
+            if (phase, cid) == ("witness", YAML_CHECK):
+                record["yaml_lint"] = result
+            else:
+                record["results"].append(result)
     findings, notes = recompute(lot, config, root, record)
     record.update(findings=preflight + findings, notes=notes)
     write_rehearsal(root / "gates" / lot / REHEARSAL, record)

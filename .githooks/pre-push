@@ -21,6 +21,11 @@ unset $(git rev-parse --local-env-vars)
 # deletes remote refs (every local sha all zeros) sends no code, so there is nothing to check: deleting a merged
 # candidate branch ran the whole 30 min CI (2026-11-24). Any other input, empty included, runs the CI.
 refs="$(cat)"
+# main is never deleted (block GI1, rule GI1-2b), even by a push that only deletes: checked before that exit.
+if awk '$3 == "refs/heads/main" && $2 ~ /^0+$/ { found = 1 } END { exit !found }' <<<"$refs"; then
+  printf '\033[31m✗ Push blocked: it deletes main.\033[0m\n' >&2
+  exit 1
+fi
 if [[ -n "$refs" ]] && ! awk '$2 !~ /^0+$/ { found = 1 } END { exit !found }' <<<"$refs"; then
   printf '\033[34m▶ Pre-push: only remote refs deleted, no code pushed — nothing to check.\033[0m\n'
   exit 0
@@ -37,6 +42,16 @@ if [[ $plan_rc -eq 1 ]]; then
   exit 1
 fi
 [[ $plan_rc -eq 130 ]] && exit 130 # Ctrl-C during the plan aborts the push
+# main is never rewritten (GI1-2b), after rule G-4 so that its messages come first. An all-zero remote sha creates the
+# branch; a remote sha this repository lacks cannot be shown to be an ancestor, so it is refused.
+while read -r _ local_sha remote_ref remote_sha; do
+  [[ $remote_ref == refs/heads/main && ! $remote_sha =~ ^0*$ ]] || continue
+  if ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+    printf '\033[31m✗ Push blocked: main would be rewritten (not a fast-forward of %s).\033[0m\n' \
+      "${remote_sha:0:12}" >&2
+    exit 1
+  fi
+done <<<"$refs"
 if [[ $plan_rc -ne 0 || $plan_out == *$'\n'* || ! $task =~ ^(ci|ci:core|ci:publish)$ ]]; then
   if awk '$2 !~ /^0+$/ && $3 == "refs/heads/main" { found = 1 } END { exit !found }' <<<"$refs"; then
     printf '\033[31m✗ Push blocked: the pre-push plan failed (exit %s, %q) on a push to main.\033[0m\n' \

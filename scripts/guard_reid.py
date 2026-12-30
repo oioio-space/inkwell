@@ -14,9 +14,14 @@ changed`); a line-level kind (a timeout, a threshold) names a line the reason's 
 printed and left, like any finding with no override (write its override by hand: the reason is a human's). The verdict is the guard's exit code after the additions, on every
 base; nothing is filtered.
 
-Usage: python3 -I scripts/guard_reid.py <decision> [--freeze COMMIT] [--check]
+With --new (block GI1, rule GI1-7), a `gate dependency changed` finding of a file that the freeze commit does not
+hold also gets an override, with a fixed reason: the block creates that file, and its frozen gate names it. No other
+kind: a new `scripts/gate*.py` or `scripts/perf/*` file (machinery, named by no gate) stays with a human.
+
+Usage: python3 -I scripts/guard_reid.py <decision> [--freeze COMMIT [--new]] [--check]
   <decision>  the decision document the block's overrides name (gates/guard-overrides.json, `decision`)
   --freeze    the block's freeze commit: the guard also runs with it as base
+  --new       cover the dependency findings of the files the block creates (needs --freeze)
   --check     add nothing, report only
 """
 import argparse
@@ -44,10 +49,12 @@ def findings(output: str) -> list[tuple[str, str, str]]:
     return FINDING.findall(output)
 
 
-def cover(overrides: list[dict], found: list[tuple[str, str, str]], decision: str) -> tuple[list[str], list[str]]:
-    """Adds, for each whole-file finding no override covers, a copy of an override of `decision` with the same (file,
-    kind) at the finding's id; returns the additions and the findings left (no override of `decision`, or a line-level
-    kind). Nothing is moved or removed: an id valid for another base (main, the freeze commit) keeps covering it."""
+def cover(overrides: list[dict], found: list[tuple[str, str, str]], decision: str,
+          new=None) -> tuple[list[str], list[str]]:
+    """Adds, for each whole-file finding no override covers, an override at the finding's id: a copy of the one of
+    `decision` with the same (file, kind), else, for a dependency finding of a file `new` accepts, one with the fixed
+    reason of --new. Returns the additions and the findings left (neither applies, or a line-level kind). Nothing is
+    moved or removed: an id valid for another base (main, the freeze commit) keeps covering it."""
     by_key: dict[tuple[str, str], dict] = {}
     for o in overrides:
         if o.get("decision") == decision:
@@ -58,15 +65,20 @@ def cover(overrides: list[dict], found: list[tuple[str, str, str]], decision: st
     for ident, file, finding in found:
         if ident in ids:
             continue
-        o = by_key.get((file, kind(finding)))
+        what = kind(finding)
+        o = by_key.get((file, what))
         # A whole-file kind says the file changed, which the human's reason already explains; a line-level kind (a
         # timeout, a threshold) names a line the human may never have seen: left for a reason of its own.
-        if o is None or kind(finding) not in WHOLE_FILE:
+        if what in WHOLE_FILE and o is not None:
+            reason = o["reason"]
+        elif what == WHOLE_FILE[0] and new and new(file):
+            reason = f"{file}: {what}: new file of the block, named by its frozen gate"
+        else:
             uncovered.append(f"{file}: {finding}")
             continue
-        overrides.append({"id": ident, "reason": o["reason"], "decision": decision})
+        overrides.append({"id": ident, "reason": reason, "decision": decision})
         ids.add(ident)
-        added.append(f"{file} ({kind(finding)}): + {ident[:12]}")
+        added.append(f"{file} ({what}): + {ident[:12]}")
     return added, uncovered
 
 
@@ -79,8 +91,16 @@ def main(argv: list[str], root: pathlib.Path = ROOT) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("decision")
     ap.add_argument("--freeze", help="the block's freeze commit, a second base for the guard")
+    ap.add_argument("--new", action="store_true", help="cover the files the block creates (needs --freeze)")
     ap.add_argument("--check", action="store_true", help="report only, add nothing")
     a = ap.parse_args(argv)
+    if a.new and not a.freeze:
+        ap.error("--new needs --freeze: a new file is one the freeze commit does not hold")
+
+    def absent_at_freeze(file):
+        cmd = ["git", "cat-file", "-e", f"{a.freeze}:{file}"]
+        return subprocess.run(cmd, cwd=root, capture_output=True).returncode != 0
+
     bases = [("main", ["scripts/gate.py", "--base-guard"])]
     if a.freeze:
         bases.append((f"freeze {a.freeze}", ["scripts/gate-guard.py", "--base", a.freeze]))
@@ -89,7 +109,8 @@ def main(argv: list[str], root: pathlib.Path = ROOT) -> int:
     for label, cmd in bases:
         data = json.loads(path.read_text())
         runs[label] = guard(cmd, root)
-        added, uncovered = cover(data["overrides"], findings(runs[label][1]), a.decision)
+        added, uncovered = cover(data["overrides"], findings(runs[label][1]), a.decision,
+                                 new=absent_at_freeze if a.new and label != "main" else None)
         for line in added:
             print(f"{label}: {'would add' if a.check else 'added'} {line}")
         for line in uncovered:
@@ -102,7 +123,7 @@ def main(argv: list[str], root: pathlib.Path = ROOT) -> int:
         code, out = guard(cmd, root) if written else runs[label]  # the verdict is a run on the written file
         print(f"guard, base {label}: {'pass' if code == 0 else 'FAIL'}")
         if code:
-            print("\n".join(l for l in out.splitlines() if not l.startswith("OVERRIDE "))[-2000:])
+            print("\n".join(l for l in out.splitlines() if not l.startswith("OVERRIDE ")))
         worst = max(worst, code)
     return worst
 

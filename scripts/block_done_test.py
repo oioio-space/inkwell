@@ -92,6 +92,25 @@ class PreflightTest(unittest.TestCase):
         finally:
             block_done.sh = orig
 
+    def test_the_objective_row_is_checked_before_the_long_steps(self):
+        """GI1-3b preflight refuses a block the objective document names only through its sub-blocks."""
+        import tempfile
+        import types
+        with tempfile.TemporaryDirectory(prefix="block-done-") as tmp:
+            root = Path(tmp)
+            (root / "scripts/netsim").mkdir(parents=True)
+            (root / "scripts/netsim/mutants.toml").write_text("")
+            (root / "docs").mkdir()
+            doc = root / "docs/objectif-en-cours.md"
+            with mock.patch.object(block_done, "ROOT", root), \
+                    mock.patch.object(block_done, "sh", lambda cmd, **kw: types.SimpleNamespace(returncode=0)), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                doc.write_text("| FM1b-2a | x |\n| FM1b-4j1 | y |\n")
+                with self.assertRaisesRegex(SystemExit, "does not mention FM1b"):
+                    block_done.preflight("FM1b")
+                doc.write_text("| FM1b | x |\n")
+                block_done.preflight("FM1b")
+
     def test_preflight_runs_right_after_step_2(self):
         src = (block_done.ROOT / "scripts/block_done.py").read_text()
         main = src[src.index("def main():"):]

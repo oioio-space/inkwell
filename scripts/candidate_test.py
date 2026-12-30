@@ -49,12 +49,12 @@ class Candidate(unittest.TestCase):
         (self.repo / ".github/workflows").mkdir(parents=True)
         (self.repo / "scripts").mkdir()
         shutil.copy(SCRIPT, self.repo / "scripts/candidate.sh")
+        shutil.copy(SCRIPT.with_name("objective_row.py"), self.repo / "scripts/objective_row.py")
         (self.repo / ".github/workflows/ci.yml").write_text(
             "concurrency:\n  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}\n  cancel-in-progress: true\n")
-        git = ["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
-        subprocess.run(git + ["add", "-A"], check=True)
-        subprocess.run(git + ["commit", "-q", "-m", "c"], check=True)
-        subprocess.run(git + ["remote", "add", "origin", str(origin)], check=True)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "c")
+        self.git("remote", "add", "origin", str(origin))
         for name, body in (("gh", FAKE_GH), ("push", FAKE_PUSH), ("orca-ide", FAKE_ORCA)):
             p = bin_ / name
             p.write_text(body)
@@ -63,6 +63,10 @@ class Candidate(unittest.TestCase):
         self.env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}", FAKE_GH_LOG=str(self.log),
                         CANDIDATE_PUSH=str(bin_ / "push"),
                         ORCA_CLI_COMMAND=str(bin_ / "orca-ide"))
+
+    def git(self, *args):
+        subprocess.run(["git", "-C", str(self.repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                       check=True)
 
     def linked_tree(self):
         """A block's tree: a linked worktree of the fixture repository."""
@@ -73,6 +77,27 @@ class Candidate(unittest.TestCase):
     def run_script(self, *args, cwd=None):
         return subprocess.run(["bash", "scripts/candidate.sh", *args], cwd=cwd or self.repo, env=self.env,
                               capture_output=True, text=True, timeout=60)
+
+    def commit_files(self, files):
+        for path, text in files.items():
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / path).write_text(text)
+        self.git("add", *files)
+        self.git("commit", "-q", "-m", "block")
+
+    def test_a_block_without_its_objective_row_is_refused_before_the_push(self):
+        """GI1-3 a gate the pushed commit adds needs its block named in that commit's objective document; `FM1b-2a` does
+        not name FM1b, and the candidate's name is not the block's."""
+        self.git("checkout", "-q", "-b", "block")
+        self.commit_files({"gates/FM1b.toml": "max_minutes = 1\n", "docs/objectif-en-cours.md": "| FM1b-2a | x |\n"})
+        out = self.run_script("xyz")
+        self.assertEqual(out.returncode, 1, out.stderr)
+        self.assertIn("FM1b", out.stderr)
+        self.assertFalse(self.log.exists(), "nothing was pushed or dispatched")
+        self.commit_files({"docs/objectif-en-cours.md": "| FM1b-2a | x |\n| FM1b | y |\n"})
+        out = self.run_script("xyz")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("push ", self.log.read_text())
 
     def test_several_runs_share_one_branch_and_one_push(self):
         out = self.run_script("x", "HEAD", "3")

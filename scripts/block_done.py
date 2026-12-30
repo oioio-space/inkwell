@@ -25,6 +25,7 @@ import tomllib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import metrics  # noqa: E402  (block TM1: one event per step, never changes the outcome)
+import objective_row  # noqa: E402  (block GI1: the test candidate.sh shares)
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 MIN_EFFICACY = 95.0
@@ -95,6 +96,11 @@ def step1_gate_first(block, base):
     print("done: 1 gate written before the code: ok")
 
 
+def require_objective_row(block, where):
+    if not objective_row.mentions((ROOT / objective_row.DOCUMENT).read_text(), block):
+        sys.exit(f"done: {where}: {objective_row.DOCUMENT} does not mention {block}")
+
+
 def preflight(block):
     """Cheap checks a long run would only fail at its end (CI study R9): the gate's base guard (dependencies of
     frozen gates changed without a justified override) and every netsim mutant of the block still applying, and the docs mention of step 8. Fails in seconds, before
@@ -107,8 +113,7 @@ def preflight(block):
             sh(f"{sys.executable} scripts/netsim/mutants.py --check {block}").returncode != 0:
         sys.exit(f"done: preflight: a netsim mutant of {block} no longer applies (its anchor moved with the code: "
                  f"`python3 scripts/netsim/mutants.py --check {block}`); re-anchor it before the long steps")
-    if block not in (ROOT / "docs/objectif-en-cours.md").read_text():
-        sys.exit(f"done: preflight: docs/objectif-en-cours.md does not mention {block} (step 8 would fail)")
+    require_objective_row(block, "preflight")
     print("done: preflight (base guard, mutant anchors, docs): ok")
 
 
@@ -227,8 +232,7 @@ def main():
         with timed(a.block, 7):
             must(f"INKWELL_NATIVE_PERF_RUN=1 mise run gate -- {a.block}", 7)
     with timed(a.block, 8):
-        if a.block not in (ROOT / "docs/objectif-en-cours.md").read_text():
-            sys.exit(f"done: step 8: docs/objectif-en-cours.md does not mention {a.block}")
+        require_objective_row(a.block, "step 8")  # again: hours after the preflight
     print(f"done: block {a.block} is done; commit it (Claude only), then push (CI reruns)")
 
 

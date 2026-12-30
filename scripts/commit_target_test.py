@@ -116,7 +116,8 @@ class CommitTarget(unittest.TestCase):
                 self.assertFalse(self.hook(command))
 
     def test_no_verify_and_non_commit_pass(self):
-        self.assertFalse(self.hook(f"git -C {self.wt} commit --no-verify -m x"))
+        """GI1-2: `--no-verify` is no bypass of this hook any more; a command that commits nothing passes."""
+        self.assertTrue(self.hook(f"git -C {self.wt} commit --no-verify -m x"))
         self.assertFalse(self.hook(f"git -C {self.wt} status"))
 
     def test_git_hook_blocks_without_marker_and_passes_with_it(self):

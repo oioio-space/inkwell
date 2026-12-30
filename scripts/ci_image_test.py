@@ -316,6 +316,7 @@ class CandidateImage(Tree):
         (self.repo / ".github/workflows/ci.yml").write_text(
             "concurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n  cancel-in-progress: true\n")
         shutil.copy(CANDIDATE, self.repo / "scripts/candidate.sh")
+        shutil.copy(CANDIDATE.with_name("objective_row.py"), self.repo / "scripts/objective_row.py")
         # The pin names an old image whose inputs differ from the tree's: an image is due.
         self.write_pin(self.repo, PIN_REF, "0" * 16)
         self.git("add", "-A")

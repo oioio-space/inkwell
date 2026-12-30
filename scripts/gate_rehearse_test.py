@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest import mock
 
@@ -201,7 +202,6 @@ class Rehearsal(unittest.TestCase):
         return self.gate.freeze_problem("T", self.config(), self.root)
 
     def config(self):
-        import tomllib
         return tomllib.loads((self.root / "gates/T.toml").read_text())
 
     def counts(self):
@@ -453,6 +453,85 @@ class Rehearsal(unittest.TestCase):
         self.assertRegex(self.g5() or "", r"base/regression: its key does not recompute")
         log.write_bytes(original)
         path.write_text(real)
+        self.assertIsNone(self.g5())
+
+    # What the tool checks before any criterion (block GI1).
+    def stops_before_the_criteria(self, check):
+        """A rehearsal whose logged check `check` fails: no criterion runs, its finding is the only one, G-5 refuses."""
+        code, out = self.rehearse()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.counts(), {}, out)
+        self.assertEqual(len(self.findings()), 1, self.findings())
+        self.assert_finding(rf"^witness: {check} failed")
+        self.assertNotRegex(out, "not rehearsed|required on the witness")
+        self.assertRegex(self.g5() or "", rf"has findings: witness: {check} failed")
+        return out
+
+    def test_a_failed_guard_stops_before_the_criteria(self):
+        """GI1-8 a failed guard or freeze delta stops the rehearsal before any criterion, whatever an earlier rehearsal
+        logged; with passing checks the criteria run and a missing result is still a finding."""
+        self.freeze(criterion("feature", self.count("feature")))
+        (self.root / "weakened").write_text("")
+        self.stops_before_the_criteria("gate-guard")
+        (self.root / "weakened").unlink()
+        (self.root / "spec.sh").write_text(SPEC + "# stubbed\n")
+        self.stops_before_the_criteria("freeze-delta")
+        (self.root / "spec.sh").write_text(SPEC)
+        code, out = self.rehearse()
+        self.assertEqual((code, self.counts()), (0, {"feature": 2}), out)
+        record = self.record()
+        record["results"] = [r for r in record["results"] if (r["phase"], r["id"]) != ("base", "feature")]
+        self.gate.write_rehearsal(self.root / "gates/T/REHEARSAL.md", record)
+        self.assertRegex(self.g5() or "", "feature: not rehearsed on the base")
+        (self.count_dir / "feature").unlink()
+        (self.root / "weakened").write_text("")
+        self.stops_before_the_criteria("gate-guard")  # the logs of the green run are not read
+
+    def test_guard_findings_are_printed_whole(self):
+        """GI1-9 each failing line of the guard is printed whole, with its 64-character id."""
+        lines = [f"{c * 64}: scripts/{'a_rather_long_directory_name/' * 4}{c}_tool.py: gate dependency changed"
+                 for c in "abc"]
+        guard = f"import sys\nprint('OVERRIDE ' + 'f' * 64 + ' covered')\nprint({chr(10).join(lines)!r})\nsys.exit(1)\n"
+        self.freeze(extra={"scripts/gate-guard.py": guard})
+        out = self.stops_before_the_criteria("gate-guard")
+        for line in lines:
+            self.assertIn(line, out)
+            self.assertIn(line, self.findings()[0])
+        self.assertNotIn("covered", out)
+
+    def fake_yamlfmt(self):
+        """A yamlfmt that rejects a file holding BAD, first on PATH."""
+        tool = self.clock_dir / "yamlfmt"
+        tool.write_text('#!/bin/sh\nshift\nif grep -rl BAD "$@"; then echo "formatting differs"; exit 1; fi\n')
+        tool.chmod(0o755)
+        return tool
+
+    def test_a_yaml_lint_failure_stops_before_the_criteria(self):
+        """GI1-10 a badly formatted workflow, or no yamlfmt, is a finding before any criterion; the verdict is logged
+        and recomputed by G-5, apart from `results` so that a runner predating it reads the record; a record without it
+        stands; the paths are those of `lint:yaml`."""
+        task = tomllib.loads((SCRIPTS.parent / "mise.toml").read_text())["tasks"]["lint:yaml"]["run"]
+        self.assertEqual(task, "yamlfmt -lint " + " ".join(self.gate.YAML_LINT_PATHS))
+        tool = self.fake_yamlfmt()
+        workflow = ".github/workflows/ci.yml"
+        self.freeze(criterion("feature", self.count("feature")), extra={workflow: "BAD: 1\n"})
+        self.assertIn("formatting differs", self.stops_before_the_criteria("yaml-lint"))
+        tool.unlink()
+        (self.root / workflow).write_text("on: push\n")
+        git(self.root, "add", "-A")
+        with mock.patch.dict(os.environ, {"PATH": f"{self.clock_dir}{os.pathsep}/usr/bin{os.pathsep}/bin"}):
+            self.assertIsNone(shutil.which("yamlfmt"), "the test needs a PATH without yamlfmt")
+            self.assertIn("yamlfmt is not on PATH", self.stops_before_the_criteria("yaml-lint"))
+        self.fake_yamlfmt()
+        code, out = self.rehearse()
+        self.assertEqual((code, self.counts()), (0, {"feature": 2}), out)
+        record = self.record()
+        self.assertNotIn("yaml-lint", {r["id"] for r in record["results"]})
+        log = self.gate.rehearse_logs(self.root, "T") / f"{record['yaml_lint']['key']}.log"
+        log.write_bytes(log.read_bytes().replace(b"exit=0", b"exit=1"))
+        self.assertRegex(self.g5() or "", "changed after the rehearsal")
+        del record["yaml_lint"]
+        self.gate.write_rehearsal(self.root / "gates/T/REHEARSAL.md", record)
         self.assertIsNone(self.g5())
 
     def test_hook(self):

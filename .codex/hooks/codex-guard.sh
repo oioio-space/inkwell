@@ -28,7 +28,7 @@ as_edit() { jq -cn --arg p "$1" --arg c "$cwd" '{tool_name:"Edit", cwd:$c, tool_
 
 case $phase:$tool in
   pre:Bash)
-    for h in pre-commit-simplify.sh heavy-guard.sh gate-freeze.sh; do "$hooks/$h" <<<"$input"; done
+    for h in pre-commit-simplify.sh git-guard.sh heavy-guard.sh gate-freeze.sh; do "$hooks/$h" <<<"$input"; done
     INKWELL_GUARD_CALLER=codex "$hooks/worktree-guard.sh" <<<"$input" ;;
   pre:apply_patch)
     while read -r f; do

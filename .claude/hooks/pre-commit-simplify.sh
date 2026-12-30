@@ -6,14 +6,13 @@
 # new commit re-arms. The sibling commit-*-review.sh hooks inject each dimension's
 # detailed checklist; this gate makes ACTING on them mandatory, not advisory —
 # i.e. it covers /simplify AND secret/vuln/style/cleanup/ergonomics/docs alike.
-# Bypass (use sparingly, e.g. a pure marker/config edit): `git commit --no-verify`.
+# No bypass for an agent: git-guard.sh refuses `--no-verify` (block GI1); the person's own terminal is not hooked.
 set -euo pipefail
 # shellcheck source=lib/hooklib.sh
 source "$(dirname "$0")/lib/hooklib.sh"
 
 cmd="$(hook_cmd)"
 hook_is_git_commit "$cmd" || exit 0
-case "$cmd" in *--no-verify*) exit 0 ;; esac # explicit bypass
 
 # The commit's own repository (a worktree has its own git dir and marker); when it cannot be read confidently,
 # .githooks/pre-commit, which judges its own staged diff and $GIT_DIR, decides (block CA1c).

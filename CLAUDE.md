@@ -4,13 +4,14 @@
 `docs/README.md`. Tout se lance par `mise run …`. Codex, Gemini et opencode entrent par `AGENTS.md` (et
 `GEMINI.md`), carte qui renvoie ici sans recopier les règles. Garde-fous automatiques :
 - hooks git (`.githooks/pre-commit`) : nettoyage → secrets → vulnérabilités → Biome (`fe:check:staged`) → style Go
-  → **attestation `/simplify`** liée au diff indexé exact (« fini », étape 3) ; `--no-verify` en urgence seulement ;
+  → **attestation `/simplify`** liée au diff indexé exact (« fini », étape 3) ; `--no-verify` en urgence seulement,
+  par la personne (un agent : refusé par `git-guard.sh`) ;
 - hooks Claude (`.claude/settings.json` ; rôle en tête de chaque script) : `pre-commit-simplify.sh`,
-  `heavy-guard.sh`, `route-guard.sh`, `long-task-monitor.sh`, `gate-freeze.sh`, `gate-intact.sh`,
+  `git-guard.sh`, `heavy-guard.sh`, `route-guard.sh`, `long-task-monitor.sh`, `gate-freeze.sh`, `gate-intact.sh`,
   `post-edit-check.sh`, `research-grounding.sh`, `worktree-guard.sh` ;
 - hooks Codex (`.codex/hooks.json`, lus dans l'arbre principal, aussi pour un worktree) : `pre-commit-simplify.sh`,
-  `heavy-guard.sh`, `gate-freeze.sh`, `gate-intact.sh`, `post-edit-check.sh`, `worktree-guard.sh`, appliqués par
-  `.codex/hooks/codex-guard.sh`.
+  `git-guard.sh`, `heavy-guard.sh`, `gate-freeze.sh`, `gate-intact.sh`, `post-edit-check.sh`, `worktree-guard.sh`,
+  appliqués par `.codex/hooks/codex-guard.sh`.
 
 ## Commandes (toutes via mise)
 
