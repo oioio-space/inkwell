@@ -28,7 +28,8 @@ The formats of the facts (the writers, scripts/stock-window-probe.sh --assert an
 - webprocess.txt: one line per WebKitWebProcess, tab-separated `pid=`, `label=`, `ns=`, `appns=`,
   `ancestors=<comm>,<comm>,...`.
 - ops.txt: per package command one line `exit=N cmd=<command>` (the command names `install`, `remove` or `purge`),
-  followed by its standard error, each line indented. SB2P-M9 also records its `apparmor_parser -r` the same way.
+  followed by its standard error, each line indented, after a `running: <command>` line. SB2P-M9 also records its
+  `apparmor_parser -r` the same way.
 - files.txt: the AppArmor files present, one path per line (`find /etc/apparmor.d /var/cache/apparmor -name inkwell`).
   SB2P-M6 also records files.before, the same listing just before the purge.
 - parser.txt (SB2P-M8): `apparmor_parser -r -T -W` run directly on the installed profile, in the format of ops.txt. It
@@ -36,6 +37,15 @@ The formats of the facts (the writers, scripts/stock-window-probe.sh --assert an
 - shot.before.ppm, shot.ppm: binary PPM P6, 8 bits.
 
 SB2P-M8 runs in a container and needs ops.txt and parser.txt only.
+
+VM-G, the application started from GNOME's overview (plan docs/plans/2026-12-30-sb2b-sandbox-rest.md, (f)):
+
+- overview.opened: what `gdbus` answers for `OverviewActive`. pids.txt: the one PID of `inkwell`.
+- ancestors.txt: the comm of each ancestor of that PID, nearest first, comma separated.
+- cgroup.txt, sidecar.N.cgroup, ssh.cgroup: /proc/PID/cgroup of the application, of each running sidecar, and of the
+  same binary started from the SSH session (the control). ssh.log: its log.
+
+ARTIFACT_DIR/hang.txt is there only when a bound of the recording tripped: every id is then a FAIL.
 """
 
 import pathlib
@@ -51,6 +61,9 @@ CACHE = "/var/cache/apparmor/"
 UIDMAP = "bwrap: setting up uid map: Permission denied"
 EDITED = 'msg="project file edited outside Inkwell" file=main.typ'
 NOT_OWNED = "not owned by Inkwell"
+OFFLINE = "typst: offline"
+NO_SCOPE = "aggregate memory scope unavailable"
+APP_UNIT = "app-gnome-io.github.oioio_space.Inkwell"
 MAX_BEFORE = 1000
 MIN_AFTER = 100000
 
@@ -404,6 +417,41 @@ def vm_c(facts):
     window(facts, atspi=True)
 
 
+@vm
+def vm_g(facts):
+    sysctl(facts)
+    packages(facts, "install")
+    require(facts.text("overview.opened").strip() == "(<true>,)", "overview.opened: GNOME's overview was not open")
+    pid = facts.text("pids.txt").strip()
+    require(re.fullmatch(r"\d+", pid), f"pids.txt: not exactly one PID: {pid!r}")
+    parents = facts.text("ancestors.txt").strip().split(",")
+    require(parents[0] == "gnome-shell", f"ancestors.txt: not started by the Shell: {parents[:3]}")
+    cgroup = facts.text("cgroup.txt").strip()
+    scope = rf"{re.escape(APP_UNIT)}-{pid}\.scope"
+    found = re.fullmatch(rf"0::/user\.slice/user-(\d+)\.slice/user@\1\.service/app\.slice/{scope}", cgroup)
+    require(found, f"cgroup.txt: not the application's GNOME scope: {cgroup!r}")
+    window(facts, atspi=True)
+    own = rf"(?m) pid={pid} .* name='Inkwell' .* showing=True\b"
+    require(re.search(own, facts.text("window.txt")), f"window.txt: the window is not that of PID {pid}")
+    names = sorted(path.name for path in facts.folder.glob("sidecar.*.cgroup"))
+    require(names, "no sidecar recorded (sidecar.N.cgroup)")
+    app_slice = re.escape(cgroup.rpartition("/")[0])
+    sandbox = rf"{app_slice}/inkwell-sandbox-{pid}-[0-9a-f]+\.scope/run-\d+"
+    for name in names:
+        line = facts.text(name).strip()
+        require(re.fullmatch(sandbox, line), f"{name}: not in the sandbox scope of PID {pid}: {line!r}")
+    log = facts.text("app.log")
+    require(OFFLINE in log, f"app.log lacks « {OFFLINE} »")
+    require(NO_SCOPE not in log, f"app.log: « {NO_SCOPE} »")
+    # The control, outside the user manager: without it an absent warning would prove nothing if its text changed.
+    ssh = facts.text("ssh.cgroup").strip()
+    session = rf"0::/user\.slice/user-{found[1]}\.slice/session-[^/]+\.scope"
+    require(re.fullmatch(session, ssh), f"ssh.cgroup: not the SSH session's scope: {ssh!r}")
+    control = facts.text("ssh.log")
+    for text in (OFFLINE, NO_SCOPE):
+        require(text in control, f"ssh.log lacks « {text} »")
+
+
 CHECKS = {
     "SB2P-W0": w0,
     "SB2P-W1": w1,
@@ -431,6 +479,7 @@ CHECKS = {
     "VM-P": vm_p,
     "VM-B": vm_b,
     "VM-C": vm_c,
+    "VM-G": vm_g,
 }
 
 
@@ -451,9 +500,12 @@ def main(argv):
     if argv[0] == "--magenta":
         return poll_magenta(pathlib.Path(argv[1]))
     root = pathlib.Path(argv[0])
+    hang = root / "hang.txt"
+    tripped = hang.read_text(errors="replace").splitlines()[:1] if hang.exists() else None
     status = 0
     for ident in argv[1:]:
         try:
+            require(tripped is None, f"a bound of the recording tripped (hang.txt): {tripped}")
             require(ident in CHECKS, "unknown id")
             CHECKS[ident](Facts(root / ident))
         except (Refused, OSError) as err:

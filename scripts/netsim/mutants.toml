@@ -6496,3 +6496,106 @@ why = "an unmarked pending claim is retired at the restart instead of published 
 file = "frontend/src/workspace/files.svelte.ts"
 before = "      } else if (!c.written && mine && !removed.has(c.doc)) {"
 after = "      } else if (false) {"
+
+# Block SB2b (plan docs/plans/2026-12-30-sb2b-sandbox-rest.md, « Mutants »): the rest of the sandbox review on amd64.
+[[mutant]]
+id = "WD1"
+block = "SB2b"
+kind = "go"
+pkg = "./internal/sidecar"
+test = "TestNoPollingInMountMode"
+expect = "SB2B-1: host folder polled"
+clause = "SB2B-1"
+why = "the host folder is polled in every mode, also in mount mode where nothing can appear in it"
+[[mutant.edit]]
+file = "internal/sidecar/run.go"
+before = "if mount == nil { // with a mount the tmpfs size is the bound: the host folder stays empty"
+after = "if true {"
+
+[[mutant]]
+id = "WD2"
+block = "SB2b"
+kind = "go"
+pkg = "./internal/sidecar"
+test = "TestNoPollingInMountMode"
+expect = "SB2B-2: host folder not polled"
+clause = "SB2B-2"
+why = "the host folder is never polled, also without a mount"
+[[mutant.edit]]
+file = "internal/sidecar/run.go"
+before = "stopWatch = watchDir(spec, cmd.Process.Pid, &overflow)"
+after = ""
+
+[[mutant]]
+id = "WD3"
+block = "SB2b"
+kind = "go"
+pkg = "./internal/sidecar"
+test = "TestPolledBoundKills"
+expect = "the polled bound did not kill"
+clause = "SB2B-2"
+why = "the poll sees the folder over its bound but neither records nor kills"
+[[mutant.edit]]
+file = "internal/sidecar/run.go"
+before = "overflow.Store(true)\n\t\t\t\t\t_ = signalGroup(pid, syscall.SIGKILL)\n"
+after = ""
+
+[[mutant]]
+id = "PRL1"
+block = "SB2b"
+kind = "go"
+pkg = "./internal/sidecar"
+test = "TestTargetCannotLimitAnotherProcess"
+expect = "S-1 prlimit64"
+clause = "SB2B-3"
+why = "the pid check of prlimit64 is gone (each deny becomes a load, jump offsets kept): a target limits its parent"
+[[mutant.edit]]
+file = "internal/sidecar/seccomp_linux.go"
+before = """
+bpfLoad(argLow(0)), bpfEq(0, 1, 0), deny,
+		bpfLoad(argHigh(0)), bpfEq(0, 1, 0), deny,"""
+after = """
+bpfLoad(argLow(0)), bpfEq(0, 1, 0), bpfLoad(argLow(0)),
+		bpfLoad(argHigh(0)), bpfEq(0, 1, 0), bpfLoad(argLow(0)),"""
+
+[[mutant]]
+id = "HS1"
+block = "SB2b"
+kind = "go"
+pkg = "./internal/sidecar"
+test = "TestHandshakeDeadline"
+expect = "did not report run ended: TestHandshakeDeadline/parent"
+clause = "SB2B-5"
+why = "the parent waits one hour for the tier report"
+[[mutant.edit]]
+file = "internal/sidecar/launch_linux.go"
+before = "h.report.SetReadDeadline(time.Now().Add(handshakeTimeout))"
+after = "h.report.SetReadDeadline(time.Now().Add(time.Hour))"
+
+[[mutant]]
+id = "HS2"
+block = "SB2b"
+kind = "go"
+pkg = "./internal/sidecar"
+test = "TestHandshakeDeadline"
+expect = "did not report run ended: TestHandshakeDeadline/launcher"
+clause = "SB2B-5"
+why = "the launcher waits one hour for « proceed »"
+[[mutant.edit]]
+file = "internal/sidecar/launcher_report_linux.go"
+before = "pollFds(poll, handshakeTimeout)"
+after = "pollFds(poll, time.Hour)"
+
+[[mutant]]
+id = "HS3"
+block = "SB2b"
+kind = "go"
+pkg = "./internal/sidecar"
+test = "TestHandshakeDeadline"
+expect = "did not report run ended: TestHandshakeDeadline/mount"
+clause = "SB2B-5"
+why = "the parent waits one hour for the output mount"
+[[mutant.edit]]
+file = "internal/sidecar/mount_linux.go"
+before = "m.ready.SetReadDeadline(time.Now().Add(handshakeTimeout))"
+after = "m.ready.SetReadDeadline(time.Now().Add(time.Hour))"

@@ -15,6 +15,9 @@ the machine itself did not answer. AT-SPI needs the desktop's own `gi` package, 
     edit                        write the magenta source into the only main.typ under INKWELL_DOCS
     app NAME ID                 window.txt, app.env, app.log, app.status, cgroup.txt, webprocess.txt, kernel.log
     stop NAME
+    overview ID true|false      wait at most 30 s for that OverviewActive; `true` records overview.opened
+    overview-app ID             the facts of the application the Shell started, then stop it
+    control ID                  the same binary started from this SSH session: ssh.cgroup, ssh.log; then stop it
 """
 
 import os
@@ -31,6 +34,8 @@ ROOT = pathlib.Path.home() / "vm-desktop"
 DOCS = ROOT / "docs"
 FIXTURE = ROOT / "fixture"
 BINARY = "/usr/bin/inkwell"
+# What the application logs once its engine runs.
+ENGINE_READY = "typst: offline"
 # The source of plan SB2p (d), step 3.
 MAGENTA = '#set page(margin: 0pt)\n#rect(width: 100%, height: 100%, fill: rgb("#ff00ff"))\n'
 
@@ -209,6 +214,15 @@ def windows(env):
     return "".join(lines)
 
 
+def has_app_window(listing):
+    # A real size too, as the checker wants: a window may show before its first layout.
+    return bool(re.search(r" name='Inkwell' size=\d{2,}x\d{2,} showing=True ", listing))
+
+
+def engine_ready(log):
+    return log.exists() and ENGINE_READY in log.read_text(errors="replace")
+
+
 def launch(name, *flags):
     run = ROOT / "runs" / name
     run.mkdir(parents=True)
@@ -233,9 +247,8 @@ def launch(name, *flags):
         # The listing is the fact of the window wait: none is taken once it has ended.
         if not window:
             listing = windows(env)
-            # A real size too, as the checker wants: a window may show before its first layout.
-            window = bool(re.search(r" name='Inkwell' size=\d{2,}x\d{2,} showing=True ", listing))
-        engine = (run / "log").exists() and "typst: offline" in (run / "log").read_text(errors="replace")
+            window = has_app_window(listing)
+        engine = engine_ready(run / "log")
         # A new project's main.typ is written after its ownership record: `edit` needs the file itself.
         created = created or len(list(DOCS.rglob("main.typ"))) == 1
         if (window and engine and created) or (not window and elapsed > 30) or elapsed > 60:
@@ -327,6 +340,107 @@ def stop(name):
     return 0
 
 
+def overview(ident, want):
+    env = session_env()
+    command = [
+        "gdbus", "call", "--session", "--dest", "org.gnome.Shell", "--object-path", "/org/gnome/Shell",
+        "--method", "org.freedesktop.DBus.Properties.Get", "org.gnome.Shell", "OverviewActive",
+    ]
+    deadline = time.monotonic() + 30
+    while True:
+        answer = output(*command, env=env)
+        if answer.strip() == f"(<{want}>,)" or time.monotonic() > deadline:
+            break
+        time.sleep(0.5)
+    if want == "true":
+        (facts(ident) / "overview.opened").write_text(answer)
+    print(f"overview: {answer.strip()!r}, waited for {want}")
+    return 0
+
+
+def wait_for(seconds, ready):
+    """Poll `ready` until it is true or `seconds` are spent; its last value."""
+    deadline = time.monotonic() + seconds
+    while not (found := ready()) and time.monotonic() < deadline:
+        time.sleep(1)
+    return found
+
+
+def cgroup_of(pid):
+    try:
+        return pathlib.Path(f"/proc/{pid}/cgroup").read_text()
+    except OSError:
+        return ""  # it left while read
+
+
+def end(pid):
+    try:
+        os.kill(int(pid), signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    if not wait_for(15, lambda: not pathlib.Path(f"/proc/{pid}").exists()):
+        os.kill(int(pid), signal.SIGKILL)
+
+
+def sidecars():
+    return pids("typst") + pids("tinymist")
+
+
+def overview_app(ident):
+    folder, env = facts(ident), session_env()
+    found = wait_for(60, lambda: pids("inkwell"))
+    (folder / "pids.txt").write_text("".join(f"{pid}\n" for pid in found))
+    print(output("ps", "-u", str(os.getuid()), "-o", "pid,ppid,comm,cgroup", "--forest"))
+    if len(found) != 1:
+        print(f"overview-app: {len(found)} processes named inkwell")
+        return 0
+    pid = found[0]
+    (folder / "ancestors.txt").write_text(",".join(ancestors(pid)) + "\n")
+    (folder / "cgroup.txt").write_text(cgroup_of(pid))
+    listing = ""
+
+    def shown():
+        nonlocal listing
+        listing = windows(env)
+        return has_app_window(listing)
+
+    window = wait_for(30, shown)
+    (folder / "window.txt").write_text(listing)
+    running = wait_for(30, sidecars)
+    for number, sidecar in enumerate(running, 1):
+        (folder / f"sidecar.{number}.cgroup").write_text(cgroup_of(sidecar))
+    time.sleep(5)  # the journal is read 5 s after the window: plan SB2b, fact formats
+    journal = output("sudo", "journalctl", "-b", "--no-pager", "-o", "cat", f"_PID={pid}")
+    (folder / "app.log").write_text(journal)
+    print(f"overview-app: pid {pid} window={window} sidecars={len(running)}")
+    end(pid)
+    return 0
+
+
+def control(ident):
+    folder = facts(ident)
+    if not wait_for(15, lambda: not pids("inkwell") and not sidecars()):
+        print(f"control: still running before the start: inkwell {pids('inkwell')} sidecars {sidecars()}")
+    base = pathlib.Path(tempfile.mkdtemp(prefix="control-", dir=ROOT))
+    log = folder / "ssh.log"
+    with log.open("wb") as sink:
+        # A plain child: it stays in the cgroup of this SSH session.
+        process = subprocess.Popen(
+            [BINARY], env=app_env(base), cwd=pathlib.Path.home(), stdin=subprocess.DEVNULL, stdout=sink, stderr=sink,
+        )
+    said = wait_for(60, lambda: process.poll() is not None or engine_ready(log))
+    (folder / "ssh.cgroup").write_text(cgroup_of(process.pid))
+    time.sleep(5)  # as long after the engine as app.log
+    print(f"control: pid {process.pid} engine={bool(said)} exited={process.poll()}")
+    process.terminate()
+    try:
+        process.wait(15)
+    except subprocess.TimeoutExpired:
+        process.kill()
+    shutil.rmtree(base, ignore_errors=True)
+    return 0
+
+
 COMMANDS = {
     "session": session,
     "install": install,
@@ -337,6 +451,9 @@ COMMANDS = {
     "edit": edit,
     "app": app,
     "stop": stop,
+    "overview": overview,
+    "overview-app": overview_app,
+    "control": control,
 }
 
 

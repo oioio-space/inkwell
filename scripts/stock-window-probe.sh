@@ -52,42 +52,185 @@ inner='/usr/bin/inkwell & echo $! >"$1/app.pid"; rc=0; wait $! || rc=$?; echo "$
 sysctl_name=kernel.apparmor_restrict_unprivileged_userns
 profile_path=/etc/apparmor.d/inkwell
 
-# op TEXT CMD...: one "exit=N cmd=TEXT" line in $cur/ops.txt, then what the command printed, indented.
-op() {
-  local text=$1 rc=0 log
-  shift
+# Bounds (SB2B-9), in seconds. record_budget covers the whole recording, under the job step's 15 minutes with the
+# facts and the kill after it; fact_limit bounds each of those commands; purge_bound the purge that starts a row;
+# kill_wait is the time between TERM and KILL.
+record_budget=660
+fact_limit=20
+purge_bound=300
+kill_wait=5
+
+# alive PID: it exists and is no zombie. /proc is readable for root's processes too, where kill -0 is refused.
+alive() {
+  local stat
+  { read -r stat <"/proc/$1/stat"; } 2>/dev/null && [[ $stat != *") Z "* ]]
+}
+
+# tree PID: PID and every descendant, one per line.
+tree() {
+  local child
+  echo "$1"
+  for child in $(pgrep -P "$1" || true); do tree "$child"; done
+}
+
+# limited CMD...: what CMD prints, for at most fact_limit s. The timeout stands outside sudo; a CMD that no signal of
+# this user reaches (a hung sudo) is abandoned, so its output goes through a file, never a pipe it would hold.
+limited() {
+  local log pid ticks rc=0
   log=$(mktemp)
-  "$@" >"$log" 2>&1 || rc=$?
-  {
-    printf 'exit=%d cmd=%s\n' "$rc" "$text"
-    sed 's/^/  /' "$log"
-  } >>"$cur/ops.txt"
+  timeout -k 2 "$fact_limit" "$@" >"$log" 2>&1 &
+  pid=$!
+  ticks=$(((fact_limit + 3) * 10))
+  while alive "$pid" && ((ticks-- > 0)); do sleep 0.1; done
+  if alive "$pid"; then rc=124; else wait "$pid" || rc=$?; fi
+  cat "$log"
+  rm -f "$log"
+  if ((rc == 124 || rc == 137)); then echo "$1: no answer in $fact_limit s"; fi
+  return "$rc"
+}
+
+# as_root CMD...: apt and dpkg run as root, whose wchan and descriptors only root reads; M8 has no sudo and is root.
+as_root() {
+  if ((EUID == 0)); then limited "$@"; else limited sudo -n "$@"; fi
+}
+
+# fact RUNNER CMD...: what CMD says now; a missing, failing or hung tool is a line, never the end of the facts.
+fact() {
+  local run=$1
+  shift
+  printf '== %s\n' "$*"
+  command -v "$1" >/dev/null || {
+    echo "missing: $1"
+    return 0
+  }
+  "$run" "$@" || echo "exit=$?"
+}
+
+# The first fact needs no sudo: it is there even when sudo is what hangs.
+hang_facts() {
+  fact limited ps -eo pid,ppid,stat,wchan:32,etime,cmd --forest
+  fact as_root ps -eo pid,ppid,stat,wchan:32,etime,cmd --forest
+  fact as_root fuser -v /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/cache/apt/archives/lock \
+    /var/lib/apt/lists/lock
+  fact as_root journalctl --no-pager -n 200 -u apparmor -u snapd.apparmor -u unattended-upgrades -u 'apt-daily*'
+  fact as_root tail -n 100 /var/log/apt/term.log /var/log/dpkg.log
+  fact as_root ss -tnp
+  fact as_root systemctl list-jobs --no-pager
+}
+
+# signal SIG PID...: with no sudo for what this user owns, then as root for the rest.
+signal() {
+  kill "-$1" -- "${@:2}" 2>/dev/null || true
+  as_root kill "-$1" -- "${@:2}" >/dev/null 2>&1 || true
+}
+
+# kill_tree PID: TERM, then KILL kill_wait s later, to the group PID leads and to every descendant listed before the
+# TERM.
+kill_tree() {
+  local pids p end left
+  mapfile -t pids < <(tree "$1")
+  signal TERM "-$1" "${pids[@]}"
+  end=$((SECONDS + kill_wait))
+  while ((SECONDS < end)); do
+    left=0
+    for p in "${pids[@]}"; do if alive "$p"; then left=1; fi; done
+    ((left)) || break
+    sleep 0.2
+  done
+  signal KILL "-$1" "${pids[@]}"
+}
+
+# bounded SECONDS TEXT REPORT PARTIAL CMD...: CMD in its own process group, its status returned. After SECONDS,
+# REPORT gets "exit=124 cmd=TEXT" and what PARTIAL holds, then the facts, taken while CMD still hangs; then CMD's
+# processes are killed and the status is 124. $out/hang.txt names every tripped bound: main fails on it.
+bounded() {
+  local limit=$1 text=$2 report=$3 partial=$4 pid end rc=0
+  shift 4
+  set -m
+  (
+    set +m
+    "$@"
+  ) &
+  pid=$!
+  set +m
+  end=$((SECONDS + limit))
+  while alive "$pid"; do
+    if ((SECONDS >= end)); then
+      echo "stock-window: hung after $limit s: $text; facts in ${report##*/}" >&2
+      {
+        printf 'exit=124 cmd=%s\n' "$text"
+        sed 's/^/  /' "$partial"
+      } >>"$report"
+      if [[ $report != "$out/hang.txt" ]]; then
+        printf 'exit=124 cmd=%s\n  facts in %s\n' "$text" "${report#"$out"/}" >>"$out/hang.txt"
+      fi
+      hang_facts 2>&1 | sed 's/^/  /' >>"$report" || true
+      kill_tree "$pid"
+      # What no signal reached is left behind: waiting for it would end at the step's limit.
+      alive "$pid" || wait "$pid" 2>/dev/null || true
+      return 124
+    fi
+    sleep 0.2
+  done
+  wait "$pid" || rc=$?
+  return "$rc"
+}
+
+# op SECONDS TEXT CMD...: TEXT printed, then one "exit=N cmd=TEXT" line in $cur/ops.txt and what CMD printed,
+# indented. A tripped bound writes its own line and facts.
+op() {
+  local limit=$1 text=$2 rc=0 log
+  shift 2
+  log=$(mktemp)
+  printf 'running: %s\n' "$text"
+  printf 'running: %s\n' "$text" >>"$cur/ops.txt"
+  # shellcheck disable=SC2094 # bounded reads PARTIAL only once its bound has tripped
+  bounded "$limit" "$text" "$cur/ops.txt" "$log" "$@" >"$log" 2>&1 || rc=$?
+  if ((rc != 124)); then
+    {
+      printf 'exit=%d cmd=%s\n' "$rc" "$text"
+      sed 's/^/  /' "$log"
+    } >>"$cur/ops.txt"
+  fi
   rm -f "$log"
   printf '%s -> exit %d\n' "$text" "$rc"
 }
 
 apt_get() { sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 "$@"; }
-install_deb() { op "apt-get install -y $1" apt_get install -y "$1"; }
-remove_pkg() { op "apt-get remove -y inkwell" apt_get remove -y inkwell; }
-purge_pkg() { op "apt-get purge -y inkwell" apt_get purge -y inkwell; }
+install_deb() { op 300 "apt-get install -y $1" apt_get install -y "$1"; }
+remove_pkg() { op 300 "apt-get remove -y inkwell" apt_get remove -y inkwell; }
+purge_pkg() { op 300 "apt-get purge -y inkwell" apt_get purge -y inkwell; }
 
 record_sysctl() { sysctl -n "$sysctl_name" >"$cur/$1"; }
 record_aa() { sudo aa-status 2>&1 | tee "$cur/$1" >/dev/null || true; }
 record_files() { sudo find /etc/apparmor.d /var/cache/apparmor -name inkwell 2>/dev/null | sort >"$cur/$1" || true; }
 
 # kernel.log: the kernel's AppArmor lines since mark_kernel.
-mark_kernel() { cursor=$(sudo journalctl -k -n0 --show-cursor | sed -n 's/^-- cursor: //p'); }
+mark_kernel() {
+  local log
+  log=$(mktemp)
+  # shellcheck disable=SC2094 # bounded reads PARTIAL only once its bound has tripped
+  bounded 60 "journalctl --show-cursor" "$out/hang.txt" "$log" sudo journalctl -k -n0 --show-cursor >"$log"
+  cursor=$(sed -n 's/^-- cursor: //p' "$log")
+  rm -f "$log"
+}
 record_kernel() {
-  sudo journalctl --sync
-  sudo journalctl -k --no-pager --after-cursor="$cursor" | grep -i -E 'apparmor|bwrap|DENIED' >"$cur/kernel.log" ||
-    true
+  local log
+  log=$(mktemp)
+  bounded 60 "journalctl --sync" "$out/hang.txt" /dev/null sudo journalctl --sync
+  bounded 60 "journalctl -k" "$out/hang.txt" /dev/null \
+    sudo journalctl -k --no-pager --after-cursor="$cursor" >"$log"
+  grep -i -E 'apparmor|bwrap|DENIED' "$log" >"$cur/kernel.log" || true
+  rm -f "$log"
 }
 
 # self_check FILE [BINARY]: BINARY --check, without a display: its standard output in $cur/FILE, the status in
 # $cur/check.exit.
 self_check() {
   local rc=0 binary=${2:-/usr/bin/inkwell}
-  env -u DISPLAY timeout -k 5 90 "$binary" --check >"$cur/$1" 2>"$cur/$1.err" || rc=$?
+  # shellcheck disable=SC2094 # bounded reads PARTIAL only once its bound has tripped
+  bounded 90 "$binary --check" "$out/hang.txt" "$cur/$1" \
+    env -u DISPLAY "$binary" --check >"$cur/$1" 2>"$cur/$1.err" || rc=$?
   echo "$rc" >"$cur/check.exit"
   printf '%s --check -> exit %d: %s\n' "$binary" "$rc" "$(tr '\n' ' ' <"$cur/$1")"
 }
@@ -109,7 +252,8 @@ start_row() {
   begin "$1"
   case "$(dpkg-query -W -f='${db:Status-Status}' inkwell 2>/dev/null || true)" in
   "" | not-installed) ;;
-  *) apt_get purge -y -qq inkwell >/dev/null || echo "stock-window: the purge before SB2P-$1 failed" >&2 ;;
+  *) bounded "$purge_bound" "purge before SB2P-$1" "$out/hang.txt" /dev/null apt_get purge -y -qq inkwell >/dev/null ||
+    echo "stock-window: the purge before SB2P-$1 failed" >&2 ;;
   esac
   record_sysctl sysctl.before
   record_aa aa-status.before
@@ -254,7 +398,7 @@ engine_rows() {
   end_row
 
   start_engine_row E2
-  op "apparmor_parser -R $profile_path" sudo apparmor_parser -R "$profile_path"
+  op 60 "apparmor_parser -R $profile_path" sudo apparmor_parser -R "$profile_path"
   record_engine
   end_row
 
@@ -264,7 +408,7 @@ engine_rows() {
   end_row
 
   start_engine_row E3
-  op "apparmor_parser -r -T -W $profile_path" sudo apparmor_parser -r -T -W "$profile_path"
+  op 60 "apparmor_parser -r -T -W $profile_path" sudo apparmor_parser -r -T -W "$profile_path"
   record_aa aa-status.txt
   copy=$(mktemp -d "$HOME/inkwell-copy.XXXXXX")
   cp /usr/bin/inkwell "$copy/inkwell"
@@ -330,27 +474,30 @@ matrix_rows() {
   # M8: a container with apparmor, where the parser cannot load anything: install and purge still succeed.
   start_row M8
   # shellcheck disable=SC2016 # expanded inside the container
-  sudo timeout -k 10 300 podman run --rm -v "$(dirname "$deb"):/pkg:ro" -v "$cur:/out" docker.io/library/ubuntu:24.04 \
-    bash -euc "$(declare -f op)"'
-      export DEBIAN_FRONTEND=noninteractive cur=/out
+  bounded 300 "podman run of SB2P-M8" "$out/hang.txt" /dev/null \
+    sudo podman run --rm -v "$(dirname "$deb"):/pkg:ro" -v "$cur:/out" docker.io/library/ubuntu:24.04 \
+    bash -euc "fact_limit=$fact_limit kill_wait=$kill_wait
+      $(declare -f alive limited as_root tree fact hang_facts signal kill_tree bounded op)"'
+      export DEBIAN_FRONTEND=noninteractive cur=/out out=/out
       apt-get update -qq >/dev/null
       apt-get install -y -qq apparmor >/dev/null
       cat /sys/module/apparmor/parameters/enabled >/out/enabled.txt || true
-      op "apt-get install -y $1" apt-get install -y "$1"
+      op 180 "apt-get install -y $1" apt-get install -y "$1"
       # The parser itself, on the installed profile: what it prints, the install must have printed. In a file of its
       # own, since it fails.
       (cur=$(mktemp -d)
-        op "apparmor_parser -r -T -W $2" apparmor_parser -r -T -W "$2"
+        op 60 "apparmor_parser -r -T -W $2" apparmor_parser -r -T -W "$2"
         cp "$cur/ops.txt" /out/parser.txt)
-      op "apt-get purge -y inkwell" apt-get purge -y inkwell' _ "/pkg/$(basename "$deb")" "$profile_path" ||
+      op 180 "apt-get purge -y inkwell" apt-get purge -y inkwell' _ "/pkg/$(basename "$deb")" "$profile_path" ||
     echo "stock-window: the M8 container failed" >&2
+  if [[ -e $cur/hang.txt ]]; then cat "$cur/hang.txt" >>"$out/hang.txt"; fi
   end_row
 
   # M9: what a restart between remove and purge does: the kept conffile is loaded again.
   start_row M9
   install_deb "$deb"
   remove_pkg
-  op "apparmor_parser -r $profile_path" sudo apparmor_parser -r "$profile_path"
+  op 60 "apparmor_parser -r $profile_path" sudo apparmor_parser -r "$profile_path"
   record_aa aa-status.reloaded
   purge_pkg
   record_aa aa-status.txt
@@ -497,6 +644,15 @@ assert_mode() {
   mutant_rows
 }
 
-[[ ${1:-} == --assert ]] || die "usage: stock-window-probe.sh --assert PACKAGES_DIR OUT_DIR"
-shift
-assert_mode "$@"
+# main --assert PACKAGES_DIR OUT_DIR: the recording, under one watchdog that names what hung wherever it hung.
+main() {
+  [[ ${1:-} == --assert ]] || die "usage: stock-window-probe.sh --assert PACKAGES_DIR OUT_DIR"
+  shift
+  mkdir -p "${2:?output directory required}"
+  out=$(realpath "$2")
+  # A tripped bound fails the step even where the recording went on. A trap: a `||` here would end errexit below.
+  trap '[[ ! -e $out/hang.txt ]] || exit 124' EXIT
+  bounded "$record_budget" "the whole recording" "$out/hang.txt" /dev/null assert_mode "$@"
+}
+
+if [[ ${BASH_SOURCE[0]} == "$0" ]]; then main "$@"; fi

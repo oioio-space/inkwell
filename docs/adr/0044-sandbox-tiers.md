@@ -12,6 +12,12 @@ Requirements: W69 (inkwell works on a stock Ubuntu 24.04, an R1 criterion), W68 
 `docs/plans/2026-11-14-sb2-sandbox-tiers.md`. Rigour: **complete** — the compiler runs on documents written by peers,
 the boundary the trust rule keeps (`docs/engineering-principles.md` §4, « Frontière de confiance »).
 
+> **Amended (2026-12-30, SB2b)**: in mount mode the host output folder is not polled; the private tmpfs is its bound. A
+> run without a mount (tier F, or tier N with a bound under one page) is still polled. A bound on an ancestor cgroup
+> stays the kernel's to enforce (R2c). The pid rule of `prlimit64` is proved by a target that attacks `RLIMIT_NOFILE`:
+> on `RLIMIT_CORE` another rule answers first. The launcher's wait for the mount has no deadline test. Dirty pages of a
+> stalled device stay bounded by `memory.max` (T3).
+
 ## Context: what was measured
 
 On GitHub's stock Ubuntu 24.04 runners, amd64 and arm64, kernel 7.0, run 43638847261 (`gates/SB2/MEASUREMENTS.md`):

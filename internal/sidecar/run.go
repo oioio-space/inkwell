@@ -271,7 +271,10 @@ func run(ctx context.Context, spec Spec, plan launchPlan, prepareMount func(Spec
 		return launchRefusal(cmd, scope != nil, finishReport, err)
 	}
 	var overflow atomic.Bool
-	stopWatch := watchDir(spec, cmd.Process.Pid, &overflow)
+	stopWatch := func() {}
+	if mount == nil { // with a mount the tmpfs size is the bound: the host folder stays empty
+		stopWatch = watchDir(spec, cmd.Process.Pid, &overflow)
+	}
 	death := captureDeath(cmd)
 	waitErr := cmd.Wait()
 	stopWatch()

@@ -97,7 +97,7 @@ death, plus a pipe `core_pattern`, plus `RLIMIT_CORE = 0`, which a pipe ignores.
 | b | `PR_SET_DUMPABLE 0` before exec | Does not work: exec resets it (§ 3) |
 | c | Execute-only typst binary → `suid_dumpable` | Does not work on Fedora (2 still dumps); also depends on a system setting |
 | d | ptrace the target and turn the fatal signal into SIGKILL | Does not work for seccomp: a forced SIGSYS is `SA_IMMUTABLE`, so the tracer never sees it. It would also add a tracer and ptrace surface |
-| e | Userland ELF loader shim (non-dumpable, no exec) | Rejected for W49: a new ELF loader would be attack surface in the trusted part. Kept as research for the socket-mode residual (§ 6) → SB2b |
+| e | Userland ELF loader shim (non-dumpable, no exec) | Rejected for W49: a new ELF loader would be attack surface in the trusted part. Kept as research for the socket-mode residual (§ 6) [accepted ADR 0042] (option e rejected) |
 | f | cgroup v2 `memory.max` (OOM → SIGKILL, which never dumps) | Follow-up block, not W49 (§ 5.3, § 6) [done] |
 | g | `coredump.conf`, abrt `IgnoredPaths`, sysctl | Forbidden by the requirement (system settings, hides reports) |
 | h | `SIGXFSZ` ignored in the target → EFBIG | **Adopted** (§ 5.1) |
@@ -212,19 +212,19 @@ however large or broken, can cause it. The 14 SIGSYS records all come from tests
 
 ## 6. Residuals
 
-- **RS1: socket-mode `core_pattern`.** systemd ≥ 262 can switch the kernel to `@@/run/systemd/coredumpd/kernel`.
+- **RS1: socket-mode `core_pattern`.** [accepted ADR 0042] systemd ≥ 262 can switch the kernel to `@@/run/systemd/coredumpd/kernel`.
   In that mode the kernel ignores RLIMIT_CORE, and R3, R4 and R7 would again produce records, probably
   still journaled as "Resource limits disable core dumping" (not verified, because systemd 262 is not on
   this machine). Only R4, the exploit-only case, cannot be removed by our design; R3 is removed by M-cg
   for honest documents. Mitigations: the G4 gate check (§ 8.2) fails on any machine that has the mode, so
   we will see it the day it arrives. M-cg covers honest large documents. Research to follow: upstream,
   ask systemd-coredumpd to reply `COREDUMP_REJECT` without journaling when the limit is ≤ 1, or a kernel
-  check of limit 1 in `coredump_socket`; and option e. → SB2b
+  check of limit 1 in `coredump_socket`; and option e. [accepted ADR 0042]
 - **RS2: macOS.** The limits do not apply there (`Spec` docs), so W49 has no counterpart there.
   ReportCrash writes `.ips` files for crashing child processes without a dialog. To check when the macOS
   limits come. → PL1
-- **RS3: the kernel log line.** One rate-limited KERN_WARNING per stop (§ 5.0). It is accepted: it names
-  no project path, and abrt-oops ignores it. The G4 gate check also asserts that no abrt problem appears. → SB2b
+- **RS3: the kernel log line.** [accepted ADR 0042] One rate-limited KERN_WARNING per stop (§ 5.0). It is accepted: it names
+  no project path, and abrt-oops ignores it. The G4 gate check also asserts that no abrt problem appears. [accepted ADR 0042]
 
 ## 7. What the person sees (question 3)
 
@@ -598,9 +598,9 @@ The model `SandboxScope` (README section `SandboxScope`) found a double fault th
 | H8 | after the app dies, the holder removes the run cgroups and systemd collects the empty scope | model property `NoStaleScope`, mutant `OrphanAfterAppKill` |
 | H9 | at the next app start, stale `run-<n>` of sessions whose holder is gone are swept (`cgroup.kill`, `populated 0`, `rmdir`) before the new session is made | not modelled (one app session in the model); a test to name in the implementation |
 
-Residual RS6 (documented, not closed): a scope collected by systemd after its holder died may remove a finished run's
+Residual RS6 (documented, not closed) [accepted ADR 0042]: a scope collected by systemd after its holder died may remove a finished run's
 cgroup before R7; its cause is then `unknown`, never zero (model witness `ResidualCollected`). Row R7's "never before
-R7" is about the app's own cleanup. → SB2b
+R7" is about the app's own cleanup. [accepted ADR 0042]
 
 ### Implementation decisions (first commit of SB1b, 2026-11-13)
 

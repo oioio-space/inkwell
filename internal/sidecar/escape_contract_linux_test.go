@@ -14,8 +14,9 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// sb2Helper runs only in a re-executed child. In particular an unexpectedly
-// permitted attack never changes the test runner's resource limits or files.
+// sb2Helper runs only in a re-executed child. An unexpectedly permitted attack
+// does not change the test runner's files; under a filter without its pid rule,
+// prlimit-parent lowers the runner's RLIMIT_NOFILE, which the test then reports.
 func sb2Helper(mode, arg string) int {
 	switch mode {
 	case "sb2-fds":
@@ -83,8 +84,17 @@ func sb2Helper(mode, arg string) int {
 				err = errno
 			}
 		case "prlimit-parent":
-			limit := unix.Rlimit{Cur: 0, Max: 0}
-			err = unix.Prlimit(pid, unix.RLIMIT_CORE, &limit, nil)
+			// RLIMIT_NOFILE, not RLIMIT_CORE: the core sentinel's rule would
+			// refuse the latter whatever the pid. A query and a change are both
+			// refused with EPERM; any other answer does not prove the pid rule.
+			var old unix.Rlimit
+			queryErr := unix.Prlimit(pid, unix.RLIMIT_NOFILE, nil, &old)
+			limit := unix.Rlimit{Cur: 1000, Max: 100000}
+			err = unix.Prlimit(pid, unix.RLIMIT_NOFILE, &limit, nil)
+			if !errors.Is(queryErr, unix.EPERM) || !errors.Is(err, unix.EPERM) {
+				fmt.Println("prlimit64: query", errnoText(queryErr), "change", errnoText(err))
+				return 3
+			}
 		case "ptrace-parent":
 			err = unix.PtraceAttach(pid)
 		case "socket-tcp", "socket-udp", "socket-unix", "socket-abstract":
@@ -204,13 +214,13 @@ func TestTargetCannotLimitAnotherProcess(t *testing.T) {
 				return
 			}
 			var before, after unix.Rlimit
-			if err := unix.Getrlimit(unix.RLIMIT_CORE, &before); err != nil {
+			if err := unix.Getrlimit(unix.RLIMIT_NOFILE, &before); err != nil {
 				t.Fatalf("S-1 prlimit64: %v", err)
 			}
 			s := spec("sb2-attack:prlimit-parent||" + strconv.Itoa(os.Getpid()))
 			s.tier = tr
 			out, err := Run(t.Context(), s)
-			if e := unix.Getrlimit(unix.RLIMIT_CORE, &after); e != nil {
+			if e := unix.Getrlimit(unix.RLIMIT_NOFILE, &after); e != nil {
 				t.Fatalf("S-1 prlimit64: %v", e)
 			}
 			if err != nil || out.ExitCode != 0 || string(out.Stdout) != "refused\n" || before != after {

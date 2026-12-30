@@ -12,6 +12,13 @@ Plan: `docs/plans/2026-11-11-sandbox-crash-reports.md` (sections 2, 5.0 to 5.4, 
 findings). Gate: `gates/SB1.toml`, superseded by `gates/SB1b.toml` (see "Amendment 2026-11-12" at the end, which
 wins wherever it disagrees with the text above). Requirement: W49.
 
+> **Amended (2026-12-30, SB2b)**: RS1, RS3 and RS6 are accepted. Socket mode, read in systemd 262 and Linux 7.0: the
+> kernel sends the core whatever `RLIMIT_CORE` says; `systemd-coredumpd` saves nothing when the limit is under a page,
+> but journals one record under `SD_MESSAGE_COREDUMP`, so **a desktop crash notice may reappear** (W49). The
+> development machine now runs systemd 262, still with the pipe. The guarantee stays stated for pipe and file modes.
+> The userland ELF loader (option e) is rejected. In A6, the watch-dir backstop applies only to a run without an output
+> mount (SB2b); with a mount, the tmpfs size is the bound.
+
 ## Context and problem
 
 The sandbox that confines `typst` and `tinymist` (`internal/sidecar`, `launcher_linux.go`) refuses a hostile

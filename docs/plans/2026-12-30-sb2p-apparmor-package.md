@@ -292,7 +292,7 @@ prove the dependency list: `desktop-install` does.
 clamped to 1214x768 by GNOME's bar and dock, profile loaded again by `apparmor.service` after a restart. **Not
 measured**, facts of step 2: VM-C and `inkwell --check`.
 
-**Step-2 check, the memory scope** (→ SB2b if it is a product defect): every profiled run of the hand-driven VM logged
+**Step-2 check, the memory scope** ([done] SB2b: not a product defect, PROBE P-8): every profiled run of the hand-driven VM logged
 `WARN sidecar aggregate memory scope unavailable … reason=unavailable`, and so did the runner's `candidate` leg, which
 had no SSH (`gates/SB2p/EVIDENCE.md`). The cause is **not established**. For the VM it is plausible that the SSH launch
 is it, `internal/sidecar` refusing a process outside `user@UID.service`; but two causes are possible, since `fallback`

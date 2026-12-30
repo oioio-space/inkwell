@@ -4,6 +4,8 @@ gates/SB2p/EVIDENCE.md.
 """
 
 import pathlib
+import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -18,7 +20,7 @@ W_IDS = ["SB2P-W0", "SB2P-W1", "SB2P-W2", "SB2P-W3"]
 E_IDS = ["SB2P-E1", "SB2P-E2", "SB2P-E3"]
 M_IDS = [f"SB2P-M{n}" for n in range(1, 10)]
 MU_IDS = [f"SB2P-Mu{n}" for n in range(1, 5)]
-VM_IDS = [f"VM-{n}" for n in "RNWPBC"]
+VM_IDS = [f"VM-{n}" for n in "RNWPBCG"]
 ALL_IDS = W_IDS + E_IDS + M_IDS + MU_IDS + VM_IDS
 
 MAGENTA = bytes((255, 0, 255))
@@ -116,6 +118,24 @@ def vm(**facts):
 APP_ENV = "XDG_SESSION_TYPE=wayland\0WAYLAND_DISPLAY=wayland-0\0"
 
 
+# VM-G, started from GNOME's overview (plan SB2b, (f)): the cgroups measured in gates/SB2b/PROBE.md, P-8.
+USER = "0::/user.slice/user-1000.slice/user@1000.service/app.slice/"
+APP_SCOPE = USER + "app-gnome-io.github.oioio_space.Inkwell-2851.scope\n"
+SIDECAR = USER + "inkwell-sandbox-2851-27d2195c120d46c8ea77da84.scope/run-3\n"
+SSH_SCOPE = "0::/user.slice/user-1000.slice/session-13.scope\n"
+OFFLINE = 'level=INFO msg="typst: offline" network=namespace\n'
+NO_SCOPE = 'level=WARN msg="sidecar aggregate memory scope unavailable; using per-process limits"\n'
+
+
+def vm_g_facts():
+    return vm(**sysctl(), **{
+        "ops.txt": ops(INSTALL), "overview.opened": "(<true>,)\n", "pids.txt": "2851\n",
+        "ancestors.txt": "gnome-shell,systemd\n", "cgroup.txt": APP_SCOPE,
+        "window.txt": ATSPI.replace("pid=2485", "pid=2851"), "sidecar.1.cgroup": SIDECAR,
+        "app.log": OFFLINE, "ssh.cgroup": SSH_SCOPE, "ssh.log": OFFLINE + NO_SCOPE,
+    })
+
+
 def true_record():
     """The raw facts of a run where everything holds, one folder per id."""
     record = {
@@ -154,6 +174,7 @@ def true_record():
         "VM-C": vm(**{"machine.txt": "uname=7.0.0-56-generic\ncmdline=root=/dev/vda1 apparmor=0\n",
                       "check.out": check("namespace"), "check.exit": "0\n", "window.txt": ATSPI,
                       "ops.txt": ops(INSTALL), "app.env": APP_ENV}),
+        "VM-G": vm_g_facts(),
     }
     return record
 
@@ -321,6 +342,45 @@ class CheckerTest(unittest.TestCase):
         hidden = ATSPI.replace("showing=True", "showing=False")
         self.assert_refused("VM-W", "window", **{"window.txt": hidden})
 
+    def test_refuses_app_outside_its_gnome_scope(self):
+        other = APP_SCOPE.replace("Inkwell-2851", "Inkwell-9999")
+        for cgroup in [SSH_SCOPE, other, SIDECAR, APP_SCOPE.replace("user@1000", "user@1001")]:
+            with self.subTest(cgroup=cgroup):
+                self.assert_refused("VM-G", "cgroup.txt", **{"cgroup.txt": cgroup})
+        self.assert_refused("VM-G", "pids.txt", **{"pids.txt": "2851\n2852\n"})
+        self.assert_refused("VM-G", "window", **{"window.txt": ATSPI.replace("showing=True", "showing=False")})
+        self.assert_refused("VM-G", "window.txt: .* PID 2851", **{"window.txt": ATSPI})  # another process's window
+
+    def test_refuses_app_not_started_by_the_shell(self):
+        for ancestors in ["systemd,gnome-shell\n", "bash,sshd\n", ""]:
+            with self.subTest(ancestors=ancestors):
+                self.assert_refused("VM-G", "ancestors.txt", **{"ancestors.txt": ancestors})
+
+    def test_refuses_scope_warning(self):
+        self.assert_refused("VM-G", "app.log", **{"app.log": OFFLINE + NO_SCOPE})
+        self.assert_refused("VM-G", "app.log", **{"app.log": ""})
+
+    def test_refuses_sidecar_outside_the_sandbox_scope(self):
+        for cgroup in [APP_SCOPE, SSH_SCOPE, SIDECAR.replace("sandbox-2851", "sandbox-9999")]:
+            with self.subTest(cgroup=cgroup):
+                self.assert_refused("VM-G", "sidecar.1.cgroup", **{"sidecar.1.cgroup": cgroup})
+        self.assert_refused("VM-G", "sidecar.2.cgroup", **{"sidecar.2.cgroup": APP_SCOPE})
+        self.assert_refused("VM-G", "no sidecar", **{"sidecar.1.cgroup": None})
+
+    def test_refuses_control_without_the_warning(self):
+        self.assert_refused("VM-G", "ssh.log", **{"ssh.log": OFFLINE})
+        self.assert_refused("VM-G", "ssh.log", **{"ssh.log": NO_SCOPE})
+
+    def test_refuses_control_inside_the_user_manager(self):
+        inside = [APP_SCOPE, "0::/system.slice/ssh.service\n", "", SSH_SCOPE.replace("user-1000", "user-1001"),
+                  USER + "session-13.scope\n"]
+        for cgroup in inside:
+            with self.subTest(cgroup=cgroup):
+                self.assert_refused("VM-G", "ssh.cgroup", **{"ssh.cgroup": cgroup})
+
+    def test_refuses_closed_overview(self):
+        self.assert_refused("VM-G", "overview.opened", **{"overview.opened": "(<false>,)\n"})
+
     def test_refuses_magenta_before_edit(self):
         for ident in ["SB2P-W3", "VM-P"]:
             with self.subTest(ident=ident):
@@ -361,6 +421,181 @@ class CheckerTest(unittest.TestCase):
             with self.subTest(reason=reason):
                 got = self.poll_magenta(screen)
                 self.assertEqual((got.returncode, got.stdout, got.stderr), (1, "", f"{reason}\n"))
+
+
+PROBE = CHECKER.parent / "stock-window-probe.sh"
+# The tools of the facts whose stub only says that it ran.
+FACT_TOOLS = ("fuser", "journalctl", "tail", "ss", "systemctl")
+# `ps` says whether the hung process still lives when the facts are taken.
+STUBS = {
+    "sudo": '[ "$1" = -n ] && shift\nexec "$@"\n',
+    "ps": 'case "$(cat "/proc/$(cat "$HUNG")/stat" 2>/dev/null)" in\n'
+          '"" | *") Z "*) echo "ps: hung gone" ;;\n*) echo "ps: hung alive" ;;\nesac\n',
+} | {tool: f"echo {tool}-ran\n" for tool in FACT_TOOLS}
+# The hung process is a grandchild; a command that nothing kills ends by itself and leaves $SURVIVED.
+HANG = ('hang() { cat "$out/ops.txt" >"$SEEN" 2>/dev/null || true; echo partial-output; '
+        'sleep 8 & echo $! >"$HUNG"; wait; : >"$SURVIVED"; }\n')
+# The hung process left the group and ignores TERM.
+STUBBORN = ('stubborn() { setsid sh -c \'trap "" TERM; echo $$ >"$HUNG"; exec sleep 8\' & wait; }\n')
+
+
+class ProbeBoundTest(unittest.TestCase):
+    def run_probe(self, script, then=None, stdin=None, home=None, **stubs):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "bin").mkdir()
+            for name, body in (STUBS | stubs).items():
+                (root / "bin" / name).write_text("#!/bin/sh\n" + body)
+                (root / "bin" / name).chmod(0o755)
+            env = {"PATH": f"{root}/bin:/usr/bin:/bin", "HUNG": f"{root}/hung", "SURVIVED": f"{root}/survived",
+                   "SEEN": f"{root}/seen"} | ({"HOME": home} if home else {})
+            head = f'source "{PROBE}"\ncur="{root}" out="{root}" kill_wait=1\n' + HANG + STUBBORN
+            tail = ('\nif [[ -e $HUNG ]]; then if alive "$(<"$HUNG")"; then echo AFTER=alive; '
+                    'else echo AFTER=dead; fi; fi\n[[ -e $SURVIVED ]] && echo SURVIVED=yes; true\n')
+            got = subprocess.run(["bash", "--norc", "-c", head + script + tail], env=env, stdin=stdin,
+                                 capture_output=True, text=True, check=False)
+            self.assertEqual(got.returncode, 0, got.stderr)
+            report = "".join(p.read_text() for p in (root / "ops.txt", root / "hang.txt") if p.exists())
+            seen = root / "seen"
+            self.seen = seen.read_text() if seen.exists() else ""
+            if then:
+                then(root)
+            return got.stdout, report
+
+    def assert_hang_recorded(self, stdout, report, text):
+        self.assertIn(f"exit=124 cmd={text}\n", report)
+        self.assertIn("ps: hung alive", report)  # the facts come before the kill
+        self.assertLess(report.index(f"exit=124 cmd={text}\n"), report.index("== "))  # written before the facts
+        for tool in FACT_TOOLS:
+            self.assertIn(f"{tool}-ran", report)
+        self.assertIn("AFTER=dead", stdout)
+        self.assertNotIn("SURVIVED=yes", stdout)
+
+    def test_op_records_a_hang(self):
+        stdout, report = self.run_probe('op 1 "the hung one" hang\n')
+        self.assert_hang_recorded(stdout, report, "the hung one")
+        self.assertIn("running: the hung one\n", stdout)
+        self.assertIn("running: the hung one\n", self.seen)  # in ops.txt while the command runs
+        self.assertIn("  partial-output\n", report)
+        self.assertIn("exit=124 cmd=the hung one\n  facts in ops.txt\n", report)  # in hang.txt: main fails on it
+
+    def record(self, body, budget=1):
+        """`main --assert` in a shell of its own, errexit on as in the job's step, with `body` as the recording."""
+        return ('rc=0\nbash --norc -c \'source "$1"; eval "$2"; kill_wait=1 purge_bound=1; '
+                f'record_budget={budget}; assert_mode() {{ ' + body + '; }; '
+                f'main --assert packages "$3"\' _ "{PROBE}" "$(declare -f hang)" "$out" || rc=$?\necho "rc=$rc"\n')
+
+    def test_watchdog_records_a_hung_step(self):
+        stdout, report = self.run_probe(self.record("hang"))
+        self.assert_hang_recorded(stdout, report, "the whole recording")
+        self.assertIn("rc=124", stdout)
+
+    def test_watchdog_keeps_the_step_failing(self):
+        stdout, report = self.run_probe(self.record("false; echo NOT-REACHED"))
+        self.assertIn("rc=1\n", stdout)
+        self.assertNotIn("NOT-REACHED", stdout)
+        self.assertEqual(report, "")
+
+    def test_op_survives_a_fact_that_hangs_or_is_missing(self):
+        stdout, report = self.run_probe('fact_limit=1\nfact limited inkwell-no-such-tool\nop 1 slow hang\n',
+                                        fuser="exec sleep 8\n")
+        self.assertIn("missing: inkwell-no-such-tool", stdout)
+        self.assertIn("exit=124 cmd=slow\n", report)
+        self.assertIn("journalctl-ran", report)
+        self.assertIn("AFTER=dead", stdout)
+
+    def test_op_keeps_the_status_of_a_command_that_ends(self):
+        stdout, report = self.run_probe('ends() { echo said; return 3; }\nop 30 quick ends\n')
+        self.assertIn("quick -> exit 3", stdout)
+        self.assertEqual(report, "running: quick\nexit=3 cmd=quick\n  said\n")
+
+    def test_watchdog_tripped_purge_fails_the_step(self):
+        def judge(root):
+            folder = root / "SB2P-M1"
+            for name, body in row(INSTALL).items():
+                (folder / name).write_text(body)
+            got = subprocess.run([sys.executable, "-I", str(CHECKER), str(root), "SB2P-M1"],
+                                 capture_output=True, text=True, check=False)
+            self.assertEqual(got.returncode, 1, got.stdout)
+            self.assertIn("hang.txt", got.stdout)
+            self.assertIn("purge before SB2P-M1", got.stdout)
+
+        stubs = {
+            "sudo": '[ "$1" = -n ] && shift\ncase "$*" in *apt-get*) exec sleep 8 ;; esac\nexec env "$@"\n',
+            "dpkg-query": "echo installed\n",
+            "sysctl": "echo 1\n",
+            "aa-status": "echo listing\n",
+        }
+        body = 'mkdir "$out/SB2P-M1"; start_row M1; echo row-goes-on'
+        stdout, report = self.run_probe(self.record(body, budget=30), then=judge, **stubs)
+        self.assertIn("row-goes-on", stdout)
+        self.assertIn("rc=124", stdout)
+        self.assertIn("exit=124 cmd=purge before SB2P-M1\n", report)
+
+    def test_op_kills_a_hang_that_left_the_group_and_ignores_term(self):
+        stdout, report = self.run_probe('op 1 stubborn stubborn\n')
+        self.assertIn("exit=124 cmd=stubborn\n", report)
+        self.assertIn("AFTER=dead", stdout)
+
+    def test_op_abandons_a_sudo_that_hangs(self):
+        # `timeout` cannot end it, as it cannot signal a hung sudo. As root there is no sudo: the tool itself hangs.
+        stubs = {
+            "timeout": 'shift 3\nexec "$@"\n',
+            "fuser": "exec sleep 8\n",
+            "sudo": '[ "$1" = -n ] && shift\ncase "$1" in fuser) exec sleep 8 ;; esac\nexec "$@"\n',
+        }
+        stdout, report = self.run_probe('fact_limit=1\nop 1 slow hang\n', **stubs)
+        self.assertRegex(report, r"(sudo|fuser): no answer in 1 s")
+        self.assertIn("ps: hung alive", report)  # the first ps needs no sudo
+        self.assertIn("tail-ran", report)
+
+    def test_op_returns_when_no_signal_reaches_the_hang(self):
+        # `exec`: the process left behind holds none of the pipes of this test.
+        hang = 'deaf() { exec bash -c \'echo $$ >"$HUNG"; exec sleep 6\'; }\n'
+        stdout, report = self.run_probe(hang + 'kill() { :; }\nsignal() { :; }\nop 1 deaf deaf\n')
+        self.assertIn("exit=124 cmd=deaf\n", report)
+        self.assertIn("AFTER=alive", stdout)  # not waited for
+
+    def test_op_reads_a_gone_process_without_ending_the_shell(self):
+        # bash 5.2.21 (the runner): a failed `$(<file)` ends a `set -e` shell even inside an `if`; bash 5.3 goes on.
+        stdout, _ = self.run_probe('if alive 999999999; then echo alive; fi\necho went-on\n')
+        self.assertEqual(stdout, "went-on\n")
+        body = re.search(r"(?ms)^alive\(\) \{\n.*?^\}", PROBE.read_text()).group()
+        self.assertNotIn("$(<", re.sub(r"(?m)^\s*#.*$", "", body))
+
+    def test_op_runs_the_stubs_whatever_the_bashrc_says(self):
+        # With a socket on stdin and no SHLVL, `bash -c` reads ~/.bashrc, which may put the real `sudo` first.
+        ours, theirs = socket.socketpair()
+        with ours, theirs, tempfile.TemporaryDirectory() as home:
+            pathlib.Path(home, ".bashrc").write_text("PATH=/usr/bin:/bin\n")
+            stdout, _ = self.run_probe("command -v sudo\n", stdin=theirs, home=home)
+        self.assertRegex(stdout, r"^/(?!usr/bin/|bin/).*/bin/sudo\n$")
+
+    def test_every_op_is_bounded(self):
+        script = PROBE.read_text()
+        number = {name: int(value) for name, value in
+                  re.findall(r"(?m)^(record_budget|fact_limit|purge_bound|kill_wait)=(\d+)$", script)}
+        calls = re.findall(r'(?m)(?:^\s*|\{ |\()op (\S+) "', script)
+        self.assertGreaterEqual(len(calls), 9)
+        self.assertEqual([c for c in calls if not c.isdigit()], [])
+        literal = calls + re.findall(r"(?m)^\s*bounded (\d+) ", script) + [number["purge_bound"]]
+        self.assertEqual([c for c in literal if int(c) >= number["record_budget"]], [])
+        code = re.sub(r"(?m)^\s*#.*$", "", script).replace("\\\n", " ")
+        unbounded = [line.strip() for line in code.splitlines()
+                     if re.search(r'sudo journalctl|apt_get purge|podman run|"\$binary" --check', line)
+                     and re.search(r"(^\s*|\{ )(sudo|apt_get|env|sudo -n) |\$\(", line)
+                     and not re.search(r"\b(bounded|op) ", line)]
+        self.assertEqual(unbounded, [])
+        limited = re.search(r"(?ms)^limited\(\) \{\n.*?^\}", code).group()
+        self.assertEqual(re.findall(r"(?<![-\w.])timeout (?=-|\d)", code.replace(limited, "")), [])
+        facts = re.search(r"(?ms)^hang_facts\(\) \{\n(.*?)^\}", code).group(1)
+        runners = re.findall(r"(?m)^\s*fact (\S+) (\S+)", facts)
+        self.assertEqual(runners[0], ("limited", "ps"))
+        # The worst case: every fact and both sudo kills take their bound and the 3 s before they are abandoned.
+        worst = (len(runners) + 2) * (number["fact_limit"] + 3) + number["kill_wait"]
+        ci = (CHECKER.parent.parent / ".github/workflows/ci.yml").read_text()
+        step = re.search(r"timeout-minutes: (\d+)\n\s+run: scripts/stock-window-probe\.sh", ci).group(1)
+        self.assertLessEqual(number["record_budget"] + worst, int(step) * 60)
 
 
 if __name__ == "__main__":

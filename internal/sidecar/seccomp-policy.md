@@ -8,8 +8,7 @@ and a Tinymist initialize/open/document-symbol/shutdown LSP session. Then run
 `python3 scripts/sidecar-allowlist.py OUTPUT` and review the generated diff.
 CI should retain the raw traces and compare the generated tables on each Linux
 architecture; adding a syscall requires review, never an automatic expansion.
-The initial amd64 traces and their hashes are in gates/L1/seccomp-traces.
-The arm64 table translates the observed syscall names to arm64 numbers; native
+The arm64 numbers come from the reviewed table of `scripts/sidecar-allowlist.py` (SB2B-6); native
 arm64 trace validation is still required before claiming coverage there.
 
 Unknown native syscalls return EPERM, including userfaultfd, perf_event_open,
@@ -64,11 +63,11 @@ Core sentinel integrity (P1-a)
 A hard RLIMIT_CORE of one prevents raising, but does not prevent lowering its
 soft value to zero, which reopens pipe helpers. After setting {1,1}, seccomp
 refuses every native setrlimit(RLIMIT_CORE, ...) and every
-prlimit64(any_pid, RLIMIT_CORE, non_null_new_limit, ...), with EPERM. A
-query-only prlimit64 remains allowed. The resource argument is a kernel
+prlimit64(pid, RLIMIT_CORE, non_null_new_limit, ...), with EPERM, and every prlimit64
+call on a pid other than 0, query included (S-1, proved by SB2B-3). The resource argument is a kernel
 unsigned int (lower 32 bits); both words of the new-limit pointer are checked.
 The filter never reads target memory, is inherited by descendants and survives
-exec. arm64 has no legacy setrlimit entry point. Sources: getrlimit(2),
+exec. arm64 has a legacy setrlimit entry point (164), which the allow-list refuses. Sources: getrlimit(2),
 https://man7.org/linux/man-pages/man2/getrlimit.2.html and kernel seccomp docs,
 https://docs.kernel.org/userspace-api/seccomp_filter.html.
 
@@ -83,9 +82,9 @@ limits on that slice and above bound app plus sandbox together. The app leaf's
 finite memory.max and memory.swap.max are copied to the scope: that bounds the
 sandbox alone; a sibling cannot share a leaf bound (RS5).
 
-Each run has its own run-N cgroup. memory.max is set to the page-rounded
-resident budget (memory.high is not written: equal to memory.max it would be a
-no-op), followed by memory.swap.max=0 and memory.oom.group=1. Every value is read back before Start. RLIMIT_AS stays at
+Each run has its own run-N cgroup. memory.high is set to the page-rounded
+resident budget, and memory.max above it is the backstop (ADR 0044 point 1g),
+followed by memory.swap.max=0 and memory.oom.group=1. Every value is read back before Start. RLIMIT_AS stays at
 MemoryLimit; neither budget is raised or ordered relative to the other.
 SysProcAttr.UseCgroupFD/CgroupFD uses clone3 CLONE_INTO_CGROUP to create the
 outer launcher in that cgroup, without migration or accounting jitter.

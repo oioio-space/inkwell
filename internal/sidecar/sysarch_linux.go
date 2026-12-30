@@ -51,8 +51,8 @@ var (
 			240, 241, 242, 243, 244, 245,
 		},
 	}
-	// archARM64's setrlimit stays noSyscall until block SB2a2 (plan A-2) sets
-	// 164 with its raw-call test; corelimit_linux_arm64.go holds the same value.
+	// archARM64's setrlimit stays noSyscall: arm64 has setrlimit (164); the
+	// allow-list refuses it; SB2a2 attacks it on a real machine (A-2).
 	archARM64 = sysArch{
 		name: "arm64", audit: unix.AUDIT_ARCH_AARCH64,
 		prlimit64: 261, setrlimit: noSyscall, fcntl: 25, ioctl: 29, prctl: 167,

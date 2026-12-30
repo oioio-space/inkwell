@@ -6,6 +6,9 @@
 #                                             gates/SB2p/VM-BASE.md
 #   scripts/vm-desktop.sh run PKG_DIR OUT_DIR a fresh overlay: install the .deb, record the facts of VM-R, VM-N, VM-W,
 #                                             VM-P, VM-B and VM-C into OUT_DIR/<ID>/
+#   scripts/vm-desktop.sh overview PKG_DIR OUT_DIR
+#                                             block SB2b: a fresh overlay, the .deb, then the application
+#                                             started from GNOME's overview by key presses; OUT_DIR/VM-G/
 #
 # It never judges: scripts/stock_window_check.py does, from OUT_DIR. A non-zero status is a harness failure (QEMU,
 # SSH, a time limit), never a verdict. Everything large lives in ~/.cache/inkwell/vm/.
@@ -386,8 +389,8 @@ second_launch() {
   guest 40 stop "$name"
 }
 
-run() {
-  [[ $# == 2 ]] || die "usage: vm-desktop.sh run PKG_DIR OUT_DIR"
+# start_session PKG_DIR OUT_DIR ID...: a fresh overlay with the package copied in and the graphical session up.
+start_session() {
   local debs=("$1"/*_amd64.deb)
   [[ ${#debs[@]} == 1 && -f ${debs[0]} ]] || die "PKG_DIR must hold exactly one *_amd64.deb"
   lock_cache
@@ -396,7 +399,7 @@ run() {
   mkdir -p "$2"
   out=$(cd "$2" && pwd)
   rm -rf "$out/harness"
-  for id in "${IDS[@]}"; do
+  for id in "${@:3}"; do
     rm -rf "${out:?}/$id"
     mkdir "$out/$id"
   done
@@ -409,6 +412,11 @@ run() {
   vm_scp "${debs[0]}" ubuntu@127.0.0.1:inkwell.deb || die "cannot copy the package"
   session_up
   note "boot: session up"
+}
+
+run() {
+  [[ $# == 2 ]] || die "usage: vm-desktop.sh run PKG_DIR OUT_DIR"
+  start_session "$1" "$2" "${IDS[@]}"
 
   begin_install VM-R
   finish VM-R
@@ -453,8 +461,32 @@ run() {
   note "run: facts recorded"
 }
 
+# --- overview --------------------------------------------------------------------------------------------------------
+
+# keys KEY...: press them on the VM's keyboard.
+keys() { qmp keys "$qmp_socket" "$@"; }
+
+overview() {
+  [[ $# == 2 ]] || die "usage: vm-desktop.sh overview PKG_DIR OUT_DIR"
+  start_session "$1" "$2" VM-G
+
+  begin_install VM-G
+  # Read, never assumed: Super would close an overview already open.
+  guest 60 overview VM-G false
+  keys meta_l
+  guest 60 overview VM-G true
+  keys i n k w e l l
+  sleep 3 # the search results have no property to read
+  keys ret
+  guest 200 overview-app VM-G
+  guest 120 control VM-G
+  finish VM-G
+  note "overview: facts recorded"
+}
+
 case ${1:-} in
   prepare) shift && prepare "$@" ;;
   run) shift && run "$@" ;;
-  *) die "usage: vm-desktop.sh prepare [--force] | run PKG_DIR OUT_DIR" ;;
+  overview) shift && overview "$@" ;;
+  *) die "usage: vm-desktop.sh prepare [--force] | run|overview PKG_DIR OUT_DIR" ;;
 esac

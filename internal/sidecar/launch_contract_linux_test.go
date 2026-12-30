@@ -136,8 +136,9 @@ func TestHandshakeFailsClosed(t *testing.T) {
 				}
 			}
 			s.skipProceed = fault == "no-proceed"
-			// A launcher which never reports is cancelled explicitly; one whose
-			// report is cut or invalid ends the handshake by itself, and a timer
+			// A launcher which never reports is cancelled explicitly: no-report
+			// proves the cancellation, and TestHandshakeDeadline the deadline. One
+			// whose report is cut or invalid ends the handshake by itself, and a timer
 			// there would race the launcher's start on a loaded machine. Real
 			// launchers are cancelled only at their requested phase barrier.
 			var timer *time.Timer

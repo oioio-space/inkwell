@@ -169,7 +169,7 @@ Files: `internal/sidecar/` (`tier_linux.go` new; `launcher_linux.go`, `run.go`, 
 | A-2 | arm64: `setrlimitSyscall` is 164; a raw `syscall(164, RLIMIT_CORE, …)` from the target tells apart « wrong constant » (the filter's rule never matches), « already refused by the allow-list » (EPERM from the default action) and « attack reached » (the limit changed) | `TestRawSetrlimitArm64` |
 | P-1 | the .deb ships, loads and unloads the profile; never fails the installation; the .rpm ships none | `pkg:test` PKG-12, PKG-13 per distribution (superseded 2026-12-30: `docs/plans/2026-12-30-sb2p-apparmor-package.md`) |
 | P-2 | the upgrade matrix: install; upgrade from a version without the profile; upgrade with it; remove; purge; AppArmor absent; AppArmor disabled — each leaves the profile loaded or absent as stated and the decided tier as expected | `pkg:test` PKG-14 (matrix), `sandbox-stock` step 3 (superseded 2026-12-30: same plan) |
-| B-1 | the generator translates a name without a number on an architecture through a reviewed table and fails on a name with neither; `--check` compares the generated files | `scripts/sidecar_allowlist_test.py`; `--check` in `ci:core` |
+| B-1 | the generator translates a name without a number on an architecture through a reviewed table and fails on a name with neither; `--check` compares the generated files | `scripts/sidecar_allowlist_test.py`; `--check` in `ci:core`, **superseded** by SB2b (`--verify` in `ci:checks:image`, which `ci:core` includes) |
 | B-2 | `watchDir` does not run in mount mode; the two `corelimit_*` comments are true | `TestNoPollingInMountMode` |
 
 ## Durations of SB2a1 (estimates; measured at the smoke; the gate has a global cap of 45 min)
