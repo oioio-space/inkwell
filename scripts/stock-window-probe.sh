@@ -9,12 +9,22 @@
 # PACKAGES_DIR holds dist/*.deb (the `desktop-packages` artifact of a ci run); OUT_DIR receives q.txt (the
 # "Qn: <question> -> <answer>" lines), app.log and shot.png. It fails when the machine does not restrict user
 # namespaces (the point of the probe) or on an error of the probe itself, never on an answer.
+#
+# STOCK_WINDOW_PROFILE (optional): an AppArmor profile file, installed as /etc/apparmor.d/inkwell and loaded after
+# the package install, before the launch; unloaded and removed on exit. Empty: the machine stays as the .deb left it.
 set -euo pipefail
 
 pkgs=$(realpath "${1:?packages directory required}")
 mkdir -p "${2:?output directory required}"
 out=$(realpath "$2")
 : "${RUNNER_TEMP:?run this on a throwaway CI machine only: it installs packages}"
+profile=${STOCK_WINDOW_PROFILE:-}
+if [[ -n $profile && ! -s $profile ]]; then
+  echo "stock-window: STOCK_WINDOW_PROFILE names no profile: $profile" >&2
+  exit 1
+fi
+profile_dest=/etc/apparmor.d/inkwell
+profile_installed=""
 : >"$out/q.txt"
 : >"$out/app.log"
 
@@ -81,6 +91,10 @@ Xvfb :99 -screen 0 1280x800x24 -nolisten tcp >"$out/xvfb.log" 2>&1 &
 xvfb=$!
 session=""
 cleanup() {
+  if [[ -n $profile_installed ]]; then
+    sudo apparmor_parser -R "$profile_dest" || true
+    sudo rm -f -- "$profile_dest"
+  fi
   if [[ -s $work/app.pid ]]; then kill -KILL "$(<"$work/app.pid")" 2>/dev/null || true; fi
   if [[ -n $session ]]; then kill "$session" 2>/dev/null || true; fi
   kill "$xvfb" 2>/dev/null || true
@@ -92,6 +106,14 @@ for _ in {1..50}; do
   sleep 0.2
 done
 [[ -S /tmp/.X11-unix/X99 ]] || { cat "$out/xvfb.log" >&2; exit 1; }
+
+if [[ -n $profile ]]; then
+  step "Load the AppArmor profile under test"
+  profile_installed=yes
+  sudo install -m 644 "$profile" "$profile_dest"
+  sudo apparmor_parser -r -T -W "$profile_dest"
+  q 7b "profile loaded" "$(sudo aa-status | grep -i inkwell)"
+fi
 
 step "Launch /usr/bin/inkwell under its own session bus, sandbox untouched"
 started=$(date +%s)
@@ -120,6 +142,14 @@ q 9 "application still running" "$running"
 q 10 "WebKitWebProcess" "$(pgrep -af '^[^ ]*WebKitWebProcess' | cut -c1-300 || true)"
 q 11 "WebKitNetworkProcess" "$(pgrep -af '^[^ ]*WebKitNetworkProcess' | cut -c1-300 || true)"
 q 12 "bwrap process" "$(pgrep -a -x bwrap | cut -c1-300 || true)"
+if [[ -n $profile ]]; then
+  # "<pid> <comm>: <label>"; a process gone between pgrep and the read is skipped.
+  labels=$(for p in $(pgrep -f 'bwrap|WebKitWebProcess|WebKitNetworkProcess'); do
+    label=$(cat "/proc/$p/attr/current" 2>/dev/null) || continue
+    printf '%s %s: %s\n' "$p" "$(cat "/proc/$p/comm" 2>/dev/null)" "$label"
+  done)
+  q 12b "label of bwrap and the WebKit processes" "$labels"
+fi
 if import -window root "$out/shot.png"; then
   q 13 "distinct colours on screen" "$(convert "$out/shot.png" -format %k info:)"
 else
