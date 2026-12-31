@@ -208,8 +208,10 @@ class GuestFormatTest(unittest.TestCase):
 
 
 class CheckerTest(unittest.TestCase):
-    def run_checker(self, record, ids):
+    def run_checker(self, record, ids, hang=None):
         with tempfile.TemporaryDirectory() as tmp:
+            if hang is not None:
+                pathlib.Path(tmp, "hang.txt").write_text(hang)
             for ident, facts in record.items():
                 folder = pathlib.Path(tmp, ident)
                 folder.mkdir()
@@ -324,6 +326,26 @@ class CheckerTest(unittest.TestCase):
         self.assert_refused("SB2P-M8", "apparmor_parser", **{"ops.txt": m8_ops("") + PARSER_ERROR})
         self.assert_refused("SB2P-M8", "apparmor_parser", **{"parser.txt": PARSER.splitlines(True)[0]})
         self.assert_refused("SB2P-M8", "not refused", **{"parser.txt": PARSER.replace("exit=1", "exit=0")})
+
+    def test_judges_m8_the_same_after_the_download(self):
+        download = "exit=0 cmd=download for SB2P-M8\n  Download complete and in download only mode\n"
+        facts = true_record()["SB2P-M8"]
+        facts["ops.txt"] = download + facts["ops.txt"]
+        got = self.run_checker({"SB2P-M8": facts}, ["SB2P-M8"])
+        self.assertEqual(got.stdout, "ok SB2P-M8\n", got.stderr)
+        # What the download printed is not what the install printed.
+        self.assert_refused("SB2P-M8", "apparmor_parser",
+                            **{"ops.txt": download + PARSER_ERROR + m8_ops("")})
+        self.assert_refused("SB2P-M8", "exit status 100",
+                            **{"ops.txt": download.replace("exit=0", "exit=100") + m8_ops(PARSER_ERROR)})
+
+    def test_names_a_tripped_download(self):
+        bound = re.search(r'(?m)^\s*op (\d+) "download for SB2P-M8" ', PROBE.read_text()).group(1)
+        got = self.run_checker(true_record(), ["SB2P-M8"],
+                               hang="exit=124 cmd=download for SB2P-M8\n  facts in ops.txt\n")
+        self.assertEqual(got.returncode, 1)
+        self.assertEqual(got.stdout,
+                         f"FAIL SB2P-M8 network: download of the dependencies exceeded {bound} s (hang.txt)\n")
 
     def test_refuses_purge_without_preconditions(self):
         self.assert_refused("SB2P-M6", "files.before", **{"files.before": ""})

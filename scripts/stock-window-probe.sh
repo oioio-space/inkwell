@@ -52,10 +52,10 @@ inner='/usr/bin/inkwell & echo $! >"$1/app.pid"; rc=0; wait $! || rc=$?; echo "$
 sysctl_name=kernel.apparmor_restrict_unprivileged_userns
 profile_path=/etc/apparmor.d/inkwell
 
-# Bounds (SB2B-9), in seconds. record_budget covers the whole recording, under the job step's 15 minutes with the
-# facts and the kill after it; fact_limit bounds each of those commands; purge_bound the purge that starts a row;
-# kill_wait is the time between TERM and KILL.
-record_budget=660
+# Bounds (SB2B-9), in seconds. record_budget covers the whole recording (SB2P-M8's 1200 and the 300 of the other rows),
+# under the job step's 30 minutes with the facts and the kill after it; fact_limit bounds each of those commands;
+# purge_bound the purge that starts a row; kill_wait is the time between TERM and KILL.
+record_budget=1500
 fact_limit=20
 purge_bound=300
 kill_wait=5
@@ -472,9 +472,12 @@ matrix_rows() {
   end_row
 
   # M8: a container with apparmor, where the parser cannot load anything: install and purge still succeed.
+  # The dependencies come from the Ubuntu mirror: downloaded first, under a network bound of their own, so that the
+  # install's 180 s measures apt and dpkg only (SB2P-M8, run 52885462021). The outer bound: 120 for the pull, the update
+  # and apparmor, then 600 + 180 + 60 + 180 for the ops, and 60 of margin.
   start_row M8
   # shellcheck disable=SC2016 # expanded inside the container
-  bounded 300 "podman run of SB2P-M8" "$out/hang.txt" /dev/null \
+  bounded 1200 "podman run of SB2P-M8" "$out/hang.txt" /dev/null \
     sudo podman run --rm -v "$(dirname "$deb"):/pkg:ro" -v "$cur:/out" docker.io/library/ubuntu:24.04 \
     bash -euc "fact_limit=$fact_limit kill_wait=$kill_wait
       $(declare -f alive limited as_root tree fact hang_facts signal kill_tree bounded op)"'
@@ -482,6 +485,9 @@ matrix_rows() {
       apt-get update -qq >/dev/null
       apt-get install -y -qq apparmor >/dev/null
       cat /sys/module/apparmor/parameters/enabled >/out/enabled.txt || true
+      start=$SECONDS
+      op 600 "download for SB2P-M8" apt-get install -y --download-only "$1"
+      echo "seconds=$((SECONDS - start))" >/out/download.txt
       op 180 "apt-get install -y $1" apt-get install -y "$1"
       # The parser itself, on the installed profile: what it prints, the install must have printed. In a file of its
       # own, since it fails.

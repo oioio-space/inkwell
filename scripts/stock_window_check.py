@@ -36,7 +36,9 @@ The formats of the facts (the writers, scripts/stock-window-probe.sh --assert an
   must fail, and every line it printed must also be in what the install printed.
 - shot.before.ppm, shot.ppm: binary PPM P6, 8 bits.
 
-SB2P-M8 runs in a container and needs ops.txt and parser.txt only.
+SB2P-M8 runs in a container and needs ops.txt and parser.txt only. Its ops.txt starts with the download of the
+dependencies (`download for SB2P-M8`, a network bound), before the measured install; download.txt (`seconds=N`) is a
+fact for the reader, not judged.
 
 VM-G, the application started from GNOME's overview (plan docs/plans/2026-12-30-sb2b-sandbox-rest.md, (f)):
 
@@ -66,6 +68,9 @@ NO_SCOPE = "aggregate memory scope unavailable"
 APP_UNIT = "app-gnome-io.github.oioio_space.Inkwell"
 MAX_BEFORE = 1000
 MIN_AFTER = 100000
+# The text of the SB2P-M8 download op in scripts/stock-window-probe.sh, and its bound.
+DOWNLOAD = "download for SB2P-M8"
+DOWNLOAD_BOUND = 600
 
 
 class Refused(Exception):
@@ -493,6 +498,13 @@ def poll_magenta(shot):
     return 0 if count >= MIN_AFTER else 1
 
 
+def tripped_reason(lines):
+    """Why a recording whose hang.txt starts with `lines` is refused."""
+    if lines == [f"exit=124 cmd={DOWNLOAD}"]:
+        return f"network: download of the dependencies exceeded {DOWNLOAD_BOUND} s (hang.txt)"
+    return f"a bound of the recording tripped (hang.txt): {lines}"
+
+
 def main(argv):
     if len(argv) < 2:
         print("usage: stock_window_check.py ARTIFACT_DIR ID... | --magenta FILE", file=sys.stderr)
@@ -505,7 +517,7 @@ def main(argv):
     status = 0
     for ident in argv[1:]:
         try:
-            require(tripped is None, f"a bound of the recording tripped (hang.txt): {tripped}")
+            require(tripped is None, tripped_reason(tripped))
             require(ident in CHECKS, "unknown id")
             CHECKS[ident](Facts(root / ident))
         except (Refused, OSError) as err:
