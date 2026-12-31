@@ -20,6 +20,7 @@ import (
 	"github.com/oioio-space/inkwell/internal/i18n"
 	"github.com/oioio-space/inkwell/internal/project"
 	"github.com/oioio-space/inkwell/internal/store"
+	"github.com/oioio-space/inkwell/protocol"
 	"github.com/oioio-space/inkwell/protocol/blob"
 )
 
@@ -50,7 +51,7 @@ const (
 	storeHeaderLen = 4 + 1 + 1
 	respHeaderLen  = 4 + 1
 	// maxStoreWire bounds a whole frame (the Wails stream frame limit).
-	maxStoreWire = maxWire
+	maxStoreWire = protocol.MaxNetEnvelopeBytes
 )
 
 // StoreOp says what a store request asks for.
@@ -555,6 +556,7 @@ type StoreServer struct {
 	projection Projection
 	tree       Tree
 	log        *slog.Logger
+	lim        limiter
 	mu         sync.Mutex
 	cur        *storeSession
 	pending    map[string]struct{} // external edits the webview has not acknowledged
@@ -589,6 +591,12 @@ const supersedeWait = time.Second
 // Document bytes are never logged.
 func NewStoreServer(kv KV, projection Projection, tree Tree, log *slog.Logger) *StoreServer {
 	return &StoreServer{kv: kv, projection: projection, tree: tree, log: log, pending: map[string]struct{}{}, blobs: map[string]struct{}{}, displaced: map[uint32]notice{}}
+}
+
+// report logs like the router: at most one line per second per msg, whatever the page sends, with
+// the count of those suppressed in between. msg is a constant; args never carry payload bytes.
+func (s *StoreServer) report(level slog.Level, msg string, args ...any) {
+	s.lim.log(s.log, level, msg, args...)
 }
 
 // UseDrain makes d end this server's streams before a project change (see [Drain]). It is called
@@ -735,7 +743,7 @@ func (s *StoreServer) tell(prev *storeSession) {
 		err = ts.TrySend(b)
 	}
 	if err != nil {
-		s.log.Warn("store stream: superseded notice not sent", "err", err)
+		s.report(slog.LevelWarn, "store stream: superseded notice not sent", "err", err)
 	}
 }
 
@@ -745,11 +753,11 @@ func (s *StoreServer) sendLocked(cur *storeSession, r StoreResponse) {
 	}
 	b, err := EncodeStoreResponse(r)
 	if err != nil {
-		s.log.Error("store stream: encode response", "status", r.Status, "err", err)
+		s.report(slog.LevelError, "store stream: encode response", "status", r.Status, "err", err)
 		return
 	}
 	if err := cur.c.Send(b); err != nil && cur.c.Context().Err() == nil {
-		s.log.Warn("store stream: send to webview", "status", r.Status, "err", err)
+		s.report(slog.LevelWarn, "store stream: send to webview", "status", r.Status, "err", err)
 	}
 }
 
@@ -815,7 +823,7 @@ func (s *StoreServer) Serve(c Conn) {
 		}
 		req, err := DecodeStoreRequest(b)
 		if err != nil {
-			s.log.Warn("store stream: dropped request", "bytes", len(b), "err", err)
+			s.report(slog.LevelWarn, "store stream: dropped request", "bytes", len(b), "err", err)
 			if req.ID != 0 {
 				s.send(cur, StoreResponse{ID: req.ID, Status: StatusError, Payload: []byte(i18n.CodeMalformed)})
 			}
@@ -1417,7 +1425,7 @@ func (s *StoreServer) setTree(data []byte) ([]byte, error) {
 		return nil, err
 	}
 	if len(rejected) > 0 {
-		s.log.Warn("store stream: tree entries refused", "rejected", len(rejected), "of", len(entries))
+		s.report(slog.LevelWarn, "store stream: tree entries refused", "rejected", len(rejected), "of", len(entries))
 	}
 	return EncodeTreeResult(rejected), nil
 }
@@ -1464,7 +1472,7 @@ func (s *StoreServer) loadRange(prefix []string) ([]byte, error) {
 		return nil, err
 	}
 	if err != nil {
-		s.log.Warn("store stream: unrecoverable values left out of a range", "prefix", prefix)
+		s.report(slog.LevelWarn, "store stream: unrecoverable values left out of a range", "prefix", prefix)
 	}
 	return EncodeRange(entries)
 }
@@ -1500,16 +1508,18 @@ func (s *StoreServer) respond(req StoreRequest, payload []byte, err error) Store
 	case errors.Is(err, project.ErrNoSafeReplace):
 		// Never an outside edit: the webview would read, merge and write again, forever. Its own code
 		// raises the file's banner, and the webview does not write it again until the document changes.
-		s.log.Warn("store stream: the project folder cannot take a write safely", "op", req.Op, "key", req.Key, "err", err)
+		s.report(slog.LevelWarn, "store stream: the project folder cannot take a write safely",
+			"op", req.Op, "key", req.Key, "err", err)
 		return StoreResponse{ID: req.ID, Status: StatusError, Payload: []byte(i18n.CodeUnsafeFolder)}
 	case errors.Is(err, project.ErrLeaseLost):
 		// Never an outside edit either (OI3 gives it its message).
-		s.log.Error("store stream: the project folder refused a projection write", "op", req.Op, "key", req.Key, "err", err)
+		s.report(slog.LevelError, "store stream: the project folder refused a projection write",
+			"op", req.Op, "key", req.Key, "err", err)
 		return StoreResponse{ID: req.ID, Status: StatusError, Payload: []byte(i18n.CodeInternal)}
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, fs.ErrNotExist), errors.Is(err, iblob.ErrNotFound):
 		return StoreResponse{ID: req.ID, Status: StatusNotFound}
 	case errors.Is(err, store.ErrCorrupt):
-		s.log.Warn("store stream: corrupt value", "op", req.Op, "key", req.Key)
+		s.report(slog.LevelWarn, "store stream: corrupt value", "op", req.Op, "key", req.Key)
 		return StoreResponse{ID: req.ID, Status: StatusCorrupt}
 	case errors.Is(err, project.ErrBinary):
 		return StoreResponse{ID: req.ID, Status: StatusBinary}
@@ -1530,6 +1540,6 @@ func (s *StoreServer) respond(req StoreRequest, payload []byte, err error) Store
 		return StoreResponse{ID: req.ID, Status: StatusInvalidText, Payload: line}
 	}
 	// The text stays in the log: the webview gets a code and writes the reason itself (I18N1-b rule L-9).
-	s.log.Warn("store stream: request failed", "op", req.Op, "key", req.Key, "err", err)
+	s.report(slog.LevelWarn, "store stream: request failed", "op", req.Op, "key", req.Key, "err", err)
 	return StoreResponse{ID: req.ID, Status: StatusError, Payload: []byte(i18n.CodeInternal)}
 }

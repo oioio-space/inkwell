@@ -98,8 +98,6 @@ var EncodeRoles = p.EncodeRoles
 // DecodeRoles forwards to the protocol.
 var DecodeRoles = p.DecodeRoles
 
-const maxWire = 64 << 20
-
 // Links is defined by the protocol.
 const Links = p.Links
 

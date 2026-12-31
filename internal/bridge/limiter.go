@@ -1,6 +1,8 @@
 package bridge
 
 import (
+	"context"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -42,4 +44,16 @@ func (l *limiter) allow(reason string) (suppressed int, ok bool) {
 	}
 	suppressed, s.last, s.suppressed = s.suppressed, now, 0
 	return suppressed, true
+}
+
+// log writes msg to log unless the limiter holds it back, adding the count of those suppressed
+// since the last one. msg is the reason of the limit: it must be a constant, and args must never
+// carry payload bytes.
+func (l *limiter) log(log *slog.Logger, level slog.Level, msg string, args ...any) {
+	if n, ok := l.allow(msg); ok {
+		if n > 0 {
+			args = append(args, "suppressed", n)
+		}
+		log.Log(context.Background(), level, msg, args...)
+	}
 }

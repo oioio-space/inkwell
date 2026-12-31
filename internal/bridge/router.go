@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/oioio-space/inkwell/internal/transport"
+	"github.com/oioio-space/inkwell/protocol"
 )
 
 // Conn is one open stream connection to the webview. It abstracts the Wails
@@ -114,11 +115,11 @@ const (
 	// SyncWindow bounds the sync bytes (each message counted with
 	// [msgOverhead]) that wait for a peer, one oversized message excluded
 	// (spec §16.2: 16 Mio).
-	SyncWindow = 16 << 20
+	SyncWindow = protocol.RepoOutputBytesPerPeer
 	// PresenceMsgs and PresenceBytes bound the presence messages that wait
 	// for a peer: the receiver's own burst (spec §16.2).
-	PresenceMsgs  = 128
-	PresenceBytes = 128 << 10
+	PresenceMsgs  = protocol.EphemeralBurst
+	PresenceBytes = protocol.EphemeralBurst * protocol.MaxEphemeralBytes
 	// msgOverhead is charged to the sync bound on top of each payload, as the
 	// transport charges its own queues.
 	msgOverhead = 64
@@ -200,12 +201,7 @@ func (r *Router) recv(ctx context.Context) (Envelope, error) {
 // warn logs a rate-limited warning: at most one per second per msg, with the
 // count of those suppressed in between. args must never carry payload bytes.
 func (r *Router) warn(msg string, args ...any) {
-	if n, ok := r.lim.allow(msg); ok {
-		if n > 0 {
-			args = append(args, "suppressed", n)
-		}
-		r.log.Warn(msg, args...)
-	}
+	r.lim.log(r.log, slog.LevelWarn, msg, args...)
 }
 
 // send encodes e and writes it to s, logging failures.
@@ -230,8 +226,8 @@ func (r *Router) sendLocked(s *session, e Envelope) {
 // Serve attaches c, replacing any previous connection (a page reload), sends
 // it a PeerUp for each currently connected peer and the current attestations
 // (see [Attester.Notices]), then relays its frames to the transport until c
-// fails or is replaced. Malformed frames and sends to
-// unknown peers are logged, never their payloads, and skipped. Serve detaches
+// fails or is replaced. Malformed frames and frames for unknown peers are
+// logged, never their payloads, and skipped. Serve detaches
 // c on return unless a newer connection already replaced it. Once its [Drain]
 // drained, a frame is dropped and a new stream is closed at once.
 func (r *Router) Serve(c Conn) {
@@ -440,7 +436,8 @@ func (o *outbox) next(ctx context.Context) (m queuedMsg, resync, ok bool) {
 	}
 }
 
-// enqueue hands payload of class c to the sender of peer, starting it if needed. It never waits
+// enqueue hands payload of class c to the sender of peer, starting it if needed; a peer that is
+// not in [transport.Transport.Peers] gets no sender, and the payload is dropped. It never waits
 // and never judges the peer (rule OB-1): presence beyond its bound is dropped (OB-3), a sync
 // message beyond [SyncWindow] is dropped and the peer is resynced once what was admitted is
 // delivered (OB-4, OB-5).
@@ -448,6 +445,13 @@ func (r *Router) enqueue(s *session, peer transport.PeerID, payload []byte, c cl
 	s.omu.Lock()
 	o := s.out[peer]
 	if o == nil {
+		// Asked under omu, which stopPeer takes: a peer leaves Peers before its PeerDown, so
+		// either it is refused here or stopPeer removes the queue made here.
+		if !slices.Contains(r.t.Peers(), peer) {
+			s.omu.Unlock()
+			r.warn("bridge: frame for an unknown peer dropped", "peer", peer)
+			return
+		}
 		pctx, cancel := context.WithCancel(s.ctx)
 		o = &outbox{wake: make(chan struct{}, 1), done: make(chan struct{}), cancel: cancel}
 		s.out[peer] = o
