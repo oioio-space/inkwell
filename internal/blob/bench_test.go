@@ -63,6 +63,8 @@ func BenchmarkFetch(b *testing.B) {
 		svc, err := blob.NewService(lane, st, blob.ServiceOptions{
 			Referenced: func(blob.Hash) bool { return true },
 			Allowed:    func(transport.PeerID) bool { return true },
+			OnAsk:      func(blob.Ref) {}, // set, so that the cost of the hooks is measured
+			OnSlice:    func(blob.Ref) {},
 		})
 		if err != nil {
 			b.Fatal(err)

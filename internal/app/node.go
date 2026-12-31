@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/oioio-space/inkwell/internal/blob"
 	"github.com/oioio-space/inkwell/internal/bridge"
 	"github.com/oioio-space/inkwell/internal/identity"
 	"github.com/oioio-space/inkwell/internal/invite"
@@ -233,12 +234,13 @@ func Start(ctx context.Context, home *os.Root, o Options) (*Runtime, error) {
 	exp.attach(node) // the keys the list binds, from the first connection on (spec §8.8.10)
 	w := Wire(ctx, node, dev, list, adm, WiringOptions{Log: log, Save: store.save, OnListChange: exp.refresh})
 	// The blobs' lane, its bytes counted per link for the statistics like the channels'.
-	bulk := mux.Counted(node.Bulk())
+	bulk := mux.Counted(testBulk(node.Bulk()))
 	files, err := NewFiles(o.Project, bulk, FilesOptions{
 		Allowed: w.isActive, // an active member: connected, admitted, and not suspended
 		Drop:    w.drop,
 		Log:     log,
 		Project: list.Project(),
+		Blob:    blob.Options{MaxProject: testProjectQuota()},
 	})
 	if err != nil {
 		return nil, errors.Join(err, w.Close(), store.close(), closeBook())

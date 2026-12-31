@@ -24,6 +24,7 @@ func TestMain(m *testing.M) {
 	if engineDir != "" { // the Typst cache of preview_test.go
 		_ = os.RemoveAll(engineDir)
 	}
+	app.RemoveBenchSeeds()
 	if code == 0 {
 		// The mailbox server of wormhole-william's test package (TestJoinByCodeOverWormhole) leaves one goroutine per
 		// opened mailbox, waiting on a channel nothing closes: not ours to stop (as in internal/invite's TestMain).

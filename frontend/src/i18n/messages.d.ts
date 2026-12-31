@@ -1035,4 +1035,21 @@ interface InkwellMessageArgs {
   "share.request.gone": undefined;
   "banner.joinRequest": { name: string | number };
   "banner.joinRequest.open": undefined;
+  "files.arrival.percent": { percent: string | number };
+  "files.arrival.waiting": undefined;
+  "files.arrival.paused": undefined;
+  "files.arrival.refused": undefined;
+  "files.arrival.damaged": undefined;
+  "files.arrival.failed": undefined;
+  "status.arrival": { files: number; size: string | number; stored: string | number };
+  "status.arrival.waiting": { count: number };
+  "status.arrival.paused": { count: number; size: string | number };
+  "status.arrival.failed": undefined;
+  "status.arrival.notReceived": { count: number };
+  "status.item.arrival": undefined;
+  "history.blob.receiving": { percent: string | number };
+  "quota.banner": { limit: string | number };
+  "quota.receive": undefined;
+  "quota.later": undefined;
+  "quota.receiveFailed": undefined;
 }

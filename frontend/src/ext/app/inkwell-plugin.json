@@ -362,6 +362,15 @@
         "capabilities": ["ui.native"]
       },
       {
+        "id": "app.arrival",
+        "label": "status.item.arrival",
+        "side": "end",
+        "group": "save",
+        "order": 20,
+        "entry": "native/status.ts",
+        "capabilities": ["ui.native"]
+      },
+      {
         "id": "app.position",
         "label": "status.item.position",
         "side": "end",

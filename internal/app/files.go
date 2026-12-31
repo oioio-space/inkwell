@@ -92,6 +92,8 @@ type failure struct {
 	until  time.Time
 	since  time.Time // noPeer: the first `missing` since the last peer change
 	noPeer bool
+	// unwritable: the store or a visible copy could not be written; said until an attempt succeeds (AR-5).
+	unwritable bool
 }
 
 // holderWait is how long a blob that no peer had waits, once waited is the time since its first `missing`: the
@@ -165,7 +167,7 @@ type Files struct {
 	marked     uint64                          // marks set so far: the seq of the last
 	sizeFaults map[blob.Ref]struct{}           // versions whose size is not the blob's: never asked for again (BN-9)
 	failed     map[blob.Ref]failure            // versions not to ask for yet
-	refused    map[blob.Ref]struct{}           // versions over the size limit: never asked for
+	refused    map[blob.Ref]struct{}           // versions of the tree over the size limit: never asked for
 	flying     map[blob.Ref]struct{}           // asked for now
 	paused     bool                            // the project is over its quota, waiting for the user
 	recent     map[blob.Hash]time.Time         // blobs stored here, referenced until the index says so
@@ -174,12 +176,20 @@ type Files struct {
 	onWrite    func(rel string)                // told when a project file was written, see SetOnWrite
 	onHeld     func(rel string)                // told when a path is found held or unsafe, see SetOnHeld
 	onStored   func()                          // told when a fetch put a blob in the store, see SetOnStored
+	onProgress func()                          // told when the status changed, see SetOnProgress
 	wake       chan struct{}                   // capacity 1: "something changed"
-	now        func() time.Time
-	jitter     func(time.Duration) time.Duration // draws a holder wait (equalJitter; fixed by tests)
-	onPump     func(ctx context.Context)         // tests only: told before each pump of Run
-	onRead     func(rel string)                  // tests only: told between BlobState's read of the disk and its lock
-	closing    sync.Once
+	news       chan struct{}                   // capacity 1: "the status may have changed", see pushProgress
+	// awaited holds, by path, the version whose visible copy is awaited (AR-2): see awaitLocked.
+	awaited map[string]awaitedCopy
+	// heard holds, for each version asked for, when its last verified slice arrived, or its first request left if
+	// none did; zero once no peer had it. A version is waiting for someone [waitingAfter] after that time (AR-4), and
+	// its entry then outlives the attempt that failed, until a verified slice or the tree drops the version.
+	heard   map[blob.Ref]time.Time
+	now     func() time.Time
+	jitter  func(time.Duration) time.Duration // draws a holder wait (equalJitter; fixed by tests)
+	onPump  func(ctx context.Context)         // tests only: told before each pump of Run
+	onRead  func(rel string)                  // tests only: told between BlobState's read of the disk and its lock
+	closing sync.Once
 }
 
 var (
@@ -225,6 +235,9 @@ func NewFiles(p *project.Project, bulk transport.Transport, o FilesOptions) (*Fi
 		refused:    map[blob.Ref]struct{}{},
 		flying:     map[blob.Ref]struct{}{},
 		wake:       make(chan struct{}, 1),
+		news:       make(chan struct{}, 1),
+		awaited:    map[string]awaitedCopy{},
+		heard:      map[blob.Ref]time.Time{},
 		now:        o.Blob.Now,
 		jitter:     equalJitter,
 	}
@@ -237,6 +250,8 @@ func NewFiles(p *project.Project, bulk transport.Transport, o FilesOptions) (*Fi
 		Drop:       o.Drop,
 		Log:        log,
 		Timeout:    o.Timeout,
+		OnAsk:      f.asking,
+		OnSlice:    f.verified,
 	})
 	if err != nil {
 		_ = root.Close()
@@ -374,7 +389,9 @@ func (f *Files) SetTree(entries []project.TreeEntry) ([]project.Rejection, error
 		return !named
 	})
 	f.wanted, f.inTree, f.authors = wanted, inTree, authors
+	f.treeArrivalLocked(current)
 	f.mu.Unlock()
+	f.changed()
 	f.poke()
 	f.wrote("")
 	return res.Rejected, err
@@ -672,6 +689,11 @@ type BlobStatus struct {
 	Stored int
 	// Bytes is their total size, and StoredBytes that of the stored ones.
 	Bytes, StoredBytes int64
+	// Awaited lists the paths whose visible copy is awaited (AR-2), in no order: the page keys and sorts them.
+	Awaited []ArrivalFile
+	// ReceivedBytes is the verified bytes of the versions of the tree that are here, stored or in an unfinished
+	// download, each version once.
+	ReceivedBytes int64
 	// Limit is the project quota in bytes.
 	Limit int64
 	// NeedsConfirmation is true when bringing in the rest would take the
@@ -686,18 +708,33 @@ func (f *Files) Status() BlobStatus {
 	defer f.mu.Unlock()
 	st := BlobStatus{NeedsConfirmation: f.paused}
 	_, st.Limit = f.blobs.Limits()
+	now := f.now()
+	if n := len(f.awaited); n > 0 {
+		st.Awaited = make([]ArrivalFile, 0, n)
+	}
+	parts := f.blobs.Partials() // before any Size: see [blob.Store.Partials]
 	for ref, paths := range f.wanted {
 		st.Files++
 		st.Bytes += ref.Size
-		if size, err := f.blobs.Size(ref.Hash); err == nil && size == ref.Size {
+		// Partial bytes go by hash, versions by hash and size: a node with a forged size holds no more than it says.
+		held := min(parts[ref.Hash], ref.Size)
+		here := f.hereLocked(ref)
+		if here {
+			held = ref.Size
 			st.Stored++
 			st.StoredBytes += ref.Size
 		}
-		if _, refused := f.refused[ref]; refused {
+		st.ReceivedBytes += held
+		_, refused := f.refused[ref]
+		if refused {
 			st.Refused = append(st.Refused, paths...)
 		}
-		if _, fault := f.sizeFaults[ref]; fault {
+		_, fault := f.sizeFaults[ref]
+		if fault {
 			st.SizeFaults = append(st.SizeFaults, paths...)
+		}
+		if !refused && !fault && len(f.awaited) > 0 { // nothing awaited, the steady state: no path is looked up
+			st.Awaited = f.appendAwaitedLocked(st.Awaited, ref, paths, held, here, now)
 		}
 	}
 	slices.Sort(st.Refused)
@@ -712,6 +749,7 @@ func (f *Files) Confirm() {
 	f.mu.Lock()
 	f.paused = false
 	f.mu.Unlock()
+	f.changed()
 	f.poke()
 }
 
@@ -724,6 +762,7 @@ func (f *Files) Run(ctx context.Context) error {
 	svcCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	svcDone := make(chan error, 1)
+	wg.Go(func() { f.pushProgress(svcCtx) })
 	wg.Go(func() { svcDone <- f.svc.Run(svcCtx) })
 	timer := time.NewTimer(retryNoPeer)
 	defer timer.Stop()
@@ -817,6 +856,7 @@ func (f *Files) fetch(ctx context.Context, ref blob.Ref, authors []transport.Pee
 	err := f.svc.Fetch(ctx, ref, authors...)
 	if err == nil {
 		f.mu.Lock()
+		delete(f.heard, ref) // the bytes are here: the wait for someone is over, however slow the copies are (AR-4)
 		onStored := f.onStored
 		f.mu.Unlock()
 		if onStored != nil {
@@ -826,8 +866,22 @@ func (f *Files) fetch(ctx context.Context, ref blob.Ref, authors []transport.Pee
 	}
 	f.mu.Lock()
 	delete(f.flying, ref)
+	// AR-4, « il le reste jusqu'à la prochaine tranche vérifiée »: a version waiting for someone stays so through a
+	// failure of another kind (a quota refusal before any request, say), so that lifting what hid it (a pause, AR-5)
+	// says « waiting » again, not « queued ». Only a success or a failure before that wait forgets the clock.
+	switch at, asked := f.heard[ref]; {
+	case errors.Is(err, blob.ErrNoPeer):
+		f.heard[ref] = time.Time{} // waiting for someone until a verified slice (AR-4)
+	case err == nil || asked && !at.IsZero() && f.now().Sub(at) < waitingAfter:
+		delete(f.heard, ref)
+	}
+	if err != nil {
+		f.awaitLocked(ref) // whatever failed, its copies still due are awaited, a stored version's too (AR-2)
+	}
 	switch {
-	case err == nil, ctx.Err() != nil: // done, or stopped
+	case err == nil:
+		delete(f.failed, ref)
+	case ctx.Err() != nil: // stopped
 	case errors.Is(err, blob.ErrNoPeer):
 		now := f.now()
 		since := now
@@ -837,19 +891,18 @@ func (f *Files) fetch(ctx context.Context, ref blob.Ref, authors []transport.Pee
 		f.failed[ref] = failure{until: now.Add(f.jitter(holderWait(now.Sub(since)))), since: since, noPeer: true}
 	case errors.Is(err, blob.ErrProjectQuota):
 		f.paused = true
-	case errors.Is(err, blob.ErrTooLarge):
-		f.refused[ref] = struct{}{}
-		f.log.Warn("blob over the size limit not brought in", "hash", ref.Hash, "size", ref.Size)
 	case errors.Is(err, blob.ErrSizeMismatch):
 		// The node's fault, not the holders' (BN-9): its writers gave a size that is not the file's.
 		f.sizeFaults[ref] = struct{}{}
 		f.log.Warn("blob node with a wrong size not brought in", "event", "security", "authors", authors,
 			"hash", ref.Hash, "size", ref.Size)
 	default:
-		f.failed[ref] = failure{until: f.now().Add(retryBroken)}
+		// A blob found damaged is fetched again: not a disk that cannot take the file (AR-5).
+		f.failed[ref] = failure{until: f.now().Add(retryBroken), unwritable: !errors.Is(err, blob.ErrCorrupt)}
 		f.log.Warn("bringing in a blob failed", "hash", ref.Hash, "err", err)
 	}
 	f.mu.Unlock()
+	f.changed()
 	f.poke()
 }
 
@@ -899,6 +952,9 @@ func (f *Files) materialize(v blob.Ref) error {
 			f.marked++
 			mark.seq = f.marked
 			f.marks[t.rel] = mark
+			if t.st != pathOutdated {
+				delete(f.awaited, t.rel) // written, held or unsafe: no longer awaited (AR-2)
+			}
 			if t.st == pathHeld || t.st == pathUnsafe {
 				announce = append(announce, t.rel)
 			}

@@ -2,7 +2,10 @@
 import { SvelteSet } from "svelte/reactivity";
 import { t } from "../../i18n";
 import type { ProjectFile } from "../../store/files";
+import { arrivalPaths, arrivalRows } from "../../workspace/arrival";
+import { arrivalSentence } from "../../workspace/arrivalText";
 import { optOutScope } from "../../workspace/optoutScope";
+import { workspace } from "../../workspace/workspace.svelte";
 import FileIcon from "../icons/FileIcon.svelte";
 import Icon from "../icons/Icon.svelte";
 import MenuButton from "../popover/MenuButton.svelte";
@@ -39,7 +42,18 @@ let {
 const canSync = $derived(Boolean(onOptOut && onResync));
 
 const collapsed = new SvelteSet<string>();
-const nodes = $derived(visibleNodes(buildTree(files), collapsed));
+/** What each file on its way or refused says of itself (AR-5). */
+const arriving = $derived(arrivalRows(workspace.arrival));
+/** The files of the disk by path: the others a row is drawn for have no file yet (AR-2, AR-10). */
+const listed = $derived(new Map(files.map((f) => [f.path, f])));
+const rows = $derived(
+  arrivalPaths(
+    files.map((f) => f.path),
+    workspace.arrival,
+    arriving,
+  ).map((path) => listed.get(path) ?? { path, size: 0, main: false }),
+);
+const nodes = $derived(visibleNodes(buildTree(rows), collapsed));
 
 /** The row menus that are open, by path (a right click opens the one of the row). */
 const menu: Record<string, boolean> = $state({});
@@ -161,8 +175,31 @@ function toggle(path: string) {
             <!-- A built-in exclusion can be neither opted out nor lifted: only a binary file keeps a menu. -->
             {@const lifts = node.file.liftable === true}
             {@const versions = onVersions && isBinary?.(node.path)}
-            {#if canSync && !node.file.main && (!node.file.optOut || lifts || versions)}
+            {#if canSync && listed.has(node.path) && !node.file.main && (!node.file.optOut || lifts || versions)}
               {@render actions(node.path, node.name, false, !node.file.optOut, lifts, node.file.ruleFolder)}
+            {/if}
+            {@const coming = arriving.get(node.path)}
+            {#if coming}
+              <!-- Beside the row's button, whose children have no role (AR-9). -->
+              <span class="arrival" data-el="files.arrival">
+                {#if coming.kind === "receiving" || coming.kind === "waiting"}
+                  <span
+                    class="track"
+                    role="progressbar"
+                    aria-label={node.name}
+                    aria-valuemin="0"
+                    aria-valuemax="100"
+                    aria-valuenow={coming.percent}
+                  >
+                    <span class="fill" style:width="{coming.percent}%"></span>
+                  </span>
+                {/if}
+                <span>
+                  {coming.kind === "receiving"
+                    ? t("files.arrival.percent", { percent: coming.percent })
+                    : arrivalSentence(coming)}
+                </span>
+              </span>
             {/if}
           {/if}
         </li>
@@ -196,11 +233,31 @@ function toggle(path: string) {
     list-style: none;
   }
   .item {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
   }
-  .item > :global(.anchor) {
-    flex: none;
+  .arrival {
+    display: flex;
+    grid-column: 1 / -1;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px 4px calc(26px + var(--depth, 0) * 20px);
+    color: var(--fg-dim);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .track {
+    flex: 1;
+    height: 3px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--hover-bg);
+  }
+  .fill {
+    display: block;
+    height: 100%;
+    background: var(--suggested-bg);
   }
   .item :global(.more) {
     opacity: 0;

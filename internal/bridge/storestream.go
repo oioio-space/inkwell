@@ -241,10 +241,13 @@ const (
 	// holds asks again. It names no file and carries no content. Nothing is kept for a page that is
 	// not connected: a page asks when it starts.
 	StatusStored
+	// StatusProgress is pushed with id 0 and no payload: the arrival of the files changed (AR-1); the webview asks
+	// for its status again.
+	StatusProgress
 )
 
 // maxStatus is the last status a frame may carry.
-const maxStatus = StatusStored
+const maxStatus = StatusProgress
 
 // RefusedReason says why a request got [StatusRefused]. The values cross the bridge: they are
 // stable.
@@ -689,24 +692,25 @@ func (s *StoreServer) WatchOptions(log *slog.Logger) project.WatchOptions {
 // NotifyListed tells the webview that the project folder's listing changed and a full listing
 // pass is due (FD-12). Nothing is kept for a page that is not connected: a page runs a pass when it
 // starts. It is safe to call from any goroutine and matches [project.WatchOptions.OnListed].
-func (s *StoreServer) NotifyListed() {
-	s.mu.Lock()
-	cur := s.cur
-	s.mu.Unlock()
-	if cur != nil {
-		s.send(cur, StoreResponse{Status: StatusListed})
-	}
-}
+func (s *StoreServer) NotifyListed() { s.tellConnected(StatusListed) }
 
 // NotifyStored tells the webview that the store gained a blob, so whoever shows what it holds asks
 // again. Nothing is kept for a page that is not connected. It is safe to call from any goroutine and
 // matches [Files.SetOnStored] of internal/app.
-func (s *StoreServer) NotifyStored() {
+func (s *StoreServer) NotifyStored() { s.tellConnected(StatusStored) }
+
+// NotifyProgress tells the webview that the arrival of the files changed (AR-1). Nothing is kept for a page that is
+// not connected: a page asks for the status when it opens. It is safe to call from any goroutine and matches
+// [Files.SetOnProgress] of internal/app.
+func (s *StoreServer) NotifyProgress() { s.tellConnected(StatusProgress) }
+
+// tellConnected pushes status, with no payload, to the connected page, if any.
+func (s *StoreServer) tellConnected(status StoreStatus) {
 	s.mu.Lock()
 	cur := s.cur
 	s.mu.Unlock()
 	if cur != nil {
-		s.send(cur, StoreResponse{Status: StatusStored})
+		s.send(cur, StoreResponse{Status: status})
 	}
 }
 

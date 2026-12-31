@@ -222,7 +222,8 @@ export class GoStorageAdapter implements StorageAdapterInterface {
   #superseded = new Set<() => void>();
   #listed = new Set<() => void>();
   #stored = new Set<() => void>();
-  /** Set once a stream closed: the next one that opens may follow a lost {@link Status.Stored} push. */
+  #progress = new Set<() => void>();
+  /** Set once a stream closed: the next one that opens may follow a lost {@link Status.Stored} or `Progress` push. */
   #closedBefore = false;
   #displaced = new Set<(path: string, kept: string, seq: number) => void>();
   /** Set once Go said a newer page took the store: every request fails from then on (rule C-2). */
@@ -621,6 +622,15 @@ export class GoStorageAdapter implements StorageAdapterInterface {
   }
 
   /**
+   * Calls `cb` each time Go says the arrival of the files changed (AR-1), and once when a stream opens again after a
+   * close, as {@link onStored}. It carries nothing: the status is asked. Returns an unsubscribe.
+   */
+  onProgress(cb: () => void): () => void {
+    this.#progress.add(cb);
+    return () => this.#progress.delete(cb);
+  }
+
+  /**
    * Calls `cb` with each file of hers Go moved off a path it wrote, the name it kept her bytes under, and the
    * notice's number (§14.8). Go sends a notice again at each connection until {@link ackDisplaced} names its
    * number: the same notice may come more than once. Returns an unsubscribe.
@@ -651,7 +661,7 @@ export class GoStorageAdapter implements StorageAdapterInterface {
     const conn = new Promise<SocketLike>((resolve, reject) => {
       socket.onopen = () => {
         resolve(socket);
-        if (this.#closedBefore) for (const cb of this.#stored) cb();
+        if (this.#closedBefore) for (const cb of [...this.#stored, ...this.#progress]) cb();
       };
       socket.onclose = () => {
         this.#closedBefore = true;
@@ -687,6 +697,8 @@ export class GoStorageAdapter implements StorageAdapterInterface {
         for (const cb of this.#listed) cb();
       } else if (r.status === Status.Stored) {
         for (const cb of this.#stored) cb();
+      } else if (r.status === Status.Progress) {
+        for (const cb of this.#progress) cb();
       } else if (r.status === Status.Displaced) {
         this.#onDisplaced(r.payload);
       } else if (r.status === Status.Superseded && !this.#gone) {
