@@ -2089,3 +2089,25 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
 - Process: before opening any block, prove it is open in the tree (entry read to its end, `gates/<id>*.json`,
   `git log --grep`), never from an order line alone (memory `feedback-check-block-status-before-opening`).
 - Next: FM1c design and split by an Opus worker (research first), one gate per sub-block.
+
+## 2026-12-31 — FM1c: the project's files, designed and split (plan accepted after three blind reviews)
+
+- Decision: `docs/plans/2026-12-31-fm1c-files-split.md` (worktree `inkwell-FM1c`, lands with FM1c-1): 20 blocks, 15 before
+  R1 in the order 1, 2a1, 2a2, 2b, 3, 8a, 4a, 4b, 5, 6a, 6b, 7, 8b, 9a, 9b (22.5 days estimated, 22.5 to 34 with the
+  defects found after merge, a judgement bounded by the FM1a/FM1b history), then 10 to 13, then 14 after R1. Reviews:
+  Opus blind, REJECT (4 M, 12 S), REJECT (2 M, 8 S), ACCEPT (0 M, 7 S folded into the block sections).
+- Choices made in autonomy (to show the owner at the next summary):
+  1. deletion « sur accord » stays in R1: ADR 0030's signed decision journal is built now (FM1c-4a, 4b, 5), not with
+     PT4, because « sur accord » cannot hold against a hostile writer without it; alternatives set aside in the plan
+     (wait for PT4, a trusted `trashed` key, decisions inside G, a vote, an undo window);
+  2. only a decision that names a file removes it (a trashed folder no longer hides its contents; amends ADR 0030 § 3);
+  3. a file renamed outside Inkwell is followed for everyone, with « Annuler » (EXT-09 only proposed it);
+  4. a file erased outside Inkwell is put back and said; « Supprimer du projet » comes beside it (FM1c-8b);
+  5. in R1 the trash cannot be emptied, the main document cannot be renamed, and an administrator can delete at most
+     992 times per project; FM1c-14 lifts all three after R1.
+- Option only the owner may choose (a promised guarantee): R1 without deletion, 13 to 19 days instead of 22.5 to 34;
+  a file shared by mistake would then stay in every folder. Recommendation: keep deletion.
+- PT4 and NAV1 stay after R1 (R1 announced alpha until ADR 0034 step 8; the 2026-12-30 order line was corrected).
+- Two defects found by reading, red tests first in their blocks: an image renamed outside Inkwell is duplicated for
+  everyone (FM1c-8a); the over-size question `ConfirmBlobs` is never shown, so such a project never finishes arriving
+  (FM1c-1).
