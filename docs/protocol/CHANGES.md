@@ -1190,3 +1190,17 @@ Constat du 2026-12-30 (`docs/ux/2026-12-31-r1-owner-session-plan.md`) ; plan
 
 Pas de nouveau modèle : `FileDocs.tla` `Resync` lève déjà toute la règle `Rule(d, q)` ; aucun message entre pairs ne
 change (la liste de fichiers et `OpLiftPreview` sont internes au pont).
+
+# Bloc FM1c-1 : l'arrivée des fichiers se voit (2026-12-31, proposé)
+
+Constat (N5, UX-FM1b-3, UX-FM1b6b-2) : Go compte les fichiers (`BlobStatus`) et attend `ConfirmBlobs`, rien dans la page
+n'appelle ni l'un ni l'autre ; un fichier absent n'a aucune ligne et l'en-tête dit « Synchronisé » avant qu'il arrive.
+Plan : `docs/plans/2026-12-31-fm1c-files-split.md`, FM1c-1 ; porte : `gates/FM1c-1.toml` (à geler).
+
+| Constat | Changement | Où |
+|---|---|---|
+| L'affichage des états de BN-8 et de BN-9 était renvoyé à FM1c | règles AR-1 à AR-10 : état d'arrivée par chemin poussé par Go (au plus une fois par 250 ms), progression monotone, attente d'un détenteur dite, « Synchronisé » seulement sans fichier attendu, question du quota, fichier refusé dit (AR-10) | §4.10.2 ; design §4.16.1 |
+| Une demande sans réponse n'avait aucun effet à l'écran, et un débit faible n'était pas borné | « en attente » après 30 s sans tranche vérifiée, le délai d'une demande : tenu dès 137 Kio/s à 4 tirages | design §4.16.1 (AR-4) |
+| BN-9 listait la faute de taille dans le bandeau de FD-8 | elle est dite sur la ligne du fichier et dans la barre d'état (AR-10) | §4.10.2 (BN-9) |
+
+Aucun message entre pairs ne change, aucun modèle : ni nouvel échange ni nouvel état de protocole (BN-8 inchangé).

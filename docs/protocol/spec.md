@@ -884,9 +884,11 @@ Un fichier binaire du projet (image, PDF : `storage: "blob"` au registre des ext
 octets voyagent par `/inkwell/bulk/2.0.0` (§8.1). Plan :
 [2026-12-14-fm1b-blobs-on-join.md](../plans/2026-12-14-fm1b-blobs-on-join.md) (décisions §2). Ce paragraphe amende ADR
 0023 sur un point : ses clés séparées `hash?` et `size?` deviennent la seule clé `content` (BN-1). **FM1b-1** implémente
-BN-1 à BN-4 et BN-6 (publication) ; **FM1b-2** implémente BN-5 et BN-7 à BN-10 (arrivée), **FM1b-2d** BN-11, **FM1b-5** BN-12 à BN-14 (versions, retour, avis) ; l'affichage des états
-« faute de taille » et « confirmation » vient avec la progression des binaires (FM1c). Le reste (fil, magasin,
-vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
+BN-1 à BN-4 et BN-6 (publication) ; **FM1b-2** implémente BN-5 et BN-7 à BN-10 (arrivée), **FM1b-2d** BN-11, **FM1b-5**
+BN-12 à BN-14 (versions, retour, avis) ; **FM1c-1** montre ces états à l'écran (attendu, en attente d'un détenteur,
+faute de taille, trop gros, confirmation) selon les règles AR-1 à AR-10 de la [spec de design
+§4.16.1](../design/spec.md). Rien ne change sur le fil. Le reste (fil, magasin, vérification par tranche, reprise)
+existe déjà (`internal/blob`, §8.1).
 
 - **BN-1 Forme.** Un nœud blob est `{type: "blob", name, parent, content}`, plus les clés facultatives d'ADR 0023
   (`trashed`, `by`, `at`), inchangées. `content` est un **scalaire chaîne** Automerge (comme `type`, `name` et
@@ -1036,11 +1038,11 @@ vérification par tranche, reprise) existe déjà (`internal/blob`, §8.1).
     (**prouvée**), la taille du nœud est forgée ; s'il ne se vérifie pas (**réfutée**), c'est une faute du
     détenteur (§8.1) ; sans réponse utile, personne n'est blâmé et le détenteur suivant est demandé.
 
-  Une taille forgée prouvée est une **faute du nœud**, imputée à l'auteur de son `content` (BN-7) : ligne de journal
-  de sécurité, état **faute de taille** listé par le bandeau de FD-8 (« fichier endommagé chez son auteur »), tirage
-  partiel jeté, version jamais redemandée ni rendue visible. Elle ne compte **jamais** contre le détenteur qui l'a
-  prouvée, et une affirmation non prouvée d'un détenteur ne fait jamais d'un nœud honnête un nœud fautif. Modèle :
-  `ForgedSizeIsFault`, `NoFalseSizeFault`.
+  Une taille forgée prouvée est une **faute du nœud**, imputée à l'auteur de son `content` (BN-7) : ligne de journal de
+  sécurité, état **faute de taille** dit sur la ligne du fichier et dans la barre d'état (AR-10, [spec de design
+  §4.16.1](../design/spec.md) : « endommagé chez son auteur »), tirage partiel jeté, version jamais redemandée ni rendue
+  visible. Elle ne compte **jamais** contre le détenteur qui l'a prouvée, et une affirmation non prouvée d'un détenteur
+  ne fait jamais d'un nœud honnête un nœud fautif. Modèle : `ForgedSizeIsFault`, `NoFalseSizeFault`.
 - **BN-10 Copie visible.** Go écrit la copie visible (`WriteBlob`) d'un nœud blob au chemin que `materialize(G)` lui
   donne :
   - **seulement depuis le magasin**, d'un blob entier dont l'empreinte est vérifiée (BN-8), par une écriture

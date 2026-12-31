@@ -1,0 +1,262 @@
+# FM1c-1 (standard): a file on its way is visible (docs/plans/2026-12-31-fm1c-files-split.md, rules AR-1..AR-10 of
+# docs/design/spec.md §4.16.1). On the base nothing in the page calls BlobProgress or ConfirmBlobs: an awaited file
+# has no bar, no status item and no question, and the header says « Synchronisé » without it.
+# Red on the base for the right reason: the message keys and the two test knobs are absent; the FM1c1 tests of Go and
+# the webview fail (the symbols or the behaviour do not exist); FM1c1-E2E-1 finds no bar. plan, spec and protocol
+# pass on the base; inventory, github and simplify-report run after the candidate. No nested gate, no protocol package
+# changed (no gremlins). internal/app is a hot path and the block changes it: simplify-report requires the benchstat
+# table of BenchmarkFilesStatus and, for internal/blob, of BenchmarkFetch (plan, « FM1c-1 »). clock-lint is left to
+# pregate and CI.
+# Caps (G-1): 20 + 20 + 20 + (600 + 20) + (120 + 20) + (300 + 600 + 20) + (900 + 20) + 300 + 900 + 60 + 180 + 20
+# = 4120 s <= 4200 s (max_minutes 70). Durations measured: plan, « FM1c-1 ».
+raw_results = ["gates/FM1c-1/*", "docs/plans/2026-12-31-fm1c-files-split.md"]
+max_minutes = 70
+
+[[criteria]]
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2026-12-31-fm1c-files-split.md")
+t = p.read_text() if p.is_file() else ""
+need = ["### FM1c-1 Arrival on screen", "#### FM1c-1, decisions the spec needed", "100 MiB", "250 ms", "HOT_PATHS",
+        "INKWELL_TEST_BULK_RATE", "INKWELL_TEST_PROJECT_QUOTA"]
+miss = [h for h in need if h not in t]
+sys.exit(f"FM1C1 plan: {p} lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# The rules exist, the protocol text defers to them and the change log records the block.
+id = "spec"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+flat = lambda p: re.sub(r"\s+", " ", pathlib.Path(p).read_text())
+d, s, c = flat("docs/design/spec.md"), flat("docs/protocol/spec.md"), flat("docs/protocol/CHANGES.md")
+bad = [f"design spec lacks AR-{n}" for n in range(1, 11) if f"**AR-{n} " not in d]
+if "AR-1 à AR-10" not in s:
+    bad.append("protocol spec §4.10.2 does not point at AR-1 à AR-10")
+if "vient avec la progression des binaires (FM1c)" in s:
+    bad.append("protocol spec still defers the display to FM1c")
+if "Bloc FM1c-1" not in c:
+    bad.append("CHANGES.md has no FM1c-1 entry")
+sys.exit(f"FM1C1 spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The messages in both languages, the two test knobs in the server build alone and declared, and no polling.
+id = "structure"
+expect = "red"
+red_because = "FM1C1 structure: .*files\\.arrival\\.waiting"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import json, pathlib, re, sys
+bad = []
+keys = ("files.arrival.percent", "files.arrival.waiting", "files.arrival.paused", "files.arrival.refused",
+        "files.arrival.damaged", "files.arrival.failed", "status.arrival", "status.arrival.waiting",
+        "status.arrival.paused", "status.arrival.failed", "status.arrival.notReceived", "history.blob.receiving",
+        "quota.banner", "quota.receive", "quota.later")
+for lang in ("fr", "en"):
+    catalog = json.loads(pathlib.Path(f"frontend/src/i18n/{lang}.json").read_text())
+    bad += [f"{lang}.json lacks {k}" for k in keys if k not in catalog]
+fr = json.loads(pathlib.Path("frontend/src/i18n/fr.json").read_text())
+exact = {"files.arrival.waiting": "En attente d'une personne qui l'a", "files.arrival.paused": "En pause",
+         "files.arrival.refused": "Pas sur cet appareil : trop gros",
+         "files.arrival.damaged": "Pas sur cet appareil : endommagé chez son auteur",
+         "files.arrival.percent": "{$percent} %", "files.arrival.failed": "Impossible d'écrire sur ce disque",
+         "status.arrival.failed": "Impossible d'écrire sur ce disque",
+         "history.blob.receiving": "Réception… {$percent} %",
+         "quota.banner": "Ce projet dépasse {$limit}. Recevoir le reste ?",
+         "quota.receive": "Recevoir le reste", "quota.later": "Plus tard"}
+bad += [f"fr {k} is not the rule's text" for k, v in exact.items() if fr.get(k) != v]
+env = pathlib.Path(".env.reference").read_text()
+for name in ("INKWELL_TEST_BULK_RATE", "INKWELL_TEST_PROJECT_QUOTA"):
+    if name not in env:
+        bad.append(f".env.reference does not declare {name}")
+    readers = [p for d in ("cmd", "internal") for p in pathlib.Path(d).rglob("*.go") if f'"{name}"' in p.read_text()]
+    if not readers:
+        bad.append(f"no Go file reads {name}")
+    for p in readers:
+        if not re.search(r"^//go:build server$", p.read_text(), re.M):
+            bad.append(f"{p} reads {name} outside the server build")
+if "SetOnProgress(storeServer.NotifyProgress)" not in pathlib.Path("cmd/inkwell/main.go").read_text():
+    bad.append("cmd/inkwell/main.go does not wire SetOnProgress(storeServer.NotifyProgress)")
+ts = pathlib.Path("frontend/src/workspace/arrival.ts")
+if not ts.is_file():
+    bad.append("frontend/src/workspace/arrival.ts absent")
+elif re.search(r"\bset(?:Interval|Timeout)\b", ts.read_text()):
+    bad.append("arrival.ts has a timer: the status is pushed (AR-1)")
+sys.exit(f"FM1C1 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# AR-1..AR-5, AR-8 and AR-10 on the memnet rig, and the Progress push of the bridge; by name, over the
+# packages of the diff
+# (rule G-3). On the base the symbols do not exist, so the packages do not build.
+id = "go"
+expect = "red"
+red_because = "FM1C1 go: .*TestFM1c1ProgressMonotonicPerPath"
+command = '''set -eu
+mkdir -p .task/fm1c1
+rm -f .task/fm1c1/go.json
+python3 -I scripts/gate_pkgs.py --module . > .task/fm1c1/pkgs.txt
+rc=0
+xargs -r -a .task/fm1c1/pkgs.txt ./scripts/heavy.sh --timeout -k 10 600 go test -count=1 -json \
+  > .task/fm1c1/go.json || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+status = {}
+for line in pathlib.Path(".task/fm1c1/go.json").read_text().splitlines():
+    e = json.loads(line) if line.startswith("{") else {}
+    if e.get("Test") and e.get("Action") in ("pass", "fail", "skip"):
+        status[e["Test"]] = e["Action"]
+want = ["TestFM1c1ProgressMonotonicPerPath", "TestFM1c1ProgressPushIsRateBounded", "TestFM1c1QuotaWaitAsksThePage",
+        "TestFM1c1NobodyHoldsItIsSaid", "TestFM1c1SilentHolderIsSaid", "TestFM1c1SlowHolderStaysReceiving",
+        "TestFM1c1ProgressSurvivesAChangeOfHolder", "TestFM1c1StoredVersionIsNeverAwaited",
+        "TestFM1c1HeldAndUnsafeAreNotAwaited", "TestFM1c1FullDiskIsSaid", "TestFM1c1VersionCountedOnce",
+        "TestFM1c1QuotaPauseEndsWhenTheRestFits", "TestFM1c1FailedCopyIsSaid",
+        "TestFM1c1PauseOverEachState", "TestFM1c1NotifyProgressPushesToTheConnectedStreamOnly",
+        "TestFM1c1RefusalReachesThePage"]
+missing = [n for n in want if status.get(n) != "pass"]
+bad = sorted(k for k, v in status.items() if v == "fail")
+if missing or bad or sys.argv[1] != "0":
+    sys.exit(f"FM1C1 go: exit {sys.argv[1]}, missing {missing}, failed {bad}")
+PY'''
+
+[[criteria]]
+# The decision table (FM1c1-T1..T14, AR-2..AR-8 and AR-10), the versions list (FM1c1-AR7, AR7b, AR7c), the opening view (FM1c1-AR7d), the adapter's
+# Progress push (FM1c1-V1), the workspace's answer to the last tree (FM1c1-W1) and the rows and the status item on
+# screen (FM1c1-S1, FM1c1-B1).
+id = "vitest"
+expect = "red"
+red_because = "FM1C1 vitest: exit 1, missing \\[.*FM1c1-T1'"
+command = '''set -eu
+mkdir -p .task/fm1c1
+rm -f .task/fm1c1/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 120 pnpm --config.verifyDepsBeforeRun=false exec vitest run \
+  --configLoader runner src/workspace/arrival.test.ts src/store/GoStorageAdapter.fm1c1.test.ts \
+  src/ui/history/BlobVersions.test.ts src/workspace/workspace.fm1c1.test.ts \
+  src/ui/shell/Sidebar.fm1c1.test.ts src/ui/shell/StatusBar.fm1c1.test.ts src/ext/arrivalView.fm1c1.test.ts \
+  --reporter=json --outputFile=../.task/fm1c1/vitest.json > /dev/null) || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/fm1c1/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+status = {a["title"].split(" ")[0]: a["status"] for f in r["testResults"] for a in f["assertionResults"]}
+want = [f"FM1c1-T{n}" for n in range(1, 15)]
+want += ["FM1c1-V1", "FM1c1-W1", "FM1c1-S1", "FM1c1-B1", "FM1c1-AR7", "FM1c1-AR7b", "FM1c1-AR7c", "FM1c1-AR7d"]
+missing = [n for n in want if status.get(n) != "passed"]
+bad = sorted(k for k, v in status.items() if v == "failed")
+if missing or bad or sys.argv[1] != "0":
+    sys.exit(f"FM1C1 vitest: exit {sys.argv[1]}, missing {missing}, failed {bad}")
+PY'''
+
+[[criteria]]
+# The person's path, Chromium, two instances: fm1c1.spec.ts and the arrival's existing files stay green; no test
+# hook, skip, timeout of its own or fixed wait in the new file.
+id = "e2e"
+expect = "red"
+red_because = "FM1C1 e2e: .*FM1c1-E2E-1"
+exclusive = true
+command = '''set -eu
+mkdir -p .task/fm1c1
+rm -f .task/fm1c1/chromium.json
+./scripts/heavy.sh --timeout -k 10 300 mise run e2e:build > .task/fm1c1/build.log 2>&1
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=../.task/fm1c1/chromium.json INKWELL_E2E_BROWSER=chromium \
+  ../scripts/heavy.sh --exclusive --timeout -k 10 600 ./node_modules/.bin/playwright test \
+  e2e/fm1c1.spec.ts e2e/fm1b.spec.ts e2e/fm1b5.spec.ts e2e/fm1b6b.spec.ts --workers=1 --retries=0 \
+  --reporter=line,json) > .task/fm1c1/chromium.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+spec = pathlib.Path("frontend/e2e/fm1c1.spec.ts").read_text()
+code = re.sub(r"/\*.*?\*/|//[^\n]*", "", spec, flags=re.S)
+bad = []
+banned = r"\btest\.(?:skip|only|fixme|fail)\b|setTimeout\s*\(|waitForTimeout|timeout:"
+if "__inkwell" in code or re.search(banned, code):
+    bad.append("fm1c1.spec.ts uses a hook, a skip, a timeout of its own or a fixed wait")
+p = pathlib.Path(".task/fm1c1/chromium.json")
+seen = {}
+def walk(s):
+    for sp in s.get("specs", []):
+        for t in sp["tests"]:
+            seen.setdefault(sp["title"].split(" ")[0], []).extend(r["status"] for r in t["results"])
+    for c in s.get("suites", []):
+        walk(c)
+for s in (json.loads(p.read_text()) if p.is_file() else {}).get("suites", []):
+    walk(s)
+bad += [f"FM1c1-E2E-{n} {seen.get(f'FM1c1-E2E-{n}', 'absent')}" for n in range(1, 4)
+        if seen.get(f"FM1c1-E2E-{n}") != ["passed"]]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"FM1C1 e2e: exit {sys.argv[1]}, {bad}")
+PY'''
+
+[[criteria]]
+# The same file in WebKit, the engine CI runs.
+id = "e2e-webkit"
+expect = "red"
+red_because = "FM1C1 e2e-webkit: .*FM1c1-E2E-1"
+command = '''set -eu
+mkdir -p .task/fm1c1
+rm -f .task/fm1c1/webkit.json
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.task/fm1c1/webkit.json" ./scripts/heavy.sh --timeout -k 10 900 \
+  mise run e2e:webkit -- fm1c1.spec.ts --workers=1 --retries=0 --reporter=line,json \
+  > .task/fm1c1/webkit.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/fm1c1/webkit.json")
+seen = {}
+def walk(s):
+    for sp in s.get("specs", []):
+        for t in sp["tests"]:
+            seen.setdefault(sp["title"].split(" ")[0], []).extend(r["status"] for r in t["results"])
+    for c in s.get("suites", []):
+        walk(c)
+for s in (json.loads(p.read_text()) if p.is_file() else {}).get("suites", []):
+    walk(s)
+bad = [f"FM1c1-E2E-{n} {seen.get(f'FM1c1-E2E-{n}', 'absent')}" for n in range(1, 4)
+       if seen.get(f"FM1c1-E2E-{n}") != ["passed"]]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"FM1C1 e2e-webkit: exit {sys.argv[1]}, {bad}")
+PY'''
+
+[[criteria]]
+# Rule G-2: the block changes spec.md.
+id = "protocol"
+expect = "pass"
+command = '''cd protocol && ../scripts/heavy.sh --timeout -k 10 300 go test -count=1 ./...'''
+
+[[criteria]]
+id = "fe-check"
+expect = "red"
+red_because = "Cannot find module './arrival'"
+command = '''timeout -k 10 900 mise run fe:check'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py FM1c-1'''
+
+[[criteria]]
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1c-1/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Applied", "## Set aside", "## Verified") if h not in t]
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in t.splitlines()):
+    miss.append("Reviewer: line")
+# benchstat prints « vs base » once per metric (time, bytes, allocations): two tables hold six at least.
+if "BenchmarkFilesStatus" not in t or "BenchmarkFetch" not in t or t.count("vs base") < 6:
+    miss.append("the benchstat tables of BenchmarkFilesStatus and BenchmarkFetch (six « vs base » at least)")
+if not any("func BenchmarkFilesStatus(" in f.read_text() for f in pathlib.Path("internal/app").glob("*_test.go")):
+    miss.append("func BenchmarkFilesStatus in internal/app")
+sys.exit(f"FM1C1 simplify-report: {p} lacks {miss}" if miss else 0)
+PY'''
