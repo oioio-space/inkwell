@@ -55,6 +55,7 @@ vi.mock("../store/GoStorageAdapter", () => ({
     onExternal() {}
     onLeaving() {}
     onSuperseded() {}
+    onProgress() {}
     close() {}
   },
 }));

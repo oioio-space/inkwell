@@ -12,7 +12,11 @@ import {
   Projects,
   Session,
 } from "../../bindings/github.com/oioio-space/inkwell/internal/app/index";
-import type { JoinResult } from "../../bindings/github.com/oioio-space/inkwell/internal/app/models";
+import type {
+  ArrivalState,
+  BlobStatus,
+  JoinResult,
+} from "../../bindings/github.com/oioio-space/inkwell/internal/app/models";
 import { flushAllTyped } from "../editor/amSync";
 import type { Span } from "../editor/external";
 import { type FileType, type Opening, registry } from "../extensions";
@@ -67,6 +71,7 @@ import { openPanel, PANEL } from "../ui/command/panelSelection.svelte";
 import { notice } from "../ui/notice.svelte";
 import { accessOf, type Member, type Standing } from "../ui/people/roster";
 import type { ToastLife } from "../ui/toastLife";
+import { type Arrival, arrivalRow, arrivalSync } from "./arrival";
 import {
   awaitCloseWaits,
   flushCloseBuffers,
@@ -126,6 +131,27 @@ export function statusOf(
 ): Exclude<Status, "suspended"> {
   if (peerCount === 0) return joining ? "connecting" : "alone";
   return shown === "offline" ? "checking" : shown;
+}
+
+/** Go's answer as the page reads it. */
+function arrivalOf(s: BlobStatus): Arrival {
+  return {
+    awaited: (s.Awaited ?? []).map((f) => ({
+      path: f.Path,
+      hash: f.Hash,
+      size: f.Size,
+      held: f.Held,
+      state: f.State as `${ArrivalState}` as Arrival["awaited"][number]["state"],
+    })),
+    files: s.Files,
+    stored: s.Stored,
+    bytes: s.Bytes,
+    receivedBytes: s.ReceivedBytes,
+    refused: s.Refused ?? [],
+    sizeFaults: s.SizeFaults ?? [],
+    limit: s.Limit,
+    needsConfirmation: s.NeedsConfirmation,
+  };
 }
 
 const NAME_KEY = "inkwell.name";
@@ -207,6 +233,24 @@ class Workspace {
    * sentence then names nobody); undefined when nothing is waited for.
    */
   waitingFor = $state<string | undefined>();
+  /** Go's last answer about the files on their way (AR-1), kept until the next one (AR-2). */
+  #arrival = $state.raw<Arrival | undefined>();
+  /** No answer yet to a question asked after the last tree sent (AR-6). */
+  #arrivalStale = $state(true);
+  /** A change of G has not given its tree to Go yet (AR-6). */
+  #treeDue = $state(false);
+  /** Go has answered for the last tree, and no change of G awaits its own (AR-6). */
+  #answered = $derived(!this.#arrivalStale && !this.#treeDue);
+  /** What the rows, the views and the status item read; undefined before Go's first answer. */
+  arrival = $derived<Arrival | undefined>(
+    this.#arrival && { ...this.#arrival, stale: !this.#answered },
+  );
+  /** The questions asked to Go, the last one answered, and the first one that counts for the last tree. */
+  #arrivalAsks = 0;
+  #arrivalAnswered = 0;
+  #arrivalFloor = 1;
+  /** AR-8: « Plus tard » was said, until the project is opened again. */
+  quotaLater = $state(false);
   /** Follows `peers` and the indicator, so the header and the people count cannot disagree. */
   status = $derived<Status>(
     this.access === "suspended"
@@ -548,6 +592,8 @@ class Workspace {
       const path = this.current;
       const version = await this.#versionOf(path);
       if (ticket !== this.#openTicket) return;
+      // A file on its way, or refused, has a row and no file yet (AR-2, AR-10): it is not gone.
+      if (version === null && arrivalRow(this.arrival, path)) return;
       if (version === null) {
         clearInterval(this.#watch);
         notice.showLive(() => t("file.gone", { name: path }));
@@ -835,6 +881,11 @@ class Workspace {
     const storage = this.#storage;
     this.#storage = undefined;
     this.handle = undefined;
+    this.#arrival = undefined;
+    this.#arrivalStale = true;
+    this.#arrivalFloor = this.#arrivalAsks + 1;
+    this.#treeDue = false;
+    this.quotaLater = false;
     this.#display.reset();
     this.syncSlow = false;
     this.peerSync = {};
@@ -892,6 +943,9 @@ class Workspace {
     watchSuperseded(storage);
     this.#storage = storage;
     this.#storeStarted = true;
+    // AR-1: asked at the start, after each tree and after each push, never on a timer.
+    storage.onProgress(() => void this.#askArrival());
+    void this.#askArrival();
     const repo = new Repo({
       peerId: id as PeerId,
       network: [adapter],
@@ -1182,6 +1236,7 @@ class Workspace {
     projectId: Uint8Array,
     index: DocHandle<IndexDoc>,
   ): void {
+    const generation = this.#generation;
     const disk: FileDisk = {
       readText: (path) => this.readFile(path),
       listPaths: async () => (await storage.listFiles()).map((f) => f.path),
@@ -1215,7 +1270,21 @@ class Workspace {
       onStored: (cb) => storage.onStored(cb),
       onDisplaced: (cb) => storage.onDisplaced(cb),
       ackDisplaced: (path, seq) => storage.ackDisplaced(path, seq),
-      sendTree: (entries) => storage.sendTree(entries),
+      sendTree: async (entries) => {
+        // The tree of a stopped project (a reconciliation that outlived stop) says nothing of the one open now.
+        if (generation !== this.#generation) return storage.sendTree(entries);
+        this.#arrivalFloor = Number.POSITIVE_INFINITY; // no answer counts while Go has not taken the tree
+        this.#arrivalStale = true;
+        this.refreshSync();
+        try {
+          return await storage.sendTree(entries);
+        } finally {
+          if (generation === this.#generation) {
+            this.#arrivalFloor = this.#arrivalAsks + 1;
+            void this.#askArrival();
+          }
+        }
+      },
       setAside: (name, to, sum) => storage.setAside(name, to, sum),
       undoAside: (name, to, sum) => storage.undoAside(name, to, sum),
       reviveBlob: (hash) => storage.reviveBlob(hash),
@@ -1238,6 +1307,10 @@ class Workspace {
       }),
       root,
       disk,
+      onTreeDue: (due) => {
+        this.#treeDue = due;
+        this.refreshSync();
+      },
       // The files whose type is bytes are published as blob nodes (BN-6).
       usedByEntry: (path) => usedByEntry(textOf(this.handle?.doc()) ?? "", path),
       isBlob: (path) =>
@@ -1458,6 +1531,38 @@ class Workspace {
     } catch (err) {
       console.warn("files:", err instanceof Error ? err.message : "failed");
     }
+  }
+
+  /** AR-1: asks Go about the files on their way. A file that stopped being awaited is listed before its row goes. */
+  async #askArrival(): Promise<void> {
+    const ask = ++this.#arrivalAsks;
+    const generation = this.#generation;
+    const late = () => generation !== this.#generation || ask < this.#arrivalAnswered;
+    try {
+      const next = arrivalOf(await Projects.BlobProgress());
+      if (late()) return;
+      const coming = new Set(next.awaited.map((f) => f.path));
+      if (this.#arrival?.awaited.some((f) => !coming.has(f.path))) await this.refreshFiles();
+      if (late()) return;
+      this.#arrivalAnswered = ask;
+      this.#arrival = next;
+      this.#arrivalStale = ask < this.#arrivalFloor;
+      this.refreshSync();
+    } catch (err) {
+      console.warn("arrival:", err instanceof Error ? err.message : "failed");
+    }
+  }
+
+  /** AR-8 « Recevoir le reste »: the files over the quota are brought in. */
+  async receiveRest(): Promise<void> {
+    try {
+      await Projects.ConfirmBlobs();
+    } catch (err) {
+      console.warn("arrival:", err instanceof Error ? err.message : "failed");
+      notice.showLive(() => t("quota.receiveFailed"), "alert");
+      return;
+    }
+    await this.#askArrival();
   }
 
   /** Reloads how the current file is stored (encoding, line ending). */
@@ -1716,7 +1821,8 @@ class Workspace {
     const list = [...states.values()];
     this.peerSync = Object.fromEntries(states);
     this.syncSlow = isSlow([...observed.values()]);
-    this.#display.update(globalSyncState(list), sendingCount(observed.values()));
+    const truth = arrivalSync(globalSyncState(list), this.#arrival, this.#answered);
+    this.#display.update(truth, sendingCount(observed.values()));
   }
 
   /** Lists a connected person; the invitation may be what let them in, so Go is asked about it. */

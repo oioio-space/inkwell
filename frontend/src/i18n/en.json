@@ -1032,5 +1032,22 @@
   "share.request.expired": "{$name}'s request expired without an answer.",
   "share.request.gone": "This request is no longer waiting: nothing has changed.",
   "banner.joinRequest": "{$name} asks to join this document.",
-  "banner.joinRequest.open": "Compare the words"
+  "banner.joinRequest.open": "Compare the words",
+  "files.arrival.percent": "{$percent}%",
+  "files.arrival.waiting": "Waiting for someone who has it",
+  "files.arrival.paused": "Paused",
+  "files.arrival.refused": "Not on this device: too big",
+  "files.arrival.damaged": "Not on this device: damaged at its author's",
+  "files.arrival.failed": "Cannot write to this disk",
+  "status.arrival": ".input {$files :number}\n.match $files\none {{Receiving: {$stored} of {$files} file, {$size}}}\n* {{Receiving: {$stored} of {$files} files, {$size}}}",
+  "status.arrival.waiting": ".input {$count :number}\n.match $count\none {{Waiting: {$count} file}}\n* {{Waiting: {$count} files}}",
+  "status.arrival.paused": ".input {$count :number}\n.match $count\none {{Paused: {$count} file, {$size}}}\n* {{Paused: {$count} files, {$size}}}",
+  "status.arrival.failed": "Cannot write to this disk",
+  "status.arrival.notReceived": ".input {$count :number}\n.match $count\none {{Not received: {$count} file}}\n* {{Not received: {$count} files}}",
+  "status.item.arrival": "File reception",
+  "history.blob.receiving": "Receiving… {$percent}%",
+  "quota.banner": "This project is over {$limit}. Receive the rest?",
+  "quota.receive": "Receive the rest",
+  "quota.later": "Later",
+  "quota.receiveFailed": "The rest could not be requested. Try again with “Receive the rest”."
 }

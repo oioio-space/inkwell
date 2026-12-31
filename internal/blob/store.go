@@ -285,7 +285,8 @@ type Plan struct {
 	TooLarge []Ref
 	// Bytes is the total size of Fetch.
 	Bytes int64
-	// Used is what the store holds already.
+	// Used is what the store holds already, with the room held for downloads
+	// of blobs not in Fetch.
 	Used int64
 	// Limit is the project quota.
 	Limit int64
@@ -295,24 +296,47 @@ type Plan struct {
 }
 
 // Plan sorts refs into what to download and what to refuse, and tells whether
-// the user must confirm first. It changes nothing.
+// the user must confirm first. It changes nothing. It judges the quota as a
+// download does when it starts: each hash counts once, at the largest size
+// within the file limit, beside the room held for the downloads it does not
+// plan.
 func (s *Store) Plan(refs []Ref) Plan {
-	s.mu.Lock()
-	p := Plan{Used: s.used, Limit: s.opt.MaxProject}
-	confirmed := s.confirmed
-	s.mu.Unlock()
-	seen := make(map[Hash]bool, len(refs))
+	p := Plan{Limit: s.opt.MaxProject}
+	at := make(map[Hash]int, len(refs)) // index in p.Fetch, -1 for a stored blob
+	var over map[Ref]bool               // lazily made: a refused size is rare
 	for _, r := range refs {
+		i, seen := at[r.Hash]
 		switch {
-		case seen[r.Hash] || s.Has(r.Hash):
-		case r.Size < 0 || r.Size > s.opt.MaxFile:
-			p.TooLarge = append(p.TooLarge, r)
-		default:
+		case !seen && s.Has(r.Hash):
+			at[r.Hash] = -1
+		case seen && i < 0:
+		case r.Size < 0 || r.Size > s.opt.MaxFile: // never hides a size within the limit
+			if !over[r] {
+				if over == nil {
+					over = map[Ref]bool{}
+				}
+				over[r] = true
+				p.TooLarge = append(p.TooLarge, r)
+			}
+		case !seen:
+			at[r.Hash] = len(p.Fetch)
 			p.Fetch = append(p.Fetch, r)
 			p.Bytes += r.Size
+		case r.Size > p.Fetch[i].Size:
+			p.Bytes += r.Size - p.Fetch[i].Size
+			p.Fetch[i] = r
 		}
-		seen[r.Hash] = true
 	}
+	s.mu.Lock()
+	confirmed := s.confirmed
+	p.Used = s.used
+	for _, n := range s.holds {
+		p.Used += n
+	}
+	for _, r := range p.Fetch { // its planned size stands for its hold
+		p.Used -= s.holds[r.Hash.Hex()]
+	}
+	s.mu.Unlock()
 	p.NeedsConfirmation = !confirmed && p.Used+p.Bytes > p.Limit
 	return p
 }
@@ -367,6 +391,24 @@ func (s *Store) written(key string, n int64) {
 		s.wrote[key] = n
 	}
 	s.mu.Unlock()
+}
+
+// Partials returns, for each unfinished download with verified bytes on disk, how many there are; usually there is
+// none. One snapshot serves a whole status. A stored blob has no unfinished download: ask [Store.Size] after this, so
+// that a download that ends between the two calls is found stored.
+func (s *Store) Partials() map[Hash]int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.wrote) == 0 {
+		return nil
+	}
+	parts := make(map[Hash]int64, len(s.wrote))
+	for key, n := range s.wrote {
+		if h, ok := hashFromName(key); ok {
+			parts[h] = n
+		}
+	}
+	return parts
 }
 
 // unhold gives back the room held under key.

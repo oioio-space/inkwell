@@ -135,6 +135,8 @@ export const Status = {
    * asks again (FM1b-6b). It names nothing, as {@link Status.Listed}; nothing is kept for a page not connected.
    */
   Stored: 13,
+  /** Pushed with id 0 and no payload: the arrival of the files changed (AR-1); ask for it again. */
+  Progress: 14,
 } as const;
 export type Status = (typeof Status)[keyof typeof Status];
 
@@ -626,7 +628,7 @@ export function encodeResponse(r: Response): Uint8Array {
 export function decodeResponse(b: Uint8Array): Response {
   if (b.length < 5) throw new ProtocolError("short response");
   const status = b[4] as number;
-  if (status > Status.Stored) throw new ProtocolError(`unknown status ${status}`);
+  if (status > Status.Progress) throw new ProtocolError(`unknown status ${status}`);
   return { id: readU32(b, 0), status: status as Status, payload: b.subarray(5) };
 }
 

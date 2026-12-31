@@ -69,6 +69,38 @@ func TestFreeSpaceIsNotCountedTwice(t *testing.T) {
 	}
 }
 
+// AR-8: a plan judges the quota as a download does when it starts. It counts the room held for the downloads it
+// does not plan, and each hash once, at the largest size within the file limit.
+func TestPlanJudgesAsHold(t *testing.T) {
+	const mib = 1 << 20
+	h := Hash{1}
+	for _, tc := range []struct {
+		name  string
+		refs  []Ref
+		bytes int64
+	}{
+		{"a smaller size first", []Ref{{h, 1}, {h, 3 * mib}}, 3 * mib},
+		{"a smaller size last", []Ref{{h, 3 * mib}, {h, 1}}, 3 * mib},
+		{"an oversized size first", []Ref{{h, 9 * mib}, {h, 3 * mib}}, 3 * mib},
+		{"an oversized size last", []Ref{{h, 3 * mib}, {h, 9 * mib}}, 3 * mib},
+	} {
+		s := openInternal(t, Options{MaxFile: 4 * mib, MaxProject: 2 * mib})
+		if p := s.Plan(tc.refs); len(p.Fetch) != 1 || p.Bytes != tc.bytes || !p.NeedsConfirmation {
+			t.Errorf("%s: Plan = %+v, want %d bytes to fetch and a confirmation", tc.name, p, tc.bytes)
+		}
+	}
+	s := openInternal(t, Options{MaxFile: 4 * mib, MaxProject: 4 * mib})
+	if err := s.hold(h.Hex(), 3*mib); err != nil {
+		t.Fatal(err)
+	}
+	if p := s.Plan([]Ref{{Hash{2}, 2 * mib}}); p.Used != 3*mib || !p.NeedsConfirmation {
+		t.Errorf("Plan beside a hold it does not plan = %+v, want the hold counted", p)
+	}
+	if p := s.Plan([]Ref{{h, 3 * mib}}); p.Used != 0 || p.NeedsConfirmation {
+		t.Errorf("Plan of the held blob = %+v, want its room counted once", p)
+	}
+}
+
 // A restart counts what the map of a stopped download says it has.
 func TestScanCountsWrittenGroups(t *testing.T) {
 	root, err := os.OpenRoot(t.TempDir())

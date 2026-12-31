@@ -69,6 +69,12 @@ type ServiceOptions struct {
 	// answered Busy, except one that follows a reply being sent to the same
 	// peer, which waits for its slot. Zero means 8.
 	MaxServing int
+	// OnAsk, if not nil, is called when a download leaves the wait for one of the [MaxTransfers] places and starts
+	// asking for ref. It runs on the download's goroutine and must not block.
+	OnAsk func(ref Ref)
+	// OnSlice, if not nil, is called after a range of ref that was not yet here was verified and stored (see
+	// [Store.Partials]), a late answer to an earlier request included, as OnAsk.
+	OnSlice func(ref Ref)
 }
 
 // Service pulls blobs from the peers of a transport and serves them. Create it
@@ -547,6 +553,9 @@ func (v *Service) fetch(ctx context.Context, ref Ref, authors []transport.PeerID
 			}
 		}
 	}()
+	if v.opt.OnAsk != nil {
+		v.opt.OnAsk(ref)
+	}
 	st := &fetchState{missing: map[transport.PeerID]bool{}, authors: authors}
 	for !d.complete() {
 		offset, length, _ := d.next()
@@ -692,8 +701,13 @@ func (v *Service) accept(ctx context.Context, d *download, peer transport.PeerID
 		return rejected, nil
 	}
 	if size == uint64(d.size) { // #nosec G115 -- the size of a download is not negative.
+		had := d.have
 		if err := d.put(m.Offset, data); err != nil {
 			return rejected, err
+		}
+		// Here, so that a late answer to an earlier request counts too; a replayed slice brings nothing.
+		if d.have > had && v.opt.OnSlice != nil {
+			v.opt.OnSlice(Ref{Hash: d.h, Size: d.size})
 		}
 		if d.covers(offset, length) {
 			return complete, nil

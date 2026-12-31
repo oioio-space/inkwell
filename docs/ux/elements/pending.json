@@ -1,19 +1,9 @@
 {
-  "frontend/src/ext/files/native/FileCard.svelte": {
+  "frontend/src/ext/images/native/ImageView.svelte": {
     "count": 1,
     "block": "UX1",
     "step": "UX1-4",
     "sites": [
-      "div|status|class=\"file-view\" role=\"status\" tabindex=\"-1\"#1"
-    ]
-  },
-  "frontend/src/ext/images/native/ImageView.svelte": {
-    "count": 3,
-    "block": "UX1",
-    "step": "UX1-4",
-    "sites": [
-      "div|status|class=\"file-view\" role=\"status\" tabindex=\"-1\"#1",
-      "div|status|class=\"file-view\" role=\"status\" tabindex=\"-1\"#2",
       "div||class=\"file-view\" tabindex=\"-1\"#1"
     ]
   },

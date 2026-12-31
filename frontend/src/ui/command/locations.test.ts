@@ -1,5 +1,5 @@
 import { flushSync } from "svelte";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { formatsOf } from "../../editor/format";
 import { MARKDOWN, PLAIN, type TestLang, TYPST } from "../../editor/format/testkit";
 import Zoom from "../../ext/app/native/status/Zoom.svelte";
@@ -456,6 +456,7 @@ describe("EX0c1 locations and the status point", () => {
       "|",
       "typst.page",
       "app.unsaved",
+      "app.arrival",
       "app.position",
       "app.words",
       "app.zoom",

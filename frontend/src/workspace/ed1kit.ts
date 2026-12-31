@@ -107,6 +107,8 @@ export async function devices(
     held?: (path: string) => boolean;
     /** FM1b-3: each publication, by path, and whether a first edit made it. */
     onPublished?: (device: string, path: string, firstEdit: boolean) => void;
+    /** FM1c-1 (AR-6): what FileDocs says of the tree it owes Go. */
+    onTreeDue?: (due: boolean) => void;
   } = {},
 ): Promise<{ all: Device[]; root: AutomergeUrl }> {
   const all: Device[] = [];
@@ -198,6 +200,7 @@ export async function devices(
             ? { onPublished: (path: string, first: boolean) => opts.onPublished?.(id, path, first) }
             : {}),
           ...(storage ? { storage } : {}),
+          ...(opts.onTreeDue ? { onTreeDue: opts.onTreeDue } : {}),
           onNotice: (path, notice) => device.notices.push({ path, notice }),
           ensure: (doc) => l.ensure(doc),
           followers,

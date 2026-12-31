@@ -88,8 +88,12 @@ export async function launchAgain(
   return { code, ms: Date.now() - start, stderr };
 }
 
-/** Stops an instance and waits for it to be gone: its writes must not reach the next test. */
+/**
+ * Stops an instance and waits for it to be gone: its writes must not reach the next test. An instance already gone (a
+ * test that stops it, then its suite's end) emits no second `exit`: nothing to wait for.
+ */
 export async function stopInstance(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise((r) => child.once("exit", r));
   signalOwned(child, "SIGTERM");
   await exited;

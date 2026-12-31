@@ -51,6 +51,7 @@ import { textOf } from "./store/genesis";
 import { settings } from "./store/settings.svelte";
 import { zoom } from "./store/zoom.svelte";
 import AboutDialog, { type BuildInfo } from "./ui/AboutDialog.svelte";
+import ArrivalBanner from "./ui/ArrivalBanner.svelte";
 import BannerHost from "./ui/banners/BannerHost.svelte";
 import CommandDialogs from "./ui/command/CommandDialogs.svelte";
 import { dialogShell } from "./ui/command/dialogs.svelte";
@@ -827,6 +828,7 @@ onMount(() => {
       />
     {/if}
     <SealedBanner />
+    <ArrivalBanner />
     <AccessBanner onAsk={() => (sharing = true)} />
     <JoinRequestBanner onOpen={openJoinRequests} />
     <ViewBar

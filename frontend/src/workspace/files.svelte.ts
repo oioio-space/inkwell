@@ -356,6 +356,8 @@ export interface FileDocsOptions {
   policy: () => ExternalPolicy;
   /** Something about the files changed: banners, unsaved flags, paths. */
   onChange?: () => void;
+  /** True from a change of G until the reconciliation that sends its tree to Go has ended (AR-6). */
+  onTreeDue?: (due: boolean) => void;
   /** An outside edit was merged into a file, for the marks and the toast. */
   onNotice?: (path: string, notice: Notice | null) => void;
   /** The opened file moved aside (« Prendre la leur »): the view reopens `path`. */
@@ -754,6 +756,8 @@ export class FileDocs {
   #notShared: NotShared[] = [];
   #cancelHold: (() => void) | undefined;
   #queuedDiscover: Promise<void> | undefined;
+  /** The reconciliation that will send the tree of G's last change (AR-6). */
+  #treeJob: Promise<void> | undefined;
   /** G's history of the documents its nodes named: what was removed (FD-1, FD-4). */
   readonly #urls = new UrlHistory();
   /** The folded plain paths of G's text nodes at the last reconciliation (a freed one is due a pass, FD-3). */
@@ -773,7 +777,7 @@ export class FileDocs {
   /** Starts following G: its text nodes are admitted, loaded, projected (ED-4, ED-6, ED-7). */
   start(index: DocHandle<IndexDoc>): void {
     this.#index = index;
-    const changed = () => void this.#reconcileSoon();
+    const changed = () => this.#treeDueSoon();
     index.on("change", changed);
     this.#offIndex = () => index.off("change", changed);
     changed();
@@ -933,6 +937,7 @@ export class FileDocs {
 
   stop(): void {
     this.#stopped = true;
+    this.#treeJob = undefined; // a reconciliation still running must not end the next project's « tree due » (AR-6)
     this.#undo?.life.end();
     this.#toast?.life.end();
     this.#offIndex?.();
@@ -980,6 +985,19 @@ export class FileDocs {
     });
     this.#queuedReconcile = next;
     return next;
+  }
+
+  /** A change of G: its reconciliation is queued, and its tree is due until that one ends (early or not). */
+  #treeDueSoon(): void {
+    const job = this.#reconcileSoon();
+    if (job === this.#treeJob) return;
+    this.#treeJob = job;
+    this.#o.onTreeDue?.(true);
+    void job.then(() => {
+      if (this.#treeJob !== job) return; // a later change: its own job answers
+      this.#treeJob = undefined;
+      this.#o.onTreeDue?.(false);
+    });
   }
 
   /** Reads G and the disk again: one reconciliation, after the queued work (tests, diagnostics). */

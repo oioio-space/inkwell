@@ -1360,6 +1360,23 @@ compare = "pending UX1-1"
 coherence = "pending UX1-1"
 verdict = "pending UX1-1"
 
+["status.arrival"]
+surface = "shell"
+element = "status.arrival"
+role = "button"
+states = []
+themes = []
+keyboard = "not seen"
+name = []
+task = "see how many files of the project are still arriving and how much is left, and reach the quota question again when a pause holds (design spec AR-5, AR-8, AR-9; FM1c-1)"
+rules = ["1", "9", "A-7"]
+position = "status bar, end side, group save: beside the sync indicator it completes (« Synchronisé » waits for it, AR-6)"
+why = "an arrival is an ongoing state, not an event: a status item, never a toast (GNOME HIG, plan FM1c D7)"
+neighbours = "sync indicator (header), the row bars of the files panel (same state, per file), the quota banner (L-8 question)"
+compare = "Nautilus and Drive show transfers as a persistent status with a count and size, not as notifications"
+coherence = "reuses the status-item mechanism and the arrival store that feeds the rows; one source of state, three views"
+verdict = "pending the FM1c-1 ux walkthrough before merge"
+
 ["status.bar"]
 surface = "shell"
 element = "status.bar"
