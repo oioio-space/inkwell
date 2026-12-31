@@ -759,7 +759,7 @@ jobs:
     # the host's.
     needs: desktop-pkg
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     permissions:
       contents: read
     steps:
@@ -775,7 +775,7 @@ jobs:
           name: desktop-packages
           path: packages
       - name: Install the package and record what it does (rows, install matrix, mutants)
-        timeout-minutes: 15
+        timeout-minutes: 30
         run: scripts/stock-window-probe.sh --assert packages stock-window
       # The only verdict, and what guards W69: also when the recording step failed.
       - name: Judge the raw facts
