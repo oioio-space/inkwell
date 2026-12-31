@@ -2053,3 +2053,28 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   - A race that only WebKit shows needs the CI image in the review (Chromium 0/30, WebKit 12/12).
   - Tooling gaps filed as GI2: mtimes after a rebase in `block_done.py`; `MERGE_HEAD` ignored by `gate.py`
       `staged_gates`.
+
+## 2026-12-31 — BR1: bridge bounds (what the webview and a slow peer can make the bridge hold)
+
+- Decision: bytes held for a peer are bounded by `RepoOutputBytesPerPeer` plus one oversized envelope plus the
+  presence bound, as spec 16.3. A queue exists only for a peer the transport admits, checked under `session.omu`;
+  counters are kept for admitted peers so `Links.Resets` survives a resync. A departed peer's queue and sender leave.
+  Store logs are limited per reason whatever the page sends. `msgOverhead` stays local to the bridge.
+- Why: a bound on held bytes per peer is the only one a slow peer cannot exceed; the admitted set is the one the
+  transport already authenticates, so an unknown peer cannot allocate; counters kept for admitted peers keep the
+  resync counter; a log limited per page-chosen key lets a webview flood the disk.
+- Alternatives: a global byte bound (one slow peer starves the rest); a queue for every peer seen (unknown peers
+  allocate); a log limiter keyed by path or identifier (the page controls both).
+- Timeline (local times): spec by Sonnet 01:09–01:24. Blind Opus spec review: REJECT 01:31 (3 MUST: a race under the
+  lock untested, limiter halves untested, presence bounds still private copies; 5 SHOULD). Fix 01:33–01:40. REJECT
+  01:57 (1 MUST: a limiter keyed by the page-sent path passed). Fix 01:59–02:02. ACCEPT 02:03. Tree moved to main's tip
+  before the freeze (FM1a5's lesson applied: no rebase after the freeze). Witness by Sonnet 02:04–02:09. Guard on both
+  bases: 0 findings; pregate G-5 only; rehearsal 02:10–02:16 (0 findings); freeze `742db61a` at 02:17. Blind code
+  review ACCEPT 02:22 (0 MUST, 0 SHOULD, 3 NIT; 8 of 9 mutants caught). Witness `b07bfab4`. `done` 02:23–02:40 (17 min).
+  Full gate 03:05–03:07 (9/9 pass, `gates/BR1.json`; suite 148.5 s). Candidate run
+  52880402779 (`gates/BR1/GITHUB.md`).
+- Lessons, one line each:
+  - Reviewers' reference fixes, kept outside the tree, plus their wrong-fix mutants made the witness a 5-minute step.
+  - Moving the tree onto main before the freeze avoided FM1a5's rebase and a second rehearsal.
+  - A test that varies only what the implementation may key on (the reason) and not what the page controls (path,
+    identifier) is what makes a limiter rule provable.
