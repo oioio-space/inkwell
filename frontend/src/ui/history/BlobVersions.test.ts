@@ -249,3 +249,91 @@ it("FM1b6b-3a BN-12 a version Go does not hold yet reads « Pas sur cet appareil
   click(revert(el) as Element);
   expect(restore).toHaveBeenCalledWith(PATH, list[2]);
 });
+
+it("FM1c1-AR7 the current version on its way reads « Réception… 42 % », then the waiting sentence, never « Pas sur cet appareil » (design spec §4.16.1)", async () => {
+  const state = box<"receiving" | "waiting">("receiving");
+  const list = versions();
+  // The arrival the workspace holds (AR-1): the current version of logo.png, 42 % of it here.
+  Object.defineProperty(workspace, "arrival", {
+    configurable: true,
+    get: () => ({
+      awaited: [{ path: PATH, hash: hash(1), size: 100, held: 42, state: state.value }],
+      files: 1,
+      stored: 0,
+      bytes: 100,
+      receivedBytes: 42,
+      refused: [],
+      sizeFaults: [],
+      limit: 1,
+      needsConfirmation: false,
+    }),
+  });
+  try {
+    const { el } = await shown(list, new Set([hash(2), hash(3)]));
+    const current = rows(el)[0] as HTMLElement;
+    expect(current.textContent).not.toContain("Pas sur cet appareil");
+    expect(current.textContent?.replace(/\s+/g, " ")).toContain("Réception… 42 %");
+    state.value = "waiting";
+    flushSync();
+    expect(current.textContent).toContain("En attente d'une personne qui l'a");
+    expect(current.textContent).not.toContain("Pas sur cet appareil");
+  } finally {
+    Reflect.deleteProperty(workspace, "arrival");
+  }
+});
+
+/** The workspace's arrival (AR-1), `undefined` while Go has not answered the last tree (AR-6). */
+function arrivalIs(read: () => object | undefined) {
+  Object.defineProperty(workspace, "arrival", { configurable: true, get: read });
+}
+const arrived = (awaited: object[]) => ({
+  awaited,
+  files: 1,
+  stored: 0,
+  bytes: 100,
+  receivedBytes: 0,
+  refused: [],
+  sizeFaults: [],
+  limit: 1,
+  needsConfirmation: false,
+});
+/** What the current version's row says once the pending answers are in. */
+async function currentRow(el: Element) {
+  await Promise.resolve();
+  await Promise.resolve();
+  flushSync();
+  return rows(el)[0]?.textContent ?? "";
+}
+
+it("FM1c1-AR7b the current version says nothing of this device before Go answered the last tree (AR-7)", async () => {
+  const answered = box(false);
+  arrivalIs(() => (answered.value ? arrived([]) : undefined));
+  try {
+    const { el } = await shown(versions(), new Set([hash(2), hash(3)]));
+    expect(await currentRow(el)).not.toContain("Pas sur cet appareil");
+    answered.value = true;
+    flushSync();
+    // Answered, nothing awaited and the store says no: now it is true.
+    expect(await currentRow(el)).toContain("Pas sur cet appareil");
+  } finally {
+    Reflect.deleteProperty(workspace, "arrival");
+  }
+});
+
+it("FM1c1-AR7c an arrival just ended: the answer given while it was awaited does not count (AR-7)", async () => {
+  const awaited = box(true);
+  arrivalIs(() =>
+    arrived(
+      awaited.value ? [{ path: PATH, hash: hash(1), size: 100, held: 99, state: "receiving" }] : [],
+    ),
+  );
+  try {
+    const { el, asked } = await shown(versions(), new Set([hash(2), hash(3)]));
+    asked.mockImplementation(() => new Promise<boolean[]>(() => {})); // the store has not answered again
+    awaited.value = false;
+    flushSync();
+    expect(await currentRow(el)).not.toContain("Pas sur cet appareil");
+  } finally {
+    Reflect.deleteProperty(workspace, "arrival");
+  }
+});

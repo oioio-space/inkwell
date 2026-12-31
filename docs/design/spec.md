@@ -564,6 +564,7 @@ aux siens.
      - demande d'accès (admin, §5.4) ;
      - prise de main (pilote, §5.11) ;
      - demande de suppression d'un fichier (admin, B5) ;
+     - fichiers à recevoir au-delà de la limite du projet (AR-8) ;
      - **proposition d'intégrer une variante**, pour qui peut écrire l'original (§4.22) ;
      - mise à jour des liens après un renommage (§5.6).
   3. **Autres états qui bloquent l'écriture** : projet scellé, accès suspendu ou en lecture,
@@ -957,7 +958,7 @@ onglets d'extension s'ajoutent après.
 - `aria-level`, `aria-expanded` et `aria-selected` ; `aria-current="page"` sur le fichier actif.
 - Lignes de 36px. Mention « principal ». Fichier ouvert dans un onglet : graisse 600.
 - **États d'une ligne :**
-  - en réception : barre fine et « 12 sur 40 » ;
+  - en réception : barre fine et pourcentage (AR-5, §4.16.1) ;
   - suppression demandée : barré, avec la mention ;
   - **non synchronisé** : icône `cloud-off` (nuage barré) et nom en `--fg-dim`, avec l'infobulle
     « Ce fichier reste sur votre ordinateur. Règle personnelle » ou « … Règle du projet »
@@ -993,6 +994,83 @@ onglets d'extension s'ajoutent après.
   Aujourd'hui, `App.svelte:197` ignore le chemin transmis. Test : `e2e/files.spec.ts`, à écrire.
 - **Glisser-déposer**, avec son équivalent « Déplacer vers… » (2.5.7).
 
+#### 4.16.1 Arrivée des fichiers (AR-1 à AR-10, FM1c-1)
+
+Les états de BN-8 (spec du protocole §4.10.2) se voient là où l'on regarde : la ligne du fichier, la barre d'état,
+l'en-tête, un bandeau. Jamais un toast : c'est un état qui dure (GNOME HIG, « Feedback » ;
+<https://developer.gnome.org/hig/patterns/feedback.html>).
+
+- **AR-1 Source unique.** L'état d'arrivée vient de Go (`BlobStatus`, avec l'état de chaque chemin attendu). Go le
+  **pousse** à chaque changement, y compris un changement que seul le temps cause (AR-4), au plus une fois par
+  **250 ms**, et le dernier changement part toujours dans les 250 ms qui suivent. La page le demande à son ouverture,
+  après chaque arbre envoyé, après chaque poussée et à la réouverture du canal, jamais sur une minuterie. 250 ms : sous la seconde que la personne
+  perçoit comme un flux ininterrompu (J. Nielsen,
+  <https://www.nngroup.com/articles/response-times-3-important-limits/>), à 4 messages par seconde au plus.
+- **AR-2 Ce qui est attendu.** Un chemin dont la copie visible est due (BN-8, BN-10) devient **attendu** quand les
+  octets de sa version ne sont pas dans le magasin, ou que l'écriture de sa copie échoue. Attendu, il le reste jusqu'à
+  ce que sa copie soit écrite, tenue ou refusée, même entièrement reçu et pas encore écrit (100 %). Un chemin tenu ou
+  dont le dossier refuse le remplacement a son bandeau (ED-14) et n'est pas attendu ; une version trop grosse ou
+  fautive non plus (AR-10). Un fichier dont les octets sont déjà dans le magasin ne devient donc pas « attendu » (rien
+  ne clignote au redémarrage), sauf si l'écriture de sa copie échoue. Un chemin attendu a une ligne dans « Fichiers », même sans fichier.
+- **AR-3 La progression ne recule jamais** pour un (chemin, version) : les octets vérifiés comptés ne diminuent pas
+  quand le détenteur change (BN-8). Une nouvelle version repart de zéro. Le pourcentage est la partie entière de
+  100 × reçu ÷ taille ; 100 % seulement quand tout est reçu.
+- **AR-4 Personne ne l'a.** Un chemin est **en attente d'une personne** quand aucun détenteur interrogé ne l'a, ou
+  qu'aucune tranche vérifiée n'est arrivée depuis **30 s** ; il le reste jusqu'à la prochaine tranche vérifiée. Le
+  récepteur ne voit rien sous la tranche (1 Mio, une seule trame : `protocol/blob/wire.go`). 30 s est le délai d'une
+  demande (`internal/blob`), au bout duquel le protocole la compte sans réponse ; avec 4 tirages à la fois, une
+  demande tient dans ce délai dès 4 × 1 Mio ÷ 30 s ≈ **137 Kio/s** (1,1 Mbit/s) : à ce débit ou au-dessus, un
+  détenteur lent mais vivant reste « en réception ». L'horloge part à la première demande ; une version qui attend une
+  des 4 places est « en file ».
+- **AR-5 Table état × ligne × barre d'état** (textes exacts, fr) :
+
+  | État du chemin | Ligne | Barre d'état (un seul élément) |
+  |---|---|---|
+  | en file, ou en réception | barre fine (`progressbar`) et « 42 % » | « Réception : 12 sur 40 fichiers, 3,2 Mo » |
+  | en attente d'une personne | barre figée et « En attente d'une personne qui l'a » | « En attente : 2 fichiers » |
+  | écriture impossible (disque plein, erreur d'écriture) | « Impossible d'écrire sur ce disque » | « Impossible d'écrire sur ce disque » |
+  | en pause (quota) | « En pause » | « En pause : 3 fichiers, 2,4 Go » ; l'activer rouvre la question (AR-8) |
+  | trop gros | « Pas sur cet appareil : trop gros » | voir AR-10 |
+  | taille fautive (BN-9) | « Pas sur cet appareil : endommagé chez son auteur » | voir AR-10 |
+  | rien d'attendu ni de refusé | rien de plus | l'élément n'existe pas |
+
+  **Priorité d'une ligne**, quand plusieurs états valent : refusé ou endommagé, puis en pause, écriture impossible, en
+  attente, en réception, en file. Pendant une pause, une version absente du magasin dont aucun tirage n'est en cours est
+  « en pause », même si personne ne l'a. **Priorité de la barre d'état** : la pause dès que Go demande la confirmation ; sinon
+  l'écriture impossible dès qu'un chemin l'est ; sinon la réception dès qu'un chemin est en file ou en réception ;
+  sinon l'attente ; sinon les non reçus (AR-10).
+  Une version trouvée abîmée au magasin, retirée puis redemandée, est « en file » : ce n'est pas une écriture
+  impossible.
+  **Les nombres.** « 12 sur 40 » compte les **versions** de l'arbre (une empreinte et une taille) : celles au magasin
+  sur toutes ; deux chemins au même contenu en font une. Les octets reçus sont ceux des versions de l'arbre présents
+  ici, vérifiés, au magasin ou en cours, **chaque version une fois**. « En attente : n » et « En pause : n » comptent
+  les **chemins** dans cet état ; la taille d'une pause est ce qui **manque** (taille moins reçu), chaque version une
+  fois.
+- **AR-6 « Synchronisé » ne ment pas.** L'en-tête ne dit jamais « Synchronisé » tant qu'un chemin est attendu (quel que
+  soit son état), ni tant qu'un changement de G n'a pas encore donné son arbre à Go, ni avant que Go ait répondu à
+  une demande d'état faite après le dernier arbre envoyé (et à l'ouverture) : il dit « Pas encore à jour ». Cette
+  condition fait partie de l'état vrai sur lequel travaille DS-1 (SI1-B, SI1-C) : « Synchronisé » ne revient qu'après
+  1 s continue, si bien que l'en-tête ne clignote pas à chaque arbre.
+- **AR-7 Partout la même chose.** Pour une version en réception, ni la liste des versions ne dit « Pas sur cet
+  appareil », ni l'ouverture du fichier « Ce fichier ne peut pas être ouvert » : elles disent « Réception… 42 % » ou
+  la phrase d'attente. La version **actuelle** ne dit « Pas sur cet appareil » qu'une fois que Go a répondu à l'état
+  du dernier arbre **et** que le magasin a répondu pour son empreinte, à une demande faite depuis qu'elle n'est plus
+  attendue.
+- **AR-8 La question du quota** (PRJ-11) est un bandeau (une question au sens de L-8) : « Ce projet dépasse 2 Go.
+  Recevoir le reste ? », où la limite est celle de Go (`BlobStatus.Limit`, mise en forme), boutons « Recevoir le
+  reste » (suggéré ; `ConfirmBlobs`) et « Plus tard ». « Plus tard » ferme le bandeau jusqu'à la prochaine ouverture
+  du projet : rien de nouveau ne commence, les transferts en cours finissent, rien n'est supprimé ; les lignes disent
+  « En pause » et la barre d'état garde le moyen d'y revenir. La pause n'est pas mémorisée, et elle tombe dès que le
+  reste tient dans la limite (un arbre qui a perdu des fichiers, ou une nouvelle ouverture).
+- **AR-9 Accessibilité.** La barre d'une ligne est un `role="progressbar"` avec `aria-valuenow` et un nom qui dit le
+  fichier (§4.21), **à côté** du bouton de la ligne et non dedans (les enfants d'un bouton sont présentationnels). Le
+  texte d'état se lit sans la barre ; aucune annonce répétée pendant la réception.
+- **AR-10 Un fichier refusé se dit.** Un fichier que cet appareil ne recevra pas, parce qu'il dépasse la borne de
+  fichier (BN-4 : 100 Mio) ou que sa taille est fautive (BN-9), a une ligne, même sans fichier : « Pas sur cet
+  appareil : » et la raison (AR-5). Sans fichier attendu, l'élément de la barre d'état dit « Non reçu : 1 fichier »
+  (ou « Non reçus : 3 fichiers ») ; avec des fichiers attendus, il dit l'arrivée et la ligne porte le refus. Le refus
+  est poussé comme le reste (AR-1) et ne retient pas « Synchronisé » (AR-6).
+
 **Sommaire** (B10) :
 - arbre des titres du fichier actif, titre courant surligné et suivi ;
 - Ctrl+Maj+O pour filtrer ; repli et dépli ; même modèle APG ;
@@ -1010,6 +1088,8 @@ onglets d'extension s'ajoutent après.
    - La **liste** est dans le tiroir, Relire › Problèmes (§4.36). Le menu contextuel du compteur et
      Maj+clic y mènent.
 2. **« Non enregistré »**, en mode Ctrl+S seulement.
+2bis. **Réception** (AR-5, AR-10), seulement tant qu'un fichier est attendu ou refusé. La pause du quota des
+   fichiers (AR-8) se dit ici seulement : l'indicateur Ressources (à droite) ne la compte pas.
 3. **Position et mots** : « L 12, C 4 · 1 240 mots ». Le clic ouvre le popover Statistiques
    (`ui/popover/StatsPopover.svelte`), avec le temps de lecture et l'objectif (§4.38).
 4. **Page** (« p. 3 / 12 »), seulement avec l'aperçu.
