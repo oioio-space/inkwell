@@ -5644,6 +5644,26 @@
       "id": "cb5f48ca913541f73f90d4d7f8c828d0e99c0a208f64228585b80525306fbcb4",
       "reason": "FM1a5: the shared rig fm1aRig.ts awaits the join of both instances in one Promise.all; the Synchronisé wait keeps its bound unchanged, only its position moves",
       "decision": "docs/plans/2026-12-30-fm1a5-folder-rule-resync.md"
+    },
+    {
+      "id": "d65a2205107b53e4f4154e5f90f7b73367dfa240423b00cf66c313223b07003d",
+      "reason": ".github/workflows/ci.yml: stock-window timeouts 20→35 and 15→30 min: sum of the new M8 download bound (600 s) and the unchanged hang bounds; no hang bound raised (SB2pr)",
+      "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "81a0daed4a844227140b9b3e54c93a4ca8808f124b730b3195c258ea710b3f67",
+      "reason": "scripts/stock-window-probe.sh: M8 downloads the dependencies under a network bound before the 180 s install; outer bounds are the sum (SB2pr)",
+      "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "022ba80f1ee6d0e833aaa1802ead793568a55f21af695632d13bd29a34ef2794",
+      "reason": "scripts/stock_window_check.py: a tripped download is named « network » (SB2pr)",
+      "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "0d92d3fc0bbdaa562f190d4819c3e3e54915f613b635079fc98933deacaf72f9",
+      "reason": "scripts/stock_window_check_test.py: two tests for the download op and the tripped download (SB2pr)",
+      "decision": "docs/autonomous-decisions.md"
     }
   ]
 }

@@ -2111,3 +2111,16 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
 - Two defects found by reading, red tests first in their blocks: an image renamed outside Inkwell is duplicated for
   everyone (FM1c-8a); the over-size question `ConfirmBlobs` is never shown, so such a project never finishes arriving
   (FM1c-1).
+## 2026-12-31 — SB2pr: SB2P-M8 downloads the dependencies before the bounded install
+
+- Decision: in the stock-window probe's container row M8, the dependency download from the Ubuntu mirror becomes an op
+  of its own under a network bound (600 s, seconds recorded), before the install, which keeps its 180 s hang bound; the
+  outer bounds (podman 1200 s, record_budget 1500 s, ci.yml 30 and 35 min) are the sum of the parts.
+- Reason: main run 52885462021 went red on M8 alone; the install took more than 180 s while the green run 52880402779
+  took 52 s and `apt-get update` went from 9 s to 55 s: a slow mirror, not a hung apt. A hang detector must not contain
+  the network.
+- Alternatives set aside: a bigger install bound (hides a real hang behind the network); a mirror cache mounted from the
+  host (the runner holds few of the .deb's dependencies); a prebuilt image with the dependencies (a second artefact to
+  pin and rebuild).
+- Overrides: four frozen-gate dependency findings (ci.yml timeouts, the probe, the checker and its tests), all this
+  change, decision here.
