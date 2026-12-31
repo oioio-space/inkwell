@@ -112,9 +112,10 @@ simplification, efficiency, altitude, mutants of the frozen tests, benchmarks of
   as attempt counts.
 - Benchmarks (HOT_PATHS `internal/app`, `internal/blob`): base = `main` 733b1a3a (6a4185c1 differs by two lines of
   `PROGRESS.md`), binaries built once, 10 alternated base/tree pairs, `-count 1 -benchmem`, `TMPDIR=/dev/shm`, machine
-  at load ≤ 1.9 under `heavy.sh --exclusive`. The only significant change is the awaited case of `Status`: the cost
-  of the new `Awaited` list itself (64 B per file, one allocation per call; building it is 8 % of the call in a CPU
-  profile), on a transient state called at most four times a second: accepted. `Fetch` is unchanged in time,
+  at load ≤ 1.9 under `heavy.sh --exclusive`. The one change that matters is the awaited case of `Status`: the
+  cost of the new `Awaited` list itself (64 B per file, one allocation per call; building it is 8 % of the call in a
+  CPU profile), on a transient state called at most four times a second: accepted. `SetTree` at 1,000 files is
+  +2.27 % (p=0.011), with no change at 10,000 files, run once per tree change: accepted. `Fetch` is unchanged in time,
   throughput, bytes and allocations.
 
 ```
@@ -146,10 +147,21 @@ FilesStatus/files=10000/stored=true     80.00k ± 0%    80.00k ± 0%       ~ (p=
 FilesSetTree/files=1000/written         22.17k ± 0%    22.17k ± 0%       ~ (p=1.000 n=10)
 FilesSetTree/files=10000/written        220.6k ± 0%    220.6k ± 0%       ~ (p=0.582 n=10)
 
-BenchmarkFetch (internal/blob)
-                                      │     base     │                tree                 │
-Fetch  sec/op                           55.09m ± 4%    55.18m ± 4%       ~ (p=0.631 n=10)
-Fetch  B/s                             290.5Mi ± 4%   290.0Mi ± 4%       ~ (p=0.631 n=10)
-Fetch  B/op                            65.34Mi ± 0%   65.34Mi ± 0%       ~ (p=0.928 n=10)
-Fetch  allocs/op                        3.268k ± 0%    3.268k ± 0%       ~ (p=0.880 n=10)
+BenchmarkFetch (internal/blob; benchstat output, column padding and input paths shortened)
+pkg: github.com/oioio-space/inkwell/internal/blob
+  │ base │ tree │
+  │  sec/op  │  sec/op  vs base  │
+Fetch-20  55.09m ± 4%  55.18m ± 4%  ~ (p=0.631 n=10)
+
+  │ base │ tree │
+  │  B/op  │  B/op  vs base  │
+Fetch-20  65.34Mi ± 0%  65.34Mi ± 0%  ~ (p=0.928 n=10)
+
+  │ base │ tree │
+  │  allocs/op  │  allocs/op  vs base  │
+Fetch-20  3.268k ± 0%  3.268k ± 0%  ~ (p=0.880 n=10)
+
+  │ base │ tree │
+  │  B/s  │  B/s  vs base  │
+Fetch-20  290.5Mi ± 4%  290.0Mi ± 4%  ~ (p=0.631 n=10)
 ```
