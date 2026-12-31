@@ -22,3 +22,5 @@ patchedDependencies:
 overrides:
   # GHSA-w5hq-g745-h8pq: automerge-repo pins uuid 9 (only v4 is called); DU gate.
   uuid: "^14.0.3"
+  # GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-25qv-j4h4-x525: happy-dom locks ws 8.23.0; scan:sbom gate.
+  ws: "^8.23.4"

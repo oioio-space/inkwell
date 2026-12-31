@@ -175,8 +175,10 @@ function toggle(path: string) {
             <!-- A built-in exclusion can be neither opted out nor lifted: only a binary file keeps a menu. -->
             {@const lifts = node.file.liftable === true}
             {@const versions = onVersions && isBinary?.(node.path)}
-            {#if canSync && listed.has(node.path) && !node.file.main && (!node.file.optOut || lifts || versions)}
-              {@render actions(node.path, node.name, false, !node.file.optOut, lifts, node.file.ruleFolder)}
+            <!-- A file with no copy here yet has nothing to opt out, only its versions. -->
+            {@const optOut = listed.has(node.path) && !node.file.optOut}
+            {#if canSync && !node.file.main && (optOut || lifts || versions)}
+              {@render actions(node.path, node.name, false, optOut, lifts, node.file.ruleFolder)}
             {/if}
             {@const coming = arriving.get(node.path)}
             {#if coming}
@@ -247,8 +249,9 @@ function toggle(path: string) {
     font-size: 12px;
     font-variant-numeric: tabular-nums;
   }
+  /* The bar keeps a width beside a long sentence, which wraps instead. */
   .track {
-    flex: 1;
+    flex: 1 0 64px;
     height: 3px;
     overflow: hidden;
     border-radius: 2px;
@@ -258,6 +261,21 @@ function toggle(path: string) {
     display: block;
     height: 100%;
     background: var(--suggested-bg);
+  }
+  .arrival > span:last-child {
+    min-width: 0;
+  }
+  /* Forced colours drop backgrounds: the bar keeps an outline and a fill of the system's (WCAG 1.4.11). */
+  @media (forced-colors: active) {
+    .track {
+      box-sizing: border-box;
+      height: 6px;
+      border: 1px solid CanvasText;
+    }
+    .fill {
+      forced-color-adjust: none;
+      background: Highlight;
+    }
   }
   .item :global(.more) {
     opacity: 0;

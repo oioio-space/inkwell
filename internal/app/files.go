@@ -89,8 +89,8 @@ func pathStateOf(err error) pathState {
 // failure says until when a blob is left alone after a failed attempt, and
 // whether it failed only for lack of a peer that has it.
 type failure struct {
-	until  time.Time
-	since  time.Time // noPeer: the first `missing` since the last peer change
+	until  time.Time // not for unwritable, which waits for the disk (see [Files.disk])
+	since  time.Time // noPeer: the first `missing` since the last peer change; unwritable: the last failed write
 	noPeer bool
 	// unwritable: the store or a visible copy could not be written; said until an attempt succeeds (AR-5).
 	unwritable bool
@@ -167,18 +167,22 @@ type Files struct {
 	marked     uint64                          // marks set so far: the seq of the last
 	sizeFaults map[blob.Ref]struct{}           // versions whose size is not the blob's: never asked for again (BN-9)
 	failed     map[blob.Ref]failure            // versions not to ask for yet
-	refused    map[blob.Ref]struct{}           // versions of the tree over the size limit: never asked for
-	flying     map[blob.Ref]struct{}           // asked for now
-	paused     bool                            // the project is over its quota, waiting for the user
-	recent     map[blob.Hash]time.Time         // blobs stored here, referenced until the index says so
-	known      bool                            // the webview has said what it refers to
-	nextGC     time.Time                       // when the unreferenced blobs are looked for next
-	onWrite    func(rel string)                // told when a project file was written, see SetOnWrite
-	onHeld     func(rel string)                // told when a path is found held or unsafe, see SetOnHeld
-	onStored   func()                          // told when a fetch put a blob in the store, see SetOnStored
-	onProgress func()                          // told when the status changed, see SetOnProgress
-	wake       chan struct{}                   // capacity 1: "something changed"
-	news       chan struct{}                   // capacity 1: "the status may have changed", see pushProgress
+	// disk is the one wait of all the unwritable versions: a full disk is one cause, however many files it stops. A
+	// few of them try it for all at the next tree and after a wait that grows like a holder wait, so that a person who
+	// frees their disk restarts nothing; one written ends the wait.
+	disk       struct{ since, until time.Time }
+	refused    map[blob.Ref]struct{}   // versions of the tree over the size limit: never asked for
+	flying     map[blob.Ref]struct{}   // asked for now
+	paused     bool                    // the project is over its quota, waiting for the user
+	recent     map[blob.Hash]time.Time // blobs stored here, referenced until the index says so
+	known      bool                    // the webview has said what it refers to
+	nextGC     time.Time               // when the unreferenced blobs are looked for next
+	onWrite    func(rel string)        // told when a project file was written, see SetOnWrite
+	onHeld     func(rel string)        // told when a path is found held or unsafe, see SetOnHeld
+	onStored   func()                  // told when a fetch put a blob in the store, see SetOnStored
+	onProgress func()                  // told when the status changed, see SetOnProgress
+	wake       chan struct{}           // capacity 1: "something changed"
+	news       chan struct{}           // capacity 1: "the status may have changed", see pushProgress
 	// awaited holds, by path, the version whose visible copy is awaited (AR-2): see awaitLocked.
 	awaited map[string]awaitedCopy
 	// heard holds, for each version asked for, when its last verified slice arrived, or its first request left if
@@ -389,6 +393,8 @@ func (f *Files) SetTree(entries []project.TreeEntry) ([]project.Rejection, error
 		return !named
 	})
 	f.wanted, f.inTree, f.authors = wanted, inTree, authors
+	// A tree is a sign that things moved: the disk is tried again at once, its backoff kept.
+	f.disk.until = time.Time{}
 	f.treeArrivalLocked(current)
 	f.mu.Unlock()
 	f.changed()
@@ -807,18 +813,32 @@ func (f *Files) pump(ctx context.Context, wg *sync.WaitGroup) (wait time.Duratio
 		return wait
 	}
 	now := f.now()
-	var due []blob.Ref
+	var due, unwritable []blob.Ref
 	for ref := range f.wanted {
 		_, refused := f.refused[ref]
 		_, flying := f.flying[ref]
 		if refused || flying || !f.dueLocked(ref) { // the map lookups first: dueLocked scans the version's paths
 			continue
 		}
-		if until := f.failed[ref].until; now.Before(until) {
-			wait = min(wait, until.Sub(now))
+		fl := f.failed[ref]
+		if fl.unwritable {
+			unwritable = append(unwritable, ref)
+			continue
+		}
+		if now.Before(fl.until) {
+			wait = min(wait, fl.until.Sub(now))
 			continue
 		}
 		due = append(due, ref)
+	}
+	// A few of the unwritable versions try the disk for all, those tried longest ago first.
+	switch {
+	case len(unwritable) == 0:
+	case now.Before(f.disk.until):
+		wait = min(wait, f.disk.until.Sub(now))
+	default:
+		slices.SortFunc(unwritable, func(a, b blob.Ref) int { return f.failed[a].since.Compare(f.failed[b].since) })
+		due = append(due, unwritable[:min(len(unwritable), maxFetching)]...)
 	}
 	slices.SortFunc(due, func(a, b blob.Ref) int {
 		return cmp.Or(cmp.Compare(a.Size, b.Size), slices.Compare(a.Hash[:], b.Hash[:]))
@@ -880,6 +900,9 @@ func (f *Files) fetch(ctx context.Context, ref blob.Ref, authors []transport.Pee
 	}
 	switch {
 	case err == nil:
+		if f.failed[ref].unwritable {
+			f.disk.since, f.disk.until = time.Time{}, time.Time{} // the disk takes writes again: the others go at once
+		}
 		delete(f.failed, ref)
 	case ctx.Err() != nil: // stopped
 	case errors.Is(err, blob.ErrNoPeer):
@@ -896,10 +919,21 @@ func (f *Files) fetch(ctx context.Context, ref blob.Ref, authors []transport.Pee
 		f.sizeFaults[ref] = struct{}{}
 		f.log.Warn("blob node with a wrong size not brought in", "event", "security", "authors", authors,
 			"hash", ref.Hash, "size", ref.Size)
-	default:
+	case errors.Is(err, blob.ErrCorrupt):
 		// A blob found damaged is fetched again: not a disk that cannot take the file (AR-5).
-		f.failed[ref] = failure{until: f.now().Add(retryBroken), unwritable: !errors.Is(err, blob.ErrCorrupt)}
+		f.failed[ref] = failure{until: f.now().Add(retryBroken)}
 		f.log.Warn("bringing in a blob failed", "hash", ref.Hash, "err", err)
+	default:
+		now := f.now()
+		if f.disk.since.IsZero() {
+			f.disk.since = now
+		}
+		// Said once per wait of the disk, not once per file it stops.
+		if !now.Before(f.disk.until) {
+			f.log.Warn("bringing in a blob failed", "hash", ref.Hash, "err", err)
+		}
+		f.disk.until = now.Add(holderWait(now.Sub(f.disk.since)))
+		f.failed[ref] = failure{since: now, unwritable: true}
 	}
 	f.mu.Unlock()
 	f.changed()

@@ -2124,3 +2124,26 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   pin and rebuild).
 - Overrides: four frozen-gate dependency findings (ci.yml timeouts, the probe, the checker and its tests), all this
   change, decision here.
+## 2026-12-31 — FM1c-1: landing, UX rounds, two frozen-gate dependencies
+
+- Decisions: the UX walkthrough's defects 1, 2, 3, 4, 7, 10 fixed in the block (defect 2 at its root: a failed visible
+  copy got the 5 min wait of a damaged blob and no tree retried it; now one wait for the disk, eight versions per
+  wait, a tree retries at once); defects 5 and 6 (counter over the whole project, waiting sentence kept while the
+  holder is back) follow AR-5 and AR-4 to the letter → FM1c-10 as spec questions; 8 and 9 conform. The walkthrough
+  record is `docs/ux/walkthrough-2026-12-31-fm1c1.md` (as the earlier walkthroughs; it lands with the block's second
+  candidate run, needed anyway by the fixes); its 20 captures are archived outside the repository (`gates/<lot>/` is
+  emptied by a gate run and ignored by git).
+- Tooling, same block: `scripts/qpush.sh` refuses options (a reviewer ran `qpush.sh --help`, which ran pregate and
+  `git push --help`; nothing pushed, one false metrics pair at about 09:22); a first guard refused every argument and
+  would have stopped `candidate.sh` (caught by the fifth blind review: check the callers before a guard); the real
+  call `origin <sha>:refs/heads/<branch>` and the refused `--help` are asserted in `scripts/metrics_hooks_test.py`.
+- Overrides: two frozen-gate dependency findings (`scripts/qpush.sh`, `scripts/metrics_hooks_test.py`), both this
+  change, decision here.
+- Process slips of the day, each with its fix: `done` was green while the candidate push was refused by pregate
+  (inventory: « Plus tard » is an open-item marker; `lint:clock`: a synctest set-up in a function literal) → memory
+  `feedback-pregate-before-candidate`, pregate now runs before `done` and before every candidate; `block_done.py`
+  should run pregate first → tooling item in `PROGRESS.md`.
+- Seen outside the block, filed → COH1a: the quadratic `pump` on a first arrival of many failing files; the focus lost
+  when a picture is clicked from the editor (`App.svelte` loading card); a text file refused by the receiver's folder
+  is silent on screen; the sharer can quit while someone still receives; a dropped image inserts its bytes as text;
+  at 200 % the files panel covers the quota banner; the inventory's marker « plus tard » matches the button's name.

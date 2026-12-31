@@ -2,7 +2,7 @@
 import { tick } from "svelte";
 import { t } from "../../../../i18n";
 import { markOpen } from "../../../../perf/openMarks";
-import { session } from "../../../../ui/editorSession.svelte";
+import { focusContent } from "../../../../ui/focusContent";
 import { notice } from "../../../../ui/notice.svelte";
 import { resync } from "../../../../ui/resync";
 import Sidebar from "../../../../ui/shell/Sidebar.svelte";
@@ -21,9 +21,7 @@ function open(path: string, keepFocus = false) {
     .openFile(path)
     .then(() => tick())
     .then(() => {
-      if (keepFocus) return;
-      if (session.view) session.focus();
-      else document.querySelector<HTMLElement>(".file-view, [role=grid]")?.focus();
+      if (!keepFocus) focusContent();
     });
 }
 

@@ -45,6 +45,25 @@ simplification, efficiency, altitude, mutants of the frozen tests, benchmarks of
 - **Last pass after the third review**: its two notes applied (the pruning of `heard` gets its test, proved against
   the mutant with the pruning disabled; `Partials` reuses `hashFromName` and the `encoding/hex` import goes), and an
   unused `beforeAll` import that Biome flagged in `locations.test.ts` removed.
+- **After the UX walkthrough** (`docs/ux/walkthrough-2026-12-31-fm1c1.md`, agent `ux-tester`, two to three real instances; two
+  blind Opus reviews of the fixes, REJECT 0 M 2 S 5 N then REJECT 1 M 0 S 6 N on a guard of mine, product code
+  accepted): a row whose file is not here yet opens like any other and says where it stands (AR-7; the open path
+  dropped every path absent from the disk list); a failed visible copy is retried, with **one wait for the disk**
+  (1 s growing to 30 s, the eight versions tried longest ago per wait, a success clears it, a tree zeroes it, the
+  warning once per wait; a failed copy had inherited the 5 min wait of a damaged blob and no tree retried it; 10,000
+  files on a full disk: 48 attempts the first minute instead of 60,000, 16 a minute instead of 20,000, at most 8 per
+  tree instead of a full round); the open picture keeps its old version with the arrival sentence while a new one
+  comes (AR-7), in **one `.file-view` element** for all states so the keyboard focus survives the landing; the bar is
+  drawn in forced colours (WCAG 1.4.11) and keeps its width beside the waiting sentence; after « Plus tard » the
+  focus goes to the status item and after « Recevoir le reste » back where it was, checked after the move; the
+  « gone » check reads the row before the HEAD so a copy written in between is never said gone. Each defect got its
+  failing e2e first (`frontend/e2e/ux/UX-FM1c1-*.spec.ts`, no `timeout=`, no fixed wait). [done]
+- **CI fixes of the first candidate run**: `ex0b1.spec.ts` reads only the folders that hold an `inkwell-plugin.json`
+  (the frozen spec put a test file in `src/ext/`); `ex0c1.spec.ts` pins the new status item `app.arrival` (an empty
+  `display: contents` slot while nothing arrives, the mechanism of every status item); `ws` raised to 8.23.4 by a
+  pnpm override (three High advisories, `happy-dom`'s only dependent); `scripts/qpush.sh` refuses options (a reviewer
+  ran `qpush.sh --help`, which ran pregate and `git push --help`; a first guard refused every argument and would have
+  stopped `candidate.sh`, caught by the fifth review). [done]
 - **Tests added for the mutants the frozen tests missed** (eleven Go tests, six Vitest cases): a stored version whose
   copy failed stays awaited through a tree; a verified slice ends « waiting »; paused goes before failed; a damaged
   stored blob is not « failed »; `ErrBlobMoved` keeps the wait; « Plus tard » is reset by `stop`; the four AR-8
@@ -65,6 +84,14 @@ simplification, efficiency, altitude, mutants of the frozen tests, benchmarks of
   exceeded because `hold` decides. Not worth more code.
 - The `stopped` flag of `history.spec.ts` that worked around the `stopInstance` bug fixed here → FM1c-7.
 - A mid-reception benchmark case (some stored, some partial): the two measured extremes bound it.
+- From the UX rounds: the quadratic `pump` on a first arrival of many failing files (12 s of CPU at 10,000) is older
+  than this block → COH1a; `focusContent` and `focusBack` merged (two intents); the UX e2e rig `fm1c1Rig.ts` merged
+  with `fm1bRig.ts` (another block's rig) → COH1a; one helper for « `status` unless receiving » (two short uses);
+  `newFullDisk`/`newRefusedCopies`/`newFullStore` merged (they fail different layers); `App.svelte`'s loading card
+  drawn by `ArrivalStanding` and the focus lost when a picture is clicked from the editor (older, same kind of fault
+  as the one fixed here) → COH1a; `disk.since` outliving its fault when every failed version leaves without a
+  success (the next fault starts at 30 s, a tree still retries at once); UX-FM1c1-5 and -6 (the counter and the
+  waiting sentence follow AR-5 and AR-4 to the letter) → FM1c-10.
 
 ## Verified
 
@@ -77,6 +104,12 @@ simplification, efficiency, altitude, mutants of the frozen tests, benchmarks of
 - Mutants: 16 replayed by the third review (14 of round 2, 2 added), all killed after N1 of that review.
 - Frozen files: the index was empty before the witness was staged, and the witness touches none of the 17 files of the
   freeze commit.
+- UX rounds: six e2e `UX-FM1c1-*` red then green on Chromium; `files_fm1c1_retry_test.go` (synctest, named helpers;
+  storm, heal, never-writable, grow-apart) with seven mutants of the disk wait replayed and caught; `ImageView`,
+  `ArrivalBanner`, `workspaceGone` Vitest cases red then green; the re-walk closed the six defects with no
+  regression (merge). The retry path adds one map lookup per due version in `pump` and one disk-wait reset in
+  `SetTree`, both empty in the benchmarks above, so no new benchstat run: the cost is in the failing state, measured
+  as attempt counts.
 - Benchmarks (HOT_PATHS `internal/app`, `internal/blob`): base = `main` 733b1a3a (6a4185c1 differs by two lines of
   `PROGRESS.md`), binaries built once, 10 alternated base/tree pairs, `-count 1 -benchmem`, `TMPDIR=/dev/shm`, machine
   at load ≤ 1.9 under `heavy.sh --exclusive`. The only significant change is the awaited case of `Status`: the cost

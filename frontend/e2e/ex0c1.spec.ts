@@ -163,6 +163,7 @@ test("EX0c1-E2 the status bar shows its items for main.typ, a note and a picture
       "app.presence",
       "typst.page",
       "app.unsaved",
+      "app.arrival",
       "app.position",
       "app.words",
       "app.zoom",

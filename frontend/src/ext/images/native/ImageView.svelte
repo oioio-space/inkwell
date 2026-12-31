@@ -3,6 +3,7 @@ import type { NativeViewerProps } from "../../../extensions/context";
 import { t } from "../../../i18n";
 import ArrivalStanding from "../../../ui/ArrivalStanding.svelte";
 import { arrivalRow } from "../../../workspace/arrival";
+import { arrivalContent } from "../../../workspace/arrivalText";
 import { workspace } from "../../../workspace/workspace.svelte";
 
 /** A picture of the project. Bytes that do not decode as one get the file card's words (ND-7). */
@@ -13,11 +14,15 @@ let failed = $state(false);
 const coming = $derived(arrivalRow(workspace.arrival, path));
 const awaited = $derived(coming !== undefined);
 
+/** The path `src` is the picture of: a new version keeps the old one on screen until it is read. */
+let shown: string | undefined;
+
 $effect(() => {
   const p = path;
   void awaited;
   let live = true;
-  src = undefined;
+  if (p !== shown) src = undefined;
+  shown = p;
   failed = false;
   void readImage(p).then((url) => {
     if (!live) return;
@@ -30,24 +35,21 @@ $effect(() => {
 });
 </script>
 
-{#if failed || (coming && !src)}
-  <ArrivalStanding name={path} row={coming} otherwise={t("file.unavailable")} />
-{:else if src}
-  <div class="file-view" tabindex="-1"><img {src} alt={path} onerror={() => (failed = true)} /></div>
-{:else}
-  <ArrivalStanding name={path} otherwise={t("file.loading")} />
-{/if}
+{#snippet picture()}
+  <!-- AR-7, AR-9: what is on its way stands above the picture still here; no live region for a percentage. -->
+  {#if coming}<p role={coming.kind === "receiving" ? undefined : "status"}>{arrivalContent(coming)}</p>{/if}
+  <img {src} alt={path} onerror={() => (failed = true)} />
+{/snippet}
+
+<ArrivalStanding
+  name={path}
+  row={coming}
+  otherwise={t(failed ? "file.unavailable" : "file.loading")}
+  children={src && !failed ? picture : undefined}
+/>
 
 <style>
-  .file-view {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    padding: 24px;
-    color: var(--fg-dim);
-    background: var(--view-bg);
-  }
-  .file-view img {
+  img {
     max-width: 100%;
     max-height: 100%;
     object-fit: contain;
