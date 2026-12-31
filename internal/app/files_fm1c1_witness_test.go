@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -17,10 +18,17 @@ import (
 
 // FM1c-1 (design spec §4.16.1): the witness's own tests of rules the frozen ones leave free.
 
-// copyFails makes every write of a visible copy of f return err.
+// copyFails makes the writes of a visible copy of f return err, the first [refusals] of them: past that they succeed,
+// so that a hot loop ends and fails the test.
 func copyFails(err error) func(*Files) {
 	return func(f *Files) {
-		f.writeBlob = func(string, [32]byte, io.Reader) error { return err }
+		var writes atomic.Int64
+		f.writeBlob = func(string, [32]byte, io.Reader) error {
+			if writes.Add(1) > refusals {
+				return nil
+			}
+			return err
+		}
 	}
 }
 

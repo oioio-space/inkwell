@@ -1,7 +1,7 @@
 // Block EX0b1 (docs/plans/2026-11-25-ex0b-commands.md): the commands, menus and keybindings of the
 // registry, in the real application. E1: keys through the one listener (the last keystroke saved, a held
 // key, a field, the grid, the diff view); E2: every control bound to a command names one and shows its label.
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { docsRoot, mainTypIn, openWith, readDisk } from "./disk";
@@ -126,7 +126,10 @@ test("EX0b1-E2 every control bound to a command names one of the built-ins and s
   const root = join(process.cwd(), "src");
   const ids = new Map<string, string>();
   for (const dir of readdirSync(join(root, "ext"))) {
-    const m = JSON.parse(readFileSync(join(root, "ext", dir, "inkwell-plugin.json"), "utf8")) as {
+    // A plugin is a folder with a manifest; `ext` also holds test files.
+    const manifest = join(root, "ext", dir, "inkwell-plugin.json");
+    if (!existsSync(manifest)) continue;
+    const m = JSON.parse(readFileSync(manifest, "utf8")) as {
       contributes: { commands?: { id: string; label: string }[] };
     };
     for (const c of m.contributes.commands ?? []) ids.set(c.id, c.label);

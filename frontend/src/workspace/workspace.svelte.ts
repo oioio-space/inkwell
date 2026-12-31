@@ -452,7 +452,8 @@ class Workspace {
 
   /** Only the latest file click may install its projection. */
   async openFile(path: string): Promise<void> {
-    if (!this.files.some((file) => file.path === path)) return;
+    // A file on its way or refused has a row and no file yet: it opens on where it stands (AR-7).
+    if (!this.files.some((file) => file.path === path) && !arrivalRow(this.arrival, path)) return;
     const ticket = ++this.#openTicket;
     clearInterval(this.#watch);
     if (path === entryPath()) {
@@ -590,10 +591,12 @@ class Workspace {
     this.#checking = true;
     try {
       const path = this.current;
+      // Seen before Go is asked: its copy may be written, and its row go, before the answer is judged.
+      const coming = arrivalRow(this.arrival, path);
       const version = await this.#versionOf(path);
       if (ticket !== this.#openTicket) return;
       // A file on its way, or refused, has a row and no file yet (AR-2, AR-10): it is not gone.
-      if (version === null && arrivalRow(this.arrival, path)) return;
+      if (version === null && (coming ?? arrivalRow(this.arrival, path))) return;
       if (version === null) {
         clearInterval(this.#watch);
         notice.showLive(() => t("file.gone", { name: path }));

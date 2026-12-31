@@ -5664,6 +5664,16 @@
       "id": "0d92d3fc0bbdaa562f190d4819c3e3e54915f613b635079fc98933deacaf72f9",
       "reason": "scripts/stock_window_check_test.py: two tests for the download op and the tripped download (SB2pr)",
       "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "bc56597a005a2b3ddf7f05dec2b56c4873ca7c89e31091f1679e84992ad9261f",
+      "reason": "scripts/qpush.sh: refuses options only (a reviewer ran --help); arguments still pass to git push (FM1c-1)",
+      "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "4f2a0de7d614af9a6c9e720e3727e7faf05a3a9e6c2457eab490303d144076a9",
+      "reason": "scripts/metrics_hooks_test.py: asserts the real candidate call and the refused --help of qpush.sh (FM1c-1)",
+      "decision": "docs/autonomous-decisions.md"
     }
   ]
 }

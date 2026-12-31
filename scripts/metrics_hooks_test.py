@@ -115,6 +115,22 @@ class Hooks(unittest.TestCase):
         p = subprocess.run([str(qpush)], capture_output=True, text=True, env=env, timeout=30)  # clock-bound: py-qpush-stub-run
         self.assertEqual((p.returncode, p.stdout), (0, "push ok\n"))
         self.assertEqual(self.events("push")[-1]["outcome"], "ok")
+        # candidate.sh's arguments reach `git push` as they are.
+        calls = self.tmp / "calls"
+        (self.tmp / "bin" / "git").write_text(f'#!/bin/sh\nprintf "git %s\\n" "$*" >>"{calls}"\n')
+        refspec = "d861927a:refs/heads/candidate/x-1"
+        p = subprocess.run([str(qpush), "origin", refspec], capture_output=True, text=True, env=env, timeout=30)  # clock-bound: py-qpush-stub-run
+        self.assertEqual((p.returncode, p.stdout), (0, "push ok\n"), p.stderr)
+        self.assertEqual(calls.read_text(), f"git push -q origin {refspec}\n")
+        # An option is refused before anything runs: neither mise nor git, and no metrics event.
+        (self.tmp / "bin" / "mise").write_text(f'#!/bin/sh\necho mise >>"{calls}"\n')
+        calls.unlink()
+        recorded = self.events()
+        p = subprocess.run([str(qpush), "--help"], capture_output=True, text=True, env=env, timeout=30)  # clock-bound: py-qpush-stub-run
+        self.assertEqual((p.returncode, p.stdout), (2, ""))
+        self.assertIn("usage: scripts/qpush.sh [<remote> <refspec>]", p.stderr)
+        self.assertFalse(calls.exists(), "neither mise nor git is called")
+        self.assertEqual(self.events(), recorded, "no metrics event")
 
     def test_block_done_step_events(self):
         with mock.patch.dict(os.environ, {"INKWELL_METRICS_DIR": str(self.store)}):

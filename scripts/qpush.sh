@@ -4,6 +4,14 @@
 # Block TM1: each attempt appends a start and an end event (outcome, failing task) and, once it ends, starts the
 # metrics collection detached; neither changes the exit code or waits (scripts/metrics-lib.sh).
 set -uo pipefail
+# Arguments go to `git push` as they are (candidate.sh passes `origin <sha>:refs/heads/<branch>`), but no option:
+# `qpush.sh --help` once ran pregate and `git push --help` (2026-12-31).
+for arg in "$@"; do
+  if [[ $arg == -* ]]; then
+    echo "usage: scripts/qpush.sh [<remote> <refspec>] (no option; it pushes after the pre-push checks)" >&2
+    exit 2
+  fi
+done
 here=${BASH_SOURCE[0]%/*}
 [[ $here != "${BASH_SOURCE[0]}" ]] || here=.
 # shellcheck source=scripts/metrics-lib.sh

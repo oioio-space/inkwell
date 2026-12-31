@@ -81,16 +81,6 @@
       "forwards": false
     },
     {
-      "id": "div||class=\"file-view\" tabindex=\"-1\"#1",
-      "file": "frontend/src/ext/images/native/ImageView.svelte",
-      "line": 36,
-      "tag": "div",
-      "role": "",
-      "el": "",
-      "each": false,
-      "forwards": false
-    },
-    {
       "id": "button||aria-label={counterLabel(count, name)} class=\"fb\" data-cmd={count > 0 ? item.command : undefined} onclick={(event) => event.shiftKey ? problems.show() : next()} oncontextmenu={(event) => {event.preventDefault();problems.show();}} title={counterHint(count)} type=\"button\"#1",
       "file": "frontend/src/ext/typst/native/status/Problems.svelte",
       "line": 73,
@@ -551,9 +541,9 @@
       "forwards": false
     },
     {
-      "id": "div||class=\"file-view\" role={row?.kind === \"receiving\" ? undefined : \"status\"} tabindex=\"-1\"#1",
+      "id": "div||class=\"file-view\" role={children || row?.kind === \"receiving\" ? undefined : \"status\"} tabindex=\"-1\"#1",
       "file": "frontend/src/ui/ArrivalStanding.svelte",
-      "line": 18,
+      "line": 26,
       "tag": "div",
       "role": "",
       "el": "file.view",
