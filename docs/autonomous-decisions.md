@@ -2078,3 +2078,14 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   - Moving the tree onto main before the freeze avoided FM1a5's rebase and a second rehearsal.
   - A test that varies only what the implementation may key on (the reason) and not what the page controls (path,
     identifier) is what makes a limiter rule provable.
+
+## 2026-12-31 — FM1b-6c: opened by mistake, already done since 2026-12-16
+
+- Slip: PROGRESS line 49 said « FM1b-6c d'abord »; I had read the tail of the FM1b-6 entry (UX-FM1b5-1, -2, -3) as
+  FM1b-6c's remaining scope. A worktree and a Sonnet spec worker were opened; the worker proved the three defects fixed
+  on main by FM1b-6a (8ca92ce0) and FM1b-6b (b4da3eac), replayed 56 Vitest and 4 e2e tests green, and wrote nothing.
+- Fix at the root: the order line now lists the real FM1 remainder (FM1c, WIRE1 A2 to verify, G-0b binary half);
+  the FM1b-6 entry names what its tail describes; worktree removed (archive `~/inkwell-archive/2026-12-31`).
+- Process: before opening any block, prove it is open in the tree (entry read to its end, `gates/<id>*.json`,
+  `git log --grep`), never from an order line alone (memory `feedback-check-block-status-before-opening`).
+- Next: FM1c design and split by an Opus worker (research first), one gate per sub-block.
