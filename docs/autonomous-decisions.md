@@ -2147,3 +2147,10 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   when a picture is clicked from the editor (`App.svelte` loading card); a text file refused by the receiver's folder
   is silent on screen; the sharer can quit while someone still receives; a dropped image inserts its bytes as text;
   at 200 % the files panel covers the quota banner; the inventory's marker « plus tard » matches the button's name.
+- Retrospective: full gate green on 2026-12-31 at 12:04 (12 criteria, 12 min), candidate run 52946565263 green on every
+  job. The first gate run was red after 12 min on its last criterion, which takes 0.04 s: the benchstat table of
+  `BenchmarkFetch` had been condensed by hand, four « vs base » headers instead of six. The tool's output from the same
+  raw measures replaces it (the text also left out +2.27 % on `SetTree` at 1,000 files, now stated) → GI2 (e): `done`
+  runs a gate's quick criteria first. The first candidate run was red on three causes no local check covers (`ws`
+  advisories, two frozen e2e files outside the block's own filter). Costliest step: three rounds of fixes after the UX
+  walkthrough; six of its ten defects were real and no test of the block had seen them.
