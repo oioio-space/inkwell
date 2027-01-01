@@ -100,6 +100,8 @@ type PreviewOptions struct {
 	Snapshot func(context.Context) (SourceSnapshot, error)
 	// Engine compiles. Nil starts the embedded Typst on first use.
 	Engine Compiler
+	// Text says whether rel is a text Inkwell writes; nil: every path is.
+	Text func(rel string) bool
 	// Root is the project folder on disk: what is compiled.
 	Root string
 	// Main is the file to compile, relative to Root; default [project.MainFile].
@@ -167,6 +169,8 @@ type Preview struct {
 	srcGen     uint64             // counts source changes
 	seq        uint64             // counts compilations asked for; only the latest is delivered
 	cancel     context.CancelFunc // of the compilation running now
+	inFlight   uint64             // the seq of the compilation running now, 0 for none
+	again      bool               // one more compilation follows the one running now
 	started    uint64             // the seq a compilation was started for: one per seq
 	win        window             // the pages the webview shows
 	editTime   time.Time          // when the webview says the document last changed
@@ -297,10 +301,14 @@ func (p *Preview) Close() {
 // [typst.ModeOf].
 func (p *Preview) networkMode() string { return typst.ModeOf(p.engine()) }
 
-// Changed tells the preview that a file of the project changed on disk. The
-// running compilation is abandoned and a new one starts once the sources have
-// been quiet for the debounce delay.
-func (p *Preview) Changed(string) {
+// Changed tells the preview that rel, a file of the project, changed on disk ("":
+// the listing of the folder did). A text abandons the running compilation, and a
+// new one starts once the sources have been quiet for the debounce delay. Any
+// other change lets it finish and marks one more to follow it, and never
+// postpones one that waits: so images arriving one after another show as they
+// come (AP-3).
+func (p *Preview) Changed(rel string) {
+	text := p.opt.Text == nil || p.opt.Text(rel)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.closed {
@@ -308,12 +316,18 @@ func (p *Preview) Changed(string) {
 	}
 	p.srcGen++
 	p.wroteAt = p.now()
-	p.armLocked(p.debounce)
+	switch {
+	case text || p.seq == p.started && p.inFlight == 0:
+		p.armLocked(p.debounce)
+	case p.seq == p.started:
+		p.again = true
+	}
 }
 
 // armLocked abandons the compilation in flight and schedules the next one.
 func (p *Preview) armLocked(after time.Duration) {
 	p.seq++
+	p.again = false
 	if p.cancel != nil {
 		p.cancel()
 	}
@@ -351,12 +365,26 @@ func (p *Preview) fire() {
 		reuse: p.cache.ok && p.cache.srcGen == p.srcGen, pageCount: p.cache.pageCount,
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
-	p.cancel = cancel
+	p.cancel, p.inFlight = cancel, p.seq
 	p.wg.Go(func() {
 		defer cancel()
 		p.compile(ctx, run)
+		p.ended(run.seq)
 	})
 	p.mu.Unlock()
+}
+
+// ended says the compilation seq is over, its result sent.
+func (p *Preview) ended(seq uint64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.inFlight != seq {
+		return
+	}
+	p.inFlight = 0
+	if p.again && !p.closed {
+		p.armLocked(p.debounce)
+	}
 }
 
 // compilation is one run of the compiler, as it was asked for.

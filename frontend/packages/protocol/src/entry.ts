@@ -12,9 +12,13 @@ export const ASK_TIMEOUT_MS = 120_000;
 export type EntryCause = "not-a-z" | "not-a-word" | "count";
 
 /** The words of an entry as far as they were read, and either its four indices or the first reason it is refused. */
-export type EntryReading =
-  | { ok: true; words: string[]; indices: number[] }
-  | { ok: false; cause: EntryCause; words: string[]; word?: string };
+export type EntryReading = { words: string[]; altered: Altered[] } & (
+  | { ok: true; indices: number[] }
+  | { ok: false; cause: EntryCause; word?: string }
+);
+
+/** A word the person typed and the entry it was read as, which its later letters contradict. */
+export type Altered = { typed: string; read: string };
 
 let byKey: Map<string, number> | undefined;
 
@@ -40,15 +44,19 @@ function keys(): Map<string, number> {
 export function parseEntry(s: string): EntryReading {
   const words: string[] = [];
   const indices: number[] = [];
+  const altered: Altered[] = [];
   for (const token of s.split(/[^\p{L}\p{Nd}]+/u)) {
     if (token === "") continue;
     const w = token.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
-    if (/[^a-z]/.test(w)) return { ok: false, cause: "not-a-z", words, word: token };
+    if (/[^a-z]/.test(w)) return { ok: false, cause: "not-a-z", words, altered, word: token };
     const i = keys().get(w.slice(0, 4));
-    if (i === undefined) return { ok: false, cause: "not-a-word", words, word: token };
+    if (i === undefined) return { ok: false, cause: "not-a-word", words, altered, word: token };
     indices.push(i);
-    words.push(WORDS_EN[i] ?? "");
+    const read = WORDS_EN[i] ?? "";
+    words.push(read);
+    // Only the first four letters choose the entry. A prefix of it is a word still being typed, not another one.
+    if (!read.startsWith(w)) altered.push({ typed: token, read });
   }
-  if (indices.length !== 4) return { ok: false, cause: "count", words };
-  return { ok: true, words, indices };
+  if (indices.length !== 4) return { ok: false, cause: "count", words, altered };
+  return { ok: true, words, indices, altered };
 }

@@ -1,5 +1,3 @@
-//go:build ses1rule
-
 package project
 
 import (

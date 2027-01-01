@@ -126,6 +126,7 @@ type projectionWrite struct {
 // it with [Project.writeProjectionLocked]. The queued reports are delivered once p.mu is released.
 func (p *Project) writeEntry(rel string, plan func() (*projectionWrite, error)) error {
 	defer p.deliverDisplaced() // after p.mu is released: the sink may call back
+	defer p.deliverChanged()   // after p.mu is released: the sink may call back
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if err := p.checkLeaseLocked(); err != nil {
@@ -191,6 +192,7 @@ func (p *Project) writeProjectionLocked(rel string, src io.Reader, want wantFile
 // the swap name displaced ("" for none) judged against Inkwell's previous bytes old, and only then
 // the record and the mark (steps 4 and 5).
 func (p *Project) completeLocked(rel string, m swapMark, displaced, old string) error {
+	p.noteChanged(rel)
 	if err := p.syncPublishedLocked(rel); err != nil {
 		return err
 	}
@@ -558,6 +560,7 @@ func (p *Project) settleSwapLocked(rel, old string) error {
 			err := p.renameNoReplace(swapName(name), rel)
 			switch {
 			case err == nil:
+				p.noteChanged(rel)
 				at = class
 				continue
 			case errors.Is(err, fs.ErrExist):

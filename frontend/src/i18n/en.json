@@ -1016,6 +1016,7 @@
   "join.verify.help": "Ask {$name} to read you the four words shown on their screen, under “Visible nearby”, and type them here.",
   "join.verify.label": "Their four words",
   "join.verify.read": "Read as: {$words}",
+  "join.verify.altered": "Read “{$read}” for “{$typed}”. Check this word.",
   "join.verify.send": "Send request",
   "join.verify.cancel": "Cancel",
   "join.verify.count": "Type all four words: {$read} of 4 read.",

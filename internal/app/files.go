@@ -179,7 +179,6 @@ type Files struct {
 	known      bool                    // the webview has said what it refers to
 	nextGC     time.Time               // when the unreferenced blobs are looked for next
 	stored     map[string]storedFile   // by path, what the last StoreBlob read, for its ClaimBlob (FO-6)
-	onWrite    func(rel string)        // told when a project file was written, see SetOnWrite
 	onHeld     func(rel string)        // told when a path is found held or unsafe, see SetOnHeld
 	onStored   func()                  // told when a fetch put a blob in the store, see SetOnStored
 	onProgress func()                  // told when the status changed, see SetOnProgress
@@ -267,15 +266,6 @@ func NewFiles(p *project.Project, bulk transport.Transport, o FilesOptions) (*Fi
 	return f, nil
 }
 
-// SetOnWrite sets fn to be called after a text file of the project was written
-// from the document, with its path ("" when the whole tree changed): what the
-// preview recompiles on. fn runs on the caller's goroutine and must not block.
-func (f *Files) SetOnWrite(fn func(rel string)) {
-	f.mu.Lock()
-	f.onWrite = fn
-	f.mu.Unlock()
-}
-
 // SetOnHeld sets fn to be called, once, when the arrival finds the file at a blob path hers (held: her claimed
 // file, or a visible copy she edited outside Inkwell, BN-8) or the folder unable to take its write safely (unsafe,
 // §14 point 8): the store stream's [bridge.StoreServer.NotifyBlob], after which the webview reads the path's
@@ -292,36 +282,6 @@ func (f *Files) SetOnStored(fn func()) {
 	f.mu.Lock()
 	f.onStored = fn
 	f.mu.Unlock()
-}
-
-// wrote tells the listener that rel changed.
-func (f *Files) wrote(rel string) {
-	f.mu.Lock()
-	fn := f.onWrite
-	f.mu.Unlock()
-	if fn != nil {
-		fn(rel)
-	}
-}
-
-// WriteProjection writes the project file rel from the document (see
-// [project.Project.WriteProjection]) and tells the listener.
-func (f *Files) WriteProjection(rel string, data []byte) error {
-	err := f.Project.WriteProjection(rel, data)
-	if err == nil {
-		f.wrote(rel)
-	}
-	return err
-}
-
-// WriteProjectionAt is [Files.WriteProjection] that also records the sync
-// point (see [project.Project.WriteProjectionAt]).
-func (f *Files) WriteProjectionAt(rel string, data, point []byte) error {
-	err := f.Project.WriteProjectionAt(rel, data, point)
-	if err == nil {
-		f.wrote(rel)
-	}
-	return err
 }
 
 // Close releases the blob store. Call it once [Files.Run] has returned.
@@ -402,7 +362,6 @@ func (f *Files) SetTree(entries []project.TreeEntry) ([]project.Rejection, error
 	f.mu.Unlock()
 	f.changed()
 	f.poke()
-	f.wrote("")
 	return res.Rejected, err
 }
 

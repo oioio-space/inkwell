@@ -19,7 +19,10 @@ const publicWindowName = "inkwell-public"
 // Inkwell does not guess screens.
 func newWindowHost() windowHost { return &wailsWindows{} }
 
-func (w *wailsWindows) bind(wails *application.App, _ *application.WebviewWindow) { w.app = wails }
+func (w *wailsWindows) bind(wails *application.App, main *application.WebviewWindow) {
+	w.app = wails
+	refusePinch(main)
+}
 
 type wailsWindows struct {
 	app    *application.App
@@ -46,6 +49,7 @@ func (w *wailsWindows) OpenPublic() error {
 		MinHeight:       180,
 		InitialPosition: application.WindowCentered,
 	})
+	refusePinch(win)
 	win.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
 		w.mu.Lock()
 		defer w.mu.Unlock()

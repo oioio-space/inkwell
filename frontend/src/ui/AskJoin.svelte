@@ -248,6 +248,7 @@ function cancelAsk() {
     </label>
     <div data-el="ask.feedback" id="ask-entry-feedback" class="stack" data-testid="ask-feedback" aria-live="polite">
       {#if reading.words.length}<p data-el="ask.read" data-testid="ask-reading">{t("join.verify.read", { words: reading.words.join(" ") })}</p>{/if}
+      {#each reading.altered as word, i (i)}<p data-el="ask.altered" class="error" data-testid="ask-altered">{t("join.verify.altered", word)}</p>{/each}
       {#if tried && !reading.ok && reading.cause === "count"}<p data-el="ask.count" class="error" data-testid="ask-count">{t("join.verify.count", { read: reading.words.length })}</p>{/if}
       {#if left && !reading.ok && reading.word !== undefined}<p data-el="ask.not-a-word" class="error" data-testid="ask-not-a-word">{t("join.verify.notAWord", { word: reading.word, name: askedName })}</p>{/if}
       {#if verifyError}<p data-el="ask.differ" class="error" role="alert" data-testid="ask-differ">{verifyError}</p>{/if}

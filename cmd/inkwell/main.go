@@ -268,11 +268,19 @@ func runWindow(ctx context.Context, s *session, log *slog.Logger, wailsApp *atom
 		onExternal := func(rel string) {
 			log.Info("project file edited outside Inkwell", "file", rel)
 			storeServer.NotifyExternal(rel)
-			rt.Preview.Changed(rel)
 		}
 		// Listed: the folder's listing changed, so the webview runs a discovery pass (FM1a FD-12).
 		// Displaced: a file of hers a projection write kept aside, for the « moved » banner (§14.8).
-		if err := proj.WatchWith(ctx, onExternal, storeServer.WatchOptions(log)); err != nil {
+		// The preview follows what the folder holds (AP-2), which is not the webview's news (WR-4): each new state
+		// of an owned file, and a changed listing for the files Inkwell does not own.
+		opts := storeServer.WatchOptions(log)
+		opts.OnDisk = rt.Preview.Changed
+		listed := opts.OnListed
+		opts.OnListed = func() {
+			listed()
+			rt.Preview.Changed("")
+		}
+		if err := proj.WatchWith(ctx, onExternal, opts); err != nil {
 			log.Error("watching project files", "err", err)
 		}
 	})

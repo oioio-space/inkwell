@@ -1018,6 +1018,7 @@ interface InkwellMessageArgs {
   "join.verify.help": { name: string | number };
   "join.verify.label": undefined;
   "join.verify.read": { words: string | number };
+  "join.verify.altered": { read: string | number; typed: string | number };
   "join.verify.send": undefined;
   "join.verify.cancel": undefined;
   "join.verify.count": { read: string | number };

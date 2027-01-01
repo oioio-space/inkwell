@@ -1,0 +1,155 @@
+# SES1: code mutants of the webview; ids and killing tests are fixed in gates/SES1.toml, criterion code-mutants.
+
+[[mutant]]
+id = "GlobHoldsTests"
+file = "frontend/src/extensions/loader.ts"
+anchor = '''  "!../ext/*/{native,debug}/*.{test,spec}.ts",
+'''
+replacement = ""
+
+[[mutant]]
+id = "AppBuildUnchecked"
+file = "frontend/vite.config.ts"
+anchor = '''    noTestModules(),
+'''
+replacement = ""
+
+[[mutant]]
+id = "WorkersUnchecked"
+file = "frontend/vite.config.ts"
+anchor = "plugins: () => [noTestModules()]"
+replacement = "plugins: () => []"
+
+[[mutant]]
+id = "AnyTestInName"
+file = "frontend/src/build/noTestModules.ts"
+anchor = '''/(?:^|[._-])test|'''
+replacement = '''/test|'''
+
+[[mutant]]
+id = "HarnessAllowed"
+file = "frontend/src/build/noTestModules.ts"
+anchor = '''|[a-z]Test|'''
+replacement = '''|'''
+
+[[mutant]]
+id = "FieldsRaw"
+file = "frontend/src/language/accept.ts"
+anchor = '''if (readableSnippet(text)) return { text, fields: true };'''
+replacement = '''return { text, fields: true };'''
+
+[[mutant]]
+id = "FieldsNever"
+file = "frontend/src/language/accept.ts"
+anchor = '''return { text, fields: true };'''
+replacement = '''return { text, fields: false };'''
+
+[[mutant]]
+id = "WholeLabel"
+file = "frontend/src/language/accept.ts"
+anchor = '''/^[\p{L}\p{N}_.-]+/u.exec(item.label)?.[0] ?? item.label'''
+replacement = "item.label"
+
+[[mutant]]
+id = "AlteredNever"
+file = "frontend/packages/protocol/src/entry.ts"
+anchor = "if (!read.startsWith(w)) altered"
+replacement = "if (false) altered"
+
+[[mutant]]
+id = "AlteredWhileTyping"
+file = "frontend/packages/protocol/src/entry.ts"
+anchor = "if (!read.startsWith(w)) altered"
+replacement = "if (read !== w) altered"
+
+[[mutant]]
+id = "AlteredByCase"
+file = "frontend/packages/protocol/src/entry.ts"
+anchor = "if (!read.startsWith(w)) altered"
+replacement = "if (!read.startsWith(token)) altered"
+
+[[mutant]]
+id = "AlteredWhenWholeOnly"
+file = "frontend/src/ui/AskJoin.svelte"
+anchor = "{#each reading.altered as word, i (i)}"
+replacement = "{#each verifyError ? [] : reading.altered as word, i (i)}"
+
+[[mutant]]
+id = "RangeIgnored"
+file = "frontend/src/language/accept.ts"
+anchor = '''const start = range ? offsetAt(doc, range.start) : wordFrom;'''
+replacement = '''const start = wordFrom;'''
+
+[[mutant]]
+id = "EndIgnored"
+file = "frontend/src/language/accept.ts"
+anchor = '''const end = range ? offsetAt(doc, range.end) : wordFrom;'''
+replacement = '''const end = wordFrom;'''
+
+[[mutant]]
+id = "RangeNotMoved"
+file = "frontend/src/language/accept.ts"
+anchor = '''if (u.docChanged) this.since'''
+replacement = '''if (!u.docChanged) this.since'''
+
+[[mutant]]
+id = "StartByDistance"
+file = "frontend/src/language/accept.ts"
+anchor = '''since.changes.mapPos(start) :'''
+replacement = '''from - (wordFrom - start) :'''
+
+[[mutant]]
+id = "EndByDistance"
+file = "frontend/src/language/accept.ts"
+anchor = '''const last = since.changes.mapPos(end);'''
+replacement = '''const last = first + end - start;'''
+
+[[mutant]]
+id = "EndUnchecked"
+file = "frontend/src/language/accept.ts"
+anchor = '''nameAfter(now.sliceString(caret, last))'''
+replacement = '''last > caret'''
+
+[[mutant]]
+id = "SpacesAfter"
+file = "frontend/src/language/accept.ts"
+anchor = '''/^[^\s"(),]*$/.test(text)'''
+replacement = '''/^[^\n"(),]*$/.test(text)'''
+
+[[mutant]]
+id = "StartUnchecked"
+file = "frontend/src/language/accept.ts"
+anchor = '''at <= caret && nameBefore(now.sliceString(at, caret), quoted)'''
+replacement = '''at <= caret'''
+
+[[mutant]]
+id = "QuoteDoubled"
+file = "frontend/src/language/accept.ts"
+anchor = '''const quote = answered.startsWith('"') ? openQuote(doc, start) : undefined;'''
+replacement = '''const quote = undefined as number | undefined;'''
+
+[[mutant]]
+id = "OwnLineForgotten"
+file = "frontend/src/language/accept.ts"
+anchor = '''n > 0 && !before.trim()'''
+replacement = '''n < 0'''
+
+[[mutant]]
+id = "ProseQuoteTaken"
+file = "frontend/src/language/accept.ts"
+anchor = '''return code && !text.slice(quote).includes("#") ? line.from + quote : undefined;'''
+replacement = '''return line.from + quote;'''
+
+[[mutant]]
+id = "RequestNotRestarted"
+file = "frontend/src/language/accept.ts"
+anchor = '''  if (recorder) recorder.since = since;
+  return since;'''
+replacement = '''  if (recorder) recorder.since ??= since;
+  return recorder?.since ?? since;'''
+
+[[mutant]]
+id = "ParenDoubled"
+file = "frontend/src/language/accept.ts"
+anchor = '''text.endsWith(")") && alreadyClosed(now, first, right)'''
+replacement = '''false'''

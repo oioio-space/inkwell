@@ -6,19 +6,12 @@ import {
 import { StateEffect, StateField } from "@codemirror/state";
 import { EditorView, hoverTooltip, keymap, showTooltip, type Tooltip } from "@codemirror/view";
 import { whenTypedWritten } from "../editor/amSync";
+import { acceptItem, changesRecorder, type Item, recordChanges } from "./accept";
 import { calleeOffset } from "./calls";
 import { documentation, readable } from "./documentation";
 import { docPosition } from "./positions";
 import { currentFile, language } from "./service";
 
-interface Item {
-  label: string;
-  detail?: string;
-  documentation?: unknown;
-  insertText?: string;
-  textEdit?: { newText: string };
-  insertTextFormat?: number;
-}
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === "object"
     ? (value as Record<string, unknown>)
@@ -37,6 +30,7 @@ async function complete(context: CompletionContext): Promise<CompletionResult | 
   const word = context.matchBefore(/[\p{L}\p{N}_-]*/u);
   const before = context.state.doc.sliceString(0, context.pos);
   if (!context.explicit && !/[#.@(,:][^\n]*$/u.test(before)) return null;
+  const since = recordChanges(context);
   const result = await language.request(
     "textDocument/completion",
     currentFile(),
@@ -58,10 +52,7 @@ async function complete(context: CompletionContext): Promise<CompletionResult | 
         const text = readable(documentation(item.documentation));
         return text ? card(text) : null;
       },
-      apply:
-        item.insertTextFormat === 2
-          ? item.label
-          : (item.textEdit?.newText ?? item.insertText ?? item.label),
+      apply: acceptItem(context.state.doc, item, word?.from ?? context.pos, since),
     })),
   };
 }
@@ -124,6 +115,7 @@ export async function requestHover(view: EditorView, pos: number): Promise<Toolt
   return text && current() ? { pos, above: true, create: () => ({ dom: card(text) }) } : null;
 }
 export const writingHelp = [
+  changesRecorder,
   autocompletion({ override: [complete], maxRenderedOptions: 50 }),
   helpState,
   hoverTooltip(requestHover, { hoverTime: 500 }),

@@ -264,6 +264,7 @@ func (p *Project) ApplyTree(entries []TreeEntry) (TreeResult, error) {
 	accepted, rejected := checkTree(entries)
 	res.Rejected = rejected
 
+	defer p.deliverChanged() // after p.mu is released: the sink may call back
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	before := p.snapshotOwned()
@@ -297,6 +298,7 @@ func (p *Project) ApplyTree(entries []TreeEntry) (TreeResult, error) {
 			delete(p.claimed, rel)
 			delete(p.bases, rel)
 			delete(p.notified, rel)
+			delete(p.onDisk, rel)
 		}
 	}
 	p.m.Tree = next
@@ -385,6 +387,7 @@ func (p *Project) moveRenamed(next map[string]string) []error {
 			}
 			continue
 		}
+		p.noteChanged(src, dst)
 		p.m.Files[dst] = p.m.Files[src]
 		p.claimed[dst] = p.claimed[src]
 		if b, ok := p.bases[src]; ok { // the base follows the record (BN-11)
@@ -627,6 +630,7 @@ func (p *Project) SetAside(rel, tag string, sum [32]byte) (AsideOutcome, string,
 			return 0, "", err
 		}
 	}
+	defer p.deliverChanged() // after p.mu is released: the sink may call back
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if _, isBlob := blobRef(p.m.Tree[rel]); isBlob {
@@ -739,6 +743,7 @@ func (p *Project) moveAsideLocked(rel, dst string) (moved bool, err error) {
 	case err != nil:
 		return false, fmt.Errorf("project: move %q: %w", rel, err)
 	}
+	p.noteChanged(rel, dst)
 	return true, p.removeRuleLocked(ruleLine(rel, false))
 }
 

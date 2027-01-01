@@ -1,5 +1,3 @@
-//go:build ses1spec
-
 package app
 
 // SES1 (a), rules AP-1 to AP-3 of the design spec §4.18: every change Inkwell makes to a visible file of the project is

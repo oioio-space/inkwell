@@ -132,6 +132,9 @@ type Project struct {
 	mu       sync.Mutex
 	m        manifest
 	notified map[string]string // file -> hash already reported as external
+	// onDisk is the state of each owned file the watcher last read or Inkwell last wrote: a hash, [goneMark] or
+	// [unreadMark]. Absent, it is the recorded one. Under mu.
+	onDisk map[string]string
 	// treeChanged wakes [Project.Watch] when the owned files changed.
 	treeChanged chan struct{}
 	// owned holds one record per owned file (see ownedRec); claimed is the
@@ -182,11 +185,15 @@ type Project struct {
 	// sys are the system calls of the projection write and of the lease, native unless a test
 	// stands in for one.
 	sys sysCalls
-	// dispMu guards displaced, the reports of kept files not delivered yet, and onDisplaced, their
-	// sink ([WatchOptions.OnDisplaced]).
+	// dispMu guards what is queued under p.mu and told outside it, with its sinks: displaced, the reports of kept files
+	// not delivered yet, and onDisplaced ([WatchOptions.OnDisplaced]); changed and onWrite below.
 	dispMu      sync.Mutex
 	displaced   []displaced
 	onDisplaced func(rel, kept string)
+	// changed holds the visible paths whose files Inkwell changed, not told yet, and onWrite their sink
+	// ([Project.SetOnWrite]).
+	changed []string
+	onWrite func(rel string)
 }
 
 // Create makes a new project folder named after title (made unique and safe
@@ -229,7 +236,7 @@ func createIn(base *os.Root, dir, title, rootURL string, setup func(*Project)) (
 // calls, then runs setup (a test's, nil in production).
 func newProject(dir string, root *os.Root, setup func(*Project)) *Project {
 	p := &Project{
-		dir: dir, root: root, notified: map[string]string{}, treeChanged: make(chan struct{}, 1),
+		dir: dir, root: root, notified: map[string]string{}, onDisk: map[string]string{}, treeChanged: make(chan struct{}, 1),
 		claimed: map[string]bool{}, points: map[string]json.RawMessage{},
 		claims: map[string]claimRec{}, retired: map[string]string{}, retiredStats: map[string]retiredStat{}, blobSums: map[string]blobSum{}, bases: map[string][32]byte{}, now: time.Now,
 		swaps:          map[string]swapMark{},

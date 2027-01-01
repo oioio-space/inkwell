@@ -1,5 +1,3 @@
-//go:build ses1rule
-
 package app
 
 // SES1 (a), rule AP-3 of the design spec §4.18: when the preview compiles again after a change that is not a text

@@ -24,6 +24,7 @@ const ENTRIES: Importers = import.meta.glob([
   "!../ext/*/native/status.ts",
   "!../ext/*/native/panels.ts",
   "!../ext/*/native/format.ts",
+  "!../ext/*/{native,debug}/*.{test,spec}.ts",
 ]);
 
 /**

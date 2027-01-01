@@ -1,6 +1,7 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -74,6 +75,11 @@ type WatchOptions struct {
 	// not block for long. With it, the watcher subscribes to every listed folder, not only to those
 	// of owned files.
 	OnListed func()
+	// OnDisk, when set, is called from the watching goroutine with the path of an owned file, for each new state of it
+	// the watcher reads: other bytes than the last it read or Inkwell wrote, the recorded ones included (a change taken
+	// back), no file, or a file that cannot be read. Unlike onExternal it says what the folder holds, not what is news
+	// for the document (WR-4). It must not block for long.
+	OnDisk func(rel string)
 	// OnDisplaced, when set, receives each file of hers a projection write or a settlement
 	// displaced and kept at a visible name (spec §14 point 8): rel is the path written, kept the
 	// name her file is now at. It is called outside every lock of the project, so it may call back
@@ -103,7 +109,7 @@ func (p *Project) WatchWith(ctx context.Context, onExternal func(rel string), op
 		log = slog.New(slog.DiscardHandler)
 	}
 	state := &watcher{
-		p: p, w: w, onExternal: onExternal, onListed: opts.OnListed, log: log,
+		p: p, w: w, onExternal: onExternal, onListed: opts.OnListed, onDisk: opts.OnDisk, log: log,
 		root:  p.root.Name(),
 		dirty: map[string]bool{}, held: map[string]bool{},
 		dirs: map[string]bool{}, known: map[string]bool{}, meta: map[string][2]int64{},
@@ -221,6 +227,7 @@ type watcher struct {
 	w                        *fsnotify.Watcher
 	onExternal               func(string)
 	onListed                 func() // nil: the listing is not watched
+	onDisk                   func(string)
 	log                      *slog.Logger
 	root                     string
 	dirty, held, dirs, known map[string]bool
@@ -467,7 +474,7 @@ func (s *watcher) flush() {
 	var checked, reported []string
 	for _, rel := range slices.Sorted(maps.Keys(s.dirty)) {
 		checked = append(checked, rel)
-		hold, report := s.p.decide(rel, s.held[rel])
+		hold, report, changed := s.p.decide(rel, s.held[rel])
 		if hold {
 			s.held[rel] = true
 			continue
@@ -477,6 +484,9 @@ func (s *watcher) flush() {
 		if report {
 			reported = append(reported, rel)
 			s.onExternal(rel)
+		}
+		if changed && s.onDisk != nil {
+			s.onDisk(rel)
 		}
 	}
 	if len(s.dirty) > 0 {
@@ -489,20 +499,26 @@ func (s *watcher) flush() {
 // hash form.
 const goneMark = "gone"
 
+// unreadMark stands in p.onDisk for a file that could not be read: what it then holds is not known.
+const unreadMark = "unread"
+
 // decide settles, from one read of rel on disk, whether rel is news. The file
 // is news if it differs from what Inkwell last wrote and from what was already
 // reported, or if it is gone: a file Inkwell wrote that is no longer there is
 // reported once (the reader finds it absent). A file Inkwell never wrote is not
 // missed. A news file found empty, and not held yet, is held instead of
 // reported (hold); found empty again at the next decision, it is reported.
-// A report is recorded in p.notified; the caller announces it.
-func (p *Project) decide(rel string, held bool) (hold, report bool) {
+// A report is recorded in p.notified; the caller announces it. changed says, apart from news, that
+// the folder holds another state of rel than the last one in p.onDisk, which takes it (AP-2); a held
+// file has no state yet.
+func (p *Project) decide(rel string, held bool) (hold, report, changed bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	current, exists, err := p.diskHash(rel)
 	recorded := p.m.Files[rel]
 	switch {
 	case err != nil:
+		current = unreadMark
 	case exists:
 		news := current != recorded && current != p.notified[rel]
 		hold = news && current == emptyHash && !held
@@ -518,5 +534,12 @@ func (p *Project) decide(rel string, held bool) (hold, report bool) {
 	if report {
 		p.notified[rel] = current
 	}
-	return hold, report
+	if !hold {
+		before := cmp.Or(p.onDisk[rel], recorded, goneMark)
+		changed = current != before || current == unreadMark
+		if _, owned := p.m.Files[rel]; owned { // a file released while its event waited keeps no state
+			p.onDisk[rel] = current
+		}
+	}
+	return hold, report, changed
 }

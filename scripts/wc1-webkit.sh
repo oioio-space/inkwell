@@ -104,7 +104,7 @@ status=0
 # WC1_NATIVE_RUN runs the matching tests alone (block WC1i): of two patterns, go test keeps the last.
 count="${WC1_NATIVE_COUNT:-1}"
 WC1_NATIVE_OUT="$out" go test -tags wc1native -count="$count" -timeout "$((count * 10))m" -json \
-    -run "^(TestWC1Native(Close|Recovery|ViewEvidence|FirstPreview)|TestWalk(Wait(Lost|Late)|ExitReadsEvents))$" \
+    -run "^(TestWC1Native(Close|Recovery|ViewEvidence|FirstPreview|ZoomGesture)|TestWalk(Wait(Lost|Late)|ExitReadsEvents))$" \
     ${WC1_NATIVE_RUN:+"-run=$WC1_NATIVE_RUN"} ./cmd/inkwell >"$out/native.jsonl" || status=$?
 if ! kill -0 "$compositor" 2>/dev/null; then
     echo "WC1 native: headless Mutter exited during the GTK walk ($out/mutter.log)" >&2

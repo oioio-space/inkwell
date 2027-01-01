@@ -123,6 +123,7 @@ func (p *Project) MarkNodeWritten(rel, doc string) error {
 // ends alone: the path stays the node's and her file, kept with its record and claimed mark, holds
 // it, so that the arrival never writes over it until she chooses again.
 func (p *Project) SettleClaim(rel, doc string, outcome SettleOutcome) error {
+	defer p.deliverChanged() // after p.mu is released: the sink may call back
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	c, ok := p.claims[rel]
@@ -204,6 +205,7 @@ func (p *Project) dropOwnedLocked(rel string) {
 	delete(p.points, rel)
 	delete(p.claims, rel)
 	delete(p.notified, rel)
+	delete(p.onDisk, rel)
 }
 
 // releaseLocked releases rel as a removal does (FD-4, « Retrait »): a file unchanged since Go
@@ -226,6 +228,7 @@ func (p *Project) dropFileLocked(rel string, remove bool) error {
 		if err := p.root.Remove(rel); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("project: remove %s: %w", rel, err)
 		}
+		p.noteChanged(rel)
 	}
 	p.dropOwnedLocked(rel)
 	p.noteListing()

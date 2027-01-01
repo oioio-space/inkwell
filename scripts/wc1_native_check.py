@@ -15,7 +15,8 @@ from pathlib import Path
 CLOSE_CASES = ("SAV-03b", "PC1b-join", "Quit", "SIGTERM", "GNOMELogout", "SHEET-MU-01b")
 PREVIEW_CASES = ("NoPluginScan", "HungScannerSIGTERM")
 REQUIRED = ({f"TestWC1NativeClose/{case}" for case in CLOSE_CASES}
-            | {f"TestWC1NativeFirstPreview/{case}" for case in PREVIEW_CASES} | {"TestWC1NativeRecovery"})
+            | {f"TestWC1NativeFirstPreview/{case}" for case in PREVIEW_CASES}
+            | {"TestWC1NativeRecovery", "TestWC1NativeZoomGesture"})
 
 
 def judge(lines):

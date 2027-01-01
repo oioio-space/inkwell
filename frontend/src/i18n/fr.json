@@ -1016,6 +1016,7 @@
   "join.verify.help": "Demandez à {$name} de vous lire les quatre mots affichés sur son écran, sous « Visible à proximité », et tapez-les ici.",
   "join.verify.label": "Ses quatre mots",
   "join.verify.read": "Lu : {$words}",
+  "join.verify.altered": "Lu « {$read} » pour « {$typed} ». Vérifiez ce mot.",
   "join.verify.send": "Envoyer la demande",
   "join.verify.cancel": "Annuler",
   "join.verify.count": "Tapez les quatre mots : {$read} sur 4 lus.",

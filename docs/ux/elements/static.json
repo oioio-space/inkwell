@@ -633,7 +633,7 @@
     {
       "id": "p|alert|class=\"error\" data-testid=\"ask-differ\" role=\"alert\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 253,
+      "line": 254,
       "tag": "p",
       "role": "alert",
       "el": "ask.differ",
@@ -643,7 +643,7 @@
     {
       "id": "button||class=\"btn\" data-testid=\"ask-verify-cancel\" onclick={leaveVerify} type=\"button\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 256,
+      "line": 257,
       "tag": "button",
       "role": "",
       "el": "ask.verify-cancel",
@@ -653,7 +653,7 @@
     {
       "id": "button||class=\"sug\" data-testid=\"ask-send\" disabled={!reading.ok || verifyError !== \"\"} onclick={send} type=\"button\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 257,
+      "line": 258,
       "tag": "button",
       "role": "",
       "el": "ask.send",
@@ -663,7 +663,7 @@
     {
       "id": "p|status|role=\"status\"#3",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 260,
+      "line": 261,
       "tag": "p",
       "role": "status",
       "el": "ask.sent",
@@ -673,7 +673,7 @@
     {
       "id": "button||class=\"btn\" data-testid={`ask-peer-${person.peer}`} disabled type=\"button\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 268,
+      "line": 269,
       "tag": "button",
       "role": "",
       "el": "ask.person-waiting",
@@ -683,7 +683,7 @@
     {
       "id": "button||class=\"btn\" data-testid=\"ask-cancel\" onclick={cancelAsk} type=\"button\"#1",
       "file": "frontend/src/ui/AskJoin.svelte",
-      "line": 272,
+      "line": 273,
       "tag": "button",
       "role": "",
       "el": "ask.cancel",

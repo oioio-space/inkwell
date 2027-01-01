@@ -27,6 +27,7 @@ func (p *Project) AdoptInPlace(rel string, sum [32]byte, point []byte, doc, asid
 	if rel == aside {
 		return fmt.Errorf("%w: %q is both the path and its copy", ErrNotOwned, rel)
 	}
+	defer p.deliverChanged() // after p.mu is released: the sink may call back
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if refused := p.excluded(rel); refused { // first, whatever the copy: the reason the webview acts on

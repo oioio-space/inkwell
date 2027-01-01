@@ -1,0 +1,318 @@
+# SES1: code mutants of Go; ids and killing tests are fixed in gates/SES1.toml, criterion code-mutants.
+
+[[mutant]]
+id = "untoldwrite"
+file = "internal/project/projection.go"
+anchor = '''
+	defer p.deliverChanged()   // after p.mu is released: the sink may call back
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.checkLeaseLocked(); err != nil {
+'''
+replacement = '''
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err := p.checkLeaseLocked(); err != nil {
+'''
+
+[[mutant]]
+id = "untoldclaim"
+file = "internal/project/claims.go"
+anchor = '''
+	defer p.deliverChanged() // after p.mu is released: the sink may call back
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	c, ok := p.claims[rel]
+'''
+replacement = '''
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	c, ok := p.claims[rel]
+'''
+
+[[mutant]]
+id = "untoldadopt"
+file = "internal/project/adopt.go"
+anchor = '''
+	defer p.deliverChanged() // after p.mu is released: the sink may call back
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if refused := p.excluded(rel); refused { // first, whatever the copy: the reason the webview acts on
+'''
+replacement = '''
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if refused := p.excluded(rel); refused { // first, whatever the copy: the reason the webview acts on
+'''
+
+[[mutant]]
+id = "untoldundo"
+file = "internal/project/blobstate.go"
+anchor = '''
+	defer p.deliverChanged() // after p.mu is released: the sink may call back
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	node, isBlob := blobRef(p.m.Tree[rel])
+'''
+replacement = '''
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	node, isBlob := blobRef(p.m.Tree[rel])
+'''
+
+[[mutant]]
+id = "untoldtree"
+file = "internal/project/tree.go"
+anchor = '''
+	defer p.deliverChanged() // after p.mu is released: the sink may call back
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	before := p.snapshotOwned()
+'''
+replacement = '''
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	before := p.snapshotOwned()
+'''
+
+[[mutant]]
+id = "untoldaside"
+file = "internal/project/tree.go"
+anchor = '''
+	defer p.deliverChanged() // after p.mu is released: the sink may call back
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, isBlob := blobRef(p.m.Tree[rel]); isBlob {
+'''
+replacement = '''
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, isBlob := blobRef(p.m.Tree[rel]); isBlob {
+'''
+
+[[mutant]]
+id = "unnotedwrite"
+file = "internal/project/projection.go"
+anchor = '''
+func (p *Project) completeLocked(rel string, m swapMark, displaced, old string) error {
+	p.noteChanged(rel)
+'''
+replacement = '''
+func (p *Project) completeLocked(rel string, m swapMark, displaced, old string) error {
+'''
+
+[[mutant]]
+id = "unnotedputback"
+file = "internal/project/projection.go"
+anchor = '''
+				p.noteChanged(rel)
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "unnoteddrop"
+file = "internal/project/claims.go"
+anchor = '''
+		p.noteChanged(rel)
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "unnotedmove"
+file = "internal/project/tree.go"
+anchor = '''
+		p.noteChanged(src, dst)
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "unnotedaside"
+file = "internal/project/tree.go"
+anchor = '''
+	p.noteChanged(rel, dst)
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "treetells"
+file = "internal/project/tree.go"
+anchor = '''
+	p.m.Tree = next
+'''
+replacement = '''
+	p.m.Tree = next
+	p.noteChanged("")
+'''
+
+[[mutant]]
+id = "imagecancels"
+file = "internal/app/preview.go"
+anchor = '''
+	text := p.opt.Text == nil || p.opt.Text(rel)
+'''
+replacement = '''
+	text := true
+'''
+
+[[mutant]]
+id = "onemoreforgotten"
+file = "internal/app/preview.go"
+anchor = '''
+		p.again = true
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "textwaits"
+file = "internal/app/preview.go"
+anchor = '''
+	case text || p.seq'''
+replacement = '''
+	case text && false || p.seq'''
+
+[[mutant]]
+id = "imagepostpones"
+file = "internal/app/preview.go"
+anchor = '''
+	case p.seq == p.started:
+		p.again = true
+'''
+replacement = '''
+	case p.seq == p.started:
+		p.again = true
+	default:
+		p.armLocked(p.debounce)
+'''
+
+[[mutant]]
+id = "onemorekept"
+file = "internal/app/preview.go"
+anchor = '''
+	p.again = false
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "unwired"
+file = "internal/app/node.go"
+anchor = '''
+		Text:     o.Project.OwnsText,
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "imageistext"
+file = "internal/project/changed.go"
+anchor = '''
+	return owned && !isBlob
+'''
+replacement = '''
+	_ = isBlob
+	return owned
+'''
+
+[[mutant]]
+id = "movehalftold"
+file = "internal/project/tree.go"
+anchor = '''
+		p.noteChanged(src, dst)
+'''
+replacement = '''
+		p.noteChanged(src)
+'''
+
+[[mutant]]
+id = "firstonlytold"
+file = "internal/project/changed.go"
+anchor = '''
+	sink, queue := p.onWrite, p.changed
+'''
+replacement = '''
+	sink, queue := p.onWrite, p.changed[:min(1, len(p.changed))]
+'''
+
+[[mutant]]
+id = "swaptold"
+file = "internal/project/changed.go"
+anchor = '''
+		if p.onWrite != nil && !strings.HasPrefix(rel, swapPath+"/") {
+'''
+replacement = '''
+		if p.onWrite != nil && !strings.HasPrefix(rel, "no such prefix") {
+'''
+
+[[mutant]]
+id = "failureforgets"
+file = "internal/app/preview.go"
+anchor = '''
+	if p.again && !p.closed {
+'''
+replacement = '''
+	if p.again && p.cache.ok && !p.closed {
+'''
+
+[[mutant]]
+id = "firstforgotten"
+file = "internal/app/preview.go"
+anchor = '''
+p.seq == p.started && p.inFlight == 0:
+'''
+replacement = '''
+p.seq == p.started && p.inFlight != p.seq:
+'''
+
+[[mutant]]
+id = "newsonly"
+file = "internal/project/watch.go"
+anchor = '''
+		changed = current != before || current == unreadMark
+'''
+replacement = '''
+		_, changed = before, report
+'''
+
+[[mutant]]
+id = "unreadsilent"
+file = "internal/project/watch.go"
+anchor = '''
+		current = unreadMark
+'''
+replacement = '''
+		return false, false, false
+'''
+
+[[mutant]]
+id = "ownwritetwice"
+file = "internal/project/changed.go"
+anchor = '''
+		delete(p.onDisk, rel)
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "recordedonly"
+file = "internal/project/watch.go"
+anchor = '''
+		before := cmp.Or(p.onDisk[rel], recorded, goneMark)
+'''
+replacement = '''
+		before := cmp.Or(recorded, goneMark)
+'''
+
+[[mutant]]
+id = "emptyunseen"
+file = "internal/project/watch.go"
+anchor = '''
+	if !hold {
+'''
+replacement = '''
+	if true || hold {
+'''

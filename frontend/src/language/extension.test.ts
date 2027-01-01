@@ -1,4 +1,5 @@
 import { Repo } from "@automerge/automerge-repo";
+import { acceptCompletion, startCompletion } from "@codemirror/autocomplete";
 import { EditorState } from "@codemirror/state";
 import { EditorView, showTooltip, type Tooltip } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -127,3 +128,33 @@ for (const mutation of ["text", "caret", "file"] as const) {
     });
   });
 }
+
+it("a list asked for keeps its record of changes through an update that changes no text", async () => {
+  view.destroy();
+  view = new EditorView({
+    parent: document.body,
+    state: EditorState.create({
+      doc: '#image("lo.png") texte',
+      selection: { anchor: 10 },
+      extensions: [writingHelp],
+    }),
+  });
+  const range = { start: { line: 0, character: 8 }, end: { line: 0, character: 14 } };
+  const item = {
+    label: "logo.png",
+    insertTextFormat: 1,
+    textEdit: { newText: "logo.png", range },
+  };
+  vi.mocked(language.request).mockImplementation(async (method) => {
+    if (method !== "textDocument/completion") return undefined;
+    await new Promise((done) => setTimeout(done, 500));
+    return { items: [item] };
+  });
+  startCompletion(view);
+  await vi.advanceTimersByTimeAsync(100);
+  view.dispatch({}); // the marks of the diagnostics, a focus: no text changed
+  await vi.advanceTimersByTimeAsync(600);
+  view.dispatch({ changes: { from: 0, insert: "Bonjour " } }); // someone else, the list open
+  expect(acceptCompletion(view)).toBe(true);
+  expect(view.state.doc.toString()).toBe('Bonjour #image("logo.png") texte');
+});

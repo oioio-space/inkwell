@@ -34,7 +34,7 @@ def walk(results=None, outputs=()):
     """A green walk, with `results` overriding test -> action and `outputs` as extra output lines."""
     want = {f"TestWC1NativeClose/{c}": "pass" for c in CASES}
     want |= {"TestWC1NativeRecovery": "pass", "TestWC1NativeRecovery/relaunch": "pass",
-             "TestWC1NativeClose": "pass"}
+             "TestWC1NativeClose": "pass", "TestWC1NativeZoomGesture": "pass"}
     want |= dict.fromkeys([*PREVIEW, "TestWC1NativeFirstPreview"], "pass")
     want.update(results or {})
     lines = [event(action, test) for test, action in want.items() if action]

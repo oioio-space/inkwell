@@ -317,6 +317,7 @@ func (p *Project) UndoAside(rel, tag string, sum [sha256.Size]byte) (AsideOutcom
 			return 0, "", err
 		}
 	}
+	defer p.deliverChanged() // after p.mu is released: the sink may call back
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	node, isBlob := blobRef(p.m.Tree[rel])

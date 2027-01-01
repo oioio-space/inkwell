@@ -266,6 +266,7 @@ func Start(ctx context.Context, home *os.Root, o Options) (*Runtime, error) {
 	pv := NewPreview(PreviewOptions{
 		Snapshot: func(ctx context.Context) (SourceSnapshot, error) { return snapshotProject(ctx, o.Project) },
 		Root:     o.Project.Path(),
+		Text:     o.Project.OwnsText,
 		Title:    func() string { return o.Project.Meta().Title },
 		Choose:   o.ExportChoose,
 		Log:      log,
