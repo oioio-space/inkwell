@@ -274,7 +274,7 @@ Rien n'est « fait » sans tests verts et sans une passe `ux-walkthrough` réuss
 | W121 | 2026-12-31 | « Si on ne veut plus synchroniser, ça ne devrait plus être synchronisé » : un fichier déjà partagé doit pouvoir s'arrêter | bloc FM1c-15 | 📋 placé avant R1 |
 | W122 | 2026-12-31 | « Je comprends pas pourquoi c'est le titre de Bob qui n'est pas pris en compte à la fin » ; savoir qui a modifié en dernier | bloc X04c | 📋 placé avant R1 |
 | W123 | 2026-12-31 | « Pourquoi ne voit-on pas Bob dans la version d'Ubuntu ? » : voir tout le monde, même relié par une autre personne | bloc PEO2 | 📋 placé avant R1 |
-| W124 | 2026-12-31 | « Améliorer la prédiction d'écriture et l'aide à l'écriture » ; le curseur entre les parenthèses, pas de guillemet ni de parenthèse en trop | blocs SES1 (les défauts), WH1 | 📋 placé avant R1 |
+| W124 | 2026-12-31 | « Améliorer la prédiction d'écriture et l'aide à l'écriture » ; le curseur entre les parenthèses, pas de guillemet ni de parenthèse en trop | blocs SES1 ✅ (les défauts, 2027-01-01), WH1 | 📋 placé avant R1 |
 | W125 | 2026-12-31 | Une erreur doit pointer le document chapeau, pas le fond de la charte ; revenir en un seul coup à la bonne version | bloc ERR2 | 📋 placé avant R1 |
 | W126 | 2026-12-31 | `logo.png` et « ma version » rassemblés en un seul élément de la liste, comme dans certains IDE | bloc FM1c-9a | 📋 placé avant R1 |
 | W127 | 2026-12-31 | Pouvoir supprimer des étapes de l'historique de versions | bloc FM1c-14 | 📋 après R1 : qui peut effacer pour tout le monde est à concevoir |

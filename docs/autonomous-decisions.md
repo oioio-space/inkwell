@@ -2243,3 +2243,17 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   are filed first in WH1 instead of widening this block (W131).
 - Overrides: four findings, this change: the build gains a plugin, the native walk, its judge and the judge's test gain one
   required case. Nothing is removed from any of them.
+
+## 2027-01-01 — SES1: retrospective
+
+- Result: 14 criteria green in 17 min, 54 mutants of 54 caught, GitHub run 53165831870 green the first time.
+- The walkthrough found in five scenarios what two reviews of the rules had not: the most ordinary way to write an image,
+  the one the completion itself prepares, still gave a parenthesis too many. Kept: a table of cases starts from what the
+  product writes itself just before, then goes to the rare layouts.
+- A native test passed by luck: two events of the window have no order between them. Running it ten times after the fix, and
+  reading the library's source for the order, is the proof; one green run was not.
+- Gap: the gate used two freeze tags and named one in its commands, so the rehearsal refused the code. Kept: the review brief of
+  a gate asks that each Go build tag be named by a criterion.
+- Gap: a test given by a reviewer waited on the simulated clock from a method, which the clock check cannot follow. Kept: the
+  quick checks run as soon as a fix round ends, before the rehearsal; the simulated compiler of a block is reused.
+- Pushing the candidate to GitHub while the end-of-block check runs here saved about 20 min; both were green.
