@@ -121,11 +121,17 @@ function genesisChange<T>(
 }
 
 /** ED-1: the genesis of the file at `path` holding `text`, in the project `projectId`. */
-export function fileGenesis(projectId: Uint8Array, path: string, text: string): FileGenesis {
+export function fileGenesis(
+  projectId: Uint8Array,
+  path: string,
+  text: string,
+  salt?: string,
+): FileGenesis {
   const actor = toHex(fileActor(projectId));
   const { doc, change, hash } = genesisChange<FileDoc>(actor, (d) => {
     d.text = text;
     d.origin = str(path);
+    if (salt !== undefined) (d as { salt?: A.ImmutableString }).salt = str(salt);
   });
   const documentId = fileDocumentIdOf(projectId, hash);
   return {

@@ -335,7 +335,7 @@ func TestStoreServerTreeAndReferenced(t *testing.T) {
 	}
 }
 
-// Projection of a nested file, and PutBlob with its answers.
+// Projection of a nested file, and StoreBlob with its answers.
 func TestStoreServerPathOperations(t *testing.T) {
 	st, _ := newFakeStorage(t)
 	_, c, stop := startStore(t, st)
@@ -352,17 +352,17 @@ func TestStoreServerPathOperations(t *testing.T) {
 		t.Errorf("storage got the path %q, want components joined with a slash", slices.Sorted(maps.Keys(st.files)))
 	}
 
-	resp := c.call(bridge.OpPutBlob, []string{"img", "logo.png"}, "")
+	resp := c.call(bridge.OpStoreBlob, []string{"img", "logo.png"}, "")
 	h, size, err := bridge.DecodeBlobInfo(resp.Payload)
 	if resp.Status != bridge.StatusOK || err != nil || h != sha256.Sum256([]byte("img/logo.png")) || size != int64(len("img/logo.png")) {
-		t.Errorf("PutBlob = %d %x, %v", resp.Status, resp.Payload, err)
+		t.Errorf("StoreBlob = %d %x, %v", resp.Status, resp.Payload, err)
 	}
 	// PRJ-11: a file over the limit is refused with the limit, so that the interface can say it.
-	big := c.call(bridge.OpPutBlob, []string{"huge.bin"}, "")
+	big := c.call(bridge.OpStoreBlob, []string{"huge.bin"}, "")
 	if big.Status != bridge.StatusTooLarge || binary.BigEndian.Uint64(big.Payload) != 100<<20 {
-		t.Errorf("PutBlob(huge) = %d %x, want TooLarge with the 100 MB limit", big.Status, big.Payload)
+		t.Errorf("StoreBlob(huge) = %d %x, want TooLarge with the 100 MB limit", big.Status, big.Payload)
 	}
-	if gone := c.call(bridge.OpPutBlob, []string{"missing.bin"}, ""); gone.Status != bridge.StatusNotFound {
-		t.Errorf("PutBlob(missing) status = %d, want NotFound", gone.Status)
+	if gone := c.call(bridge.OpStoreBlob, []string{"missing.bin"}, ""); gone.Status != bridge.StatusNotFound {
+		t.Errorf("StoreBlob(missing) status = %d, want NotFound", gone.Status)
 	}
 }

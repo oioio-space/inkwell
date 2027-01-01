@@ -53,5 +53,15 @@ export const fileNodeId = (documentId: Uint8Array): Uint8Array =>
   derive("inkwell/file-node/v1", documentId);
 
 /** A folder node's id: BLAKE3("inkwell/dir-node/v1" ‖ ProjectID ‖ its path)[:16]. */
-export const dirNodeId = (projectId: Uint8Array, path: string): Uint8Array =>
-  derive("inkwell/dir-node/v1", projectId, utf8.encode(path));
+export const dirNodeId = (projectId: Uint8Array, path: string, rank = 1): Uint8Array =>
+  rank === 1
+    ? derive("inkwell/dir-node/v1", projectId, utf8.encode(path))
+    : derive("inkwell/dir-node/v2", projectId, rankBytes(rank), utf8.encode(path));
+
+/** FO-1: a rank as a big-endian u32; 0 and what is no u32 are refused. */
+export function rankBytes(rank: number): Uint8Array {
+  if (!Number.isInteger(rank) || rank < 1 || rank > 0xffff_ffff) throw new Error("invalid rank");
+  const b = new Uint8Array(4);
+  new DataView(b.buffer).setUint32(0, rank);
+  return b;
+}

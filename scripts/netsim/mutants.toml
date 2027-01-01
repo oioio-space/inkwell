@@ -6494,8 +6494,8 @@ clause = "FM1a-E2E-6"
 why = "an unmarked pending claim is retired at the restart instead of published (FD-4)"
 [[mutant.edit]]
 file = "frontend/src/workspace/files.svelte.ts"
-before = "      } else if (!c.written && mine && !removed.has(c.doc)) {"
-after = "      } else if (false) {"
+before = "    } else if (!c.written && found && !removed.has(c.doc)) {"
+after = "    } else if (false) {"
 
 # Block SB2b (plan docs/plans/2026-12-30-sb2b-sandbox-rest.md, « Mutants »): the rest of the sandbox review on amd64.
 [[mutant]]

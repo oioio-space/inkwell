@@ -25,7 +25,7 @@ func TestBR1StoreFaultLogsAreRateLimited(t *testing.T) {
 		c.conn.push(make([]byte, i%5)) // truncated header of a varying length: no id, no answer
 	}
 	failed := func(c *storeClient, i int) {
-		c.call(bridge.OpPutBlob, []string{fmt.Sprintf("refused-%d.bin", i)}, "")
+		c.call(bridge.OpStoreBlob, []string{fmt.Sprintf("refused-%d.bin", i)}, "")
 	}
 	refused := func(c *storeClient, i int) {
 		path := fmt.Sprintf("../escape-%d", i)
@@ -95,6 +95,6 @@ func TestBR1StoreFaultLogsAreRateLimited(t *testing.T) {
 // br1Failing is a storage whose blob store refuses every path.
 type br1Failing struct{ *fakeStorage }
 
-func (br1Failing) PutBlob(string) ([bridge.HashSize]byte, int64, error) {
+func (br1Failing) StoreBlob(string) ([bridge.HashSize]byte, int64, error) {
 	return [bridge.HashSize]byte{}, 0, errors.New("disk said no")
 }

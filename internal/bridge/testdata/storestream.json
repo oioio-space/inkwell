@@ -219,16 +219,16 @@
     "wireHex": "0000000e0c0001000000020101010101010101010101010101010101010101010101010101010101010101fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe"
   },
   {
-    "name": "put blob op",
+    "name": "store blob op",
     "type": "request",
     "id": 15,
-    "op": "PutBlob",
+    "op": "StoreBlob",
     "key": [
       "img",
       "logo.png"
     ],
     "dataHex": "",
-    "wireHex": "0000000f0d0203696d67086c6f676f2e706e67"
+    "wireHex": "0000000f200203696d67086c6f676f2e706e67"
   },
   {
     "name": "claim text op",

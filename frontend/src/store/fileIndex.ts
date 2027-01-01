@@ -222,17 +222,16 @@ export const MAX_COUNTER = 16;
 export function materialize(doc: IndexDoc | undefined, root?: string, keep: Keep = {}): Placed[] {
   const nodes = nodesOf(doc);
   const byId = new Map(nodes.map((n) => [n.id, n]));
+  const cut = breakers(byId);
   // A path through at most MAX_DEPTH folders; deeper, Go refuses it anyway, so the walk stops
   // there (ED1 round 4, F3: a chain of 10,000 folders costs no more than a deep one).
   const pathOf = (n: Node): { path: string; deep: boolean } => {
     const names = [n.name];
-    const seen = new Set([n.id]);
-    let p = n.parent ? byId.get(n.parent) : undefined;
-    while (p && p.type === "dir" && !seen.has(p.id)) {
+    let p = n.parent && !cut.has(n.id) ? byId.get(n.parent) : undefined;
+    while (p && p.type === "dir") {
       if (names.length > MAX_DEPTH) return { path: names.join("/"), deep: true };
-      seen.add(p.id);
       names.unshift(p.name);
-      p = p.parent ? byId.get(p.parent) : undefined;
+      p = p.parent && !cut.has(p.id) ? byId.get(p.parent) : undefined;
     }
     return { path: names.join("/"), deep: false };
   };
@@ -464,14 +463,91 @@ export function newNodesAt(
   projectId: Uint8Array,
   path: string,
   made: Set<string>,
+  dirs = new Dirs(doc, projectId),
 ): number {
   let n = 1;
   for (const dir of dirsAbove(path)) {
     if (made.has(dir)) continue;
     made.add(dir);
-    if (!doc?.nodes[toHex(dirNodeId(projectId, dir))]) n++;
+    if (dirs.at(dir).isNew) n++;
   }
   return n;
+}
+
+/**
+ * FO-9: whether node `id`, shown at `path`, changed its path in G, renamed or moved: its nominal path is another one.
+ * False for a node G does not show, and for a homonym at the suffixed path G gives it. When the suffix comes from her own
+ * file holding the plain path (ED-14), G alone does not tell it: such a file is still awaited.
+ */
+export function movedFrom(
+  doc: IndexDoc | undefined,
+  root: string | undefined,
+  id: string,
+  path: string,
+): boolean {
+  const at = materialize(doc, root).find((p) => p.node.id === id);
+  return at !== undefined && at.plain !== path && at.path !== path;
+}
+
+/** FO-8: the smallest folder of each cycle, whose parent is ignored: one walk over the folders. */
+function breakers(byId: ReadonlyMap<string, Node>): Set<string> {
+  const cut = new Set<string>();
+  const done = new Set<string>();
+  for (const start of byId.values()) {
+    if (start.type !== "dir" || done.has(start.id)) continue;
+    const walk: string[] = [];
+    const at = new Map<string, number>();
+    let n: Node | undefined = start;
+    while (n && n.type === "dir" && !done.has(n.id) && !at.has(n.id)) {
+      at.set(n.id, walk.length);
+      walk.push(n.id);
+      n = n.parent ? byId.get(n.parent) : undefined;
+    }
+    const from = n && at.get(n.id);
+    if (from !== undefined) cut.add(walk.slice(from).sort()[0] as string);
+    for (const id of walk) done.add(id);
+  }
+  return cut;
+}
+
+/** The most ranks a folder or a blob tries (FO-3). */
+export const MAX_RANKS = 10_000;
+
+/** FO-5: the folders of G by nominal path, the smallest id of each; new ones take FO-2's rank. */
+export class Dirs {
+  readonly #byPath = new Map<string, string>();
+  readonly #made = new Set<string>();
+  constructor(
+    readonly doc: IndexDoc | undefined,
+    readonly projectId: Uint8Array,
+  ) {
+    const byId = new Map(nodesOf(doc).map((n) => [n.id, n]));
+    const cut = breakers(byId);
+    for (const d of byId.values()) {
+      if (d.type !== "dir") continue;
+      const names = [d.name];
+      let p = d.parent && !cut.has(d.id) ? byId.get(d.parent) : undefined;
+      while (p && p.type === "dir" && names.length <= MAX_DEPTH) {
+        names.unshift(p.name);
+        p = p.parent && !cut.has(p.id) ? byId.get(p.parent) : undefined;
+      }
+      const path = names.join("/");
+      if (names.length <= MAX_DEPTH && !this.#byPath.has(path)) this.#byPath.set(path, d.id);
+    }
+  }
+  /** The folder `dir`'s id, and whether G lacks it. */
+  at(dir: string): { id: string; isNew: boolean } {
+    const known = this.#byPath.get(dir);
+    if (known) return { id: known, isNew: this.#made.has(known) };
+    let id = "";
+    for (let r = 1; r <= MAX_RANKS; r++) {
+      id = toHex(dirNodeId(this.projectId, dir, r));
+      if (!Object.hasOwn(this.doc?.nodes ?? {}, id)) break;
+    }
+    this.#byPath.set(dir, id);
+    this.#made.add(id);
+    return { id, isNew: true };
+  }
 }
 
 /** The folder paths above `path`, outermost first. */
@@ -486,21 +562,12 @@ function dirsAbove(path: string): string[] {
  * Makes the folders above `path` in `d` once (their ids derive from their paths; `dirs` memoizes them
  * for one change): the file's name and its parent's id.
  */
-function parentOf(
-  d: IndexDoc,
-  projectId: Uint8Array,
-  dirs: Map<string, string>,
-  path: string,
-): { name: string; parent: string | null } {
+function parentOf(d: IndexDoc, dirs: Dirs, path: string): { name: string; parent: string | null } {
   const parts = path.split("/");
   let parent: string | null = null;
   for (let i = 0; i < parts.length - 1; i++) {
     const dir = parts.slice(0, i + 1).join("/");
-    let id = dirs.get(dir);
-    if (id === undefined) {
-      id = toHex(dirNodeId(projectId, dir));
-      dirs.set(dir, id);
-    }
+    const { id } = dirs.at(dir);
     if (!d.nodes[id])
       d.nodes[id] = {
         type: new A.ImmutableString("dir"),
@@ -531,10 +598,10 @@ export function writeNodes(
   claim: DeviceClaim,
 ): void {
   const message = claimMessage(claim);
+  const dirs = new Dirs(index.doc(), projectId);
   const write = (t: readonly NewTextNode[], b: readonly NewBlobNode[]) =>
     index.change(
       (d) => {
-        const dirs = new Map<string, string>();
         // A node of `type` at `path`: its folders first (made once), then itself unless it is there.
         const put = (
           path: string,
@@ -542,7 +609,7 @@ export function writeNodes(
           type: string,
           keys: Pick<IndexNode, "url" | "content">,
         ) => {
-          const { name, parent } = parentOf(d, projectId, dirs, path);
+          const { name, parent } = parentOf(d, dirs, path);
           if (d.nodes[nodeId]) return;
           d.nodes[nodeId] = {
             type: new A.ImmutableString(type),
@@ -575,8 +642,7 @@ export function writeNodes(
   const made = new Set<string>(); // folder paths an earlier node of this pass makes, or G holds already
   const cost = (path: string, nodeId: string): number => {
     let ops = doc.nodes[nodeId] ? 0 : OPS_PER_NODE;
-    for (const dir of dirsAbove(path))
-      if (!made.has(dir) && !doc.nodes[toHex(dirNodeId(projectId, dir))]) ops += OPS_PER_DIR;
+    for (const dir of dirsAbove(path)) if (!made.has(dir) && dirs.at(dir).isNew) ops += OPS_PER_DIR;
     return ops;
   };
   const take = (path: string, nodeId: string): number => {
@@ -657,4 +723,12 @@ export function writeContent(
     { message: claimMessage(claim) },
   );
   return wrote;
+}
+
+/** Writes the name of the node `nodeId` (FM1c-3's rename). */
+export function renameNode(index: DocHandle<IndexDoc>, nodeId: string, name: string): void {
+  index.change((d) => {
+    const n = Object.hasOwn(d.nodes, nodeId) ? d.nodes[nodeId] : undefined;
+    if (n) n.name = new A.ImmutableString(name);
+  });
 }

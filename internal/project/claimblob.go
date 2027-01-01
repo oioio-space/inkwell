@@ -116,6 +116,14 @@ func (p *Project) claimBlob(rel, sum, identity string, read fs.FileInfo, replace
 	return p.record(rel, current, nil)
 }
 
+// StillAsRead reports whether the stat of rel still shows the file read describes, by the rule a claim trusts a
+// reading without reading again ([readStatTrusted]).
+func (p *Project) StillAsRead(rel string, read fs.FileInfo) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return readStatTrusted(p.statOf(rel), read, statTimeOf(read))
+}
+
 // readStatTrusted reports whether the stat before of a file, taken under the lock, shows the file as read (the stat
 // read taken as it was opened) so that the bytes read need no second read: the same size, modification time and
 // change time, the change time known, and the modification time strictly older than statTime, the time just before

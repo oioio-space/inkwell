@@ -70,10 +70,11 @@ func (c *referenceCase) blobContent() error {
 // blobNodeID checks the identifier of a blob node (spec §4.10.2, BN-2) from the inputs of a decoded `content`.
 func (c *referenceCase) blobNodeID() error {
 	var in struct {
-		ProjectIDHex string `json:"project_id_hex"`
-		HashHex      string `json:"hash_hex"`
-		Size         int64  `json:"size"`
-		Path         string `json:"path"`
+		ProjectIDHex string  `json:"project_id_hex"`
+		HashHex      string  `json:"hash_hex"`
+		Size         int64   `json:"size"`
+		Path         string  `json:"path"`
+		Rank         *uint32 `json:"rank"`
 	}
 	if err := c.vector.Decode("context", &in); err != nil {
 		return fmt.Errorf("context: %w", err)
@@ -89,7 +90,7 @@ func (c *referenceCase) blobNodeID() error {
 	if err != nil {
 		return c.blobRefusal("#blob-node-id-hash")
 	}
-	id, err := blob.NodeID(project, blob.Content{Hash: hash, Size: in.Size}, in.Path)
+	id, err := blob.NodeIDAt(project, blob.Content{Hash: hash, Size: in.Size}, in.Path, rankOf(in.Rank))
 	if err != nil {
 		ce, ok := errors.AsType[*blob.ContentError](err)
 		if !ok {
@@ -122,4 +123,12 @@ func (c *referenceCase) expectReason(reason string) error {
 		return fmt.Errorf("expectation reason: got %s, want %s", reason, want)
 	}
 	return nil
+}
+
+// rankOf reads the context « rank » of a case: 1 when the case has none (FO-1).
+func rankOf(r *uint32) uint32 {
+	if r == nil {
+		return 1
+	}
+	return *r
 }

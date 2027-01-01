@@ -69,7 +69,7 @@ it("FM1b1-T5 BN-4 a malformed blob node (text, number, null, absent, upper-case 
   await until(net, all, () => blobNodesOf(b).length, bad.length);
   expect(
     a.disk.log
-      .filter(([op]) => op === "putBlob")
+      .filter(([op]) => op === "claimBlob")
       .map(([, p]) => p)
       .sort(),
   ).toEqual(bad.map(([name]) => name).sort());

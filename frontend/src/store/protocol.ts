@@ -92,6 +92,8 @@ export const Op = {
   BlobsHeld: 30,
   /** The dry run of « Resynchroniser » on the file or folder `key` (FM1a5): {@link encodeLiftPreview}'s data. */
   LiftPreview: 31,
+  StoreBlob: 32,
+  ClaimBlob: 33,
 } as const;
 export type Op = (typeof Op)[keyof typeof Op];
 
@@ -178,6 +180,8 @@ const PATH_OPS: ReadonlySet<number> = new Set([
   Op.SetAside,
   Op.SetOptOut,
   Op.LiftPreview,
+  Op.StoreBlob,
+  Op.ClaimBlob,
   Op.MarkNodeWritten,
   Op.SettleClaim,
   Op.WriteBack,
@@ -451,8 +455,19 @@ export function encodePutBlob(replace?: string, ifBase?: string): Uint8Array {
   ]);
 }
 
+/** ClaimBlob's data (FO-6): the node id (16), the hash (32), the size (u64). */
+export function encodeClaimBlob(nodeId: string, hash: string, size: number): Uint8Array {
+  if (!NODE_ID.test(nodeId)) throw new ProtocolError("bad node id");
+  if (!Number.isSafeInteger(size) || size < 0) throw new ProtocolError("bad size");
+  const out = new Uint8Array(56);
+  out.set(fromHex(nodeId));
+  out.set(hashBytes(hash, "hash"), 16);
+  new DataView(out.buffer).setBigUint64(48, BigInt(size));
+  return out;
+}
+
 /** How a claim ended, as Go's SettleClaim takes it (internal/project `SettleOutcome`). */
-export const Settle = { attested: 1, released: 2, retired: 3 } as const;
+export const Settle = { attested: 1, released: 2, retired: 3, taken: 4 } as const;
 export type Settle = keyof typeof Settle;
 
 /** The data of a SettleClaim request: the outcome byte, then the documentId. */

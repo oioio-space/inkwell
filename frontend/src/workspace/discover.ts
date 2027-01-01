@@ -27,7 +27,9 @@ export type NotSharedReason =
   /** Go published it once and it was removed; its bytes are unchanged (FD-4). */
   | "retired"
   /** A node of G has no free name under a folder rule of this device (FD-6). */
-  | "folder";
+  | "folder"
+  /** FO-3: too many ranks taken, or no time left to find a free one. */
+  | "ranks";
 
 /** A file left out, and why. */
 export interface NotShared {

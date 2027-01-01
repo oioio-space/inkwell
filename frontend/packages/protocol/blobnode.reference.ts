@@ -45,6 +45,7 @@ export function blobReference(v: Vector): void {
         String(c.hash_hex),
         Number(c.size),
         String(c.path),
+        c.rank === undefined ? 1 : Number(c.rank),
       );
       assert(v.verdict === "accept", "made an id the vector rejects");
       assert(id === e.node_id, `node id ${id}`);

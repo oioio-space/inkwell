@@ -10,6 +10,7 @@ import (
 
 	"github.com/oioio-space/inkwell/internal/bridge"
 	"github.com/oioio-space/inkwell/internal/project"
+	"github.com/oioio-space/inkwell/protocol/blob"
 )
 
 // ClaimText records what the webview claimed, for the fake storage of the store stream tests.
@@ -159,9 +160,11 @@ func (p projectTree) SetTree(entries []project.TreeEntry) ([]project.Rejection, 
 
 func (projectTree) SetReferenced([][bridge.HashSize]byte) error { return nil }
 
-func (projectTree) PutBlob(string) ([bridge.HashSize]byte, int64, error) {
+func (projectTree) StoreBlob(string) ([bridge.HashSize]byte, int64, error) {
 	return [bridge.HashSize]byte{}, 0, errors.ErrUnsupported
 }
+
+func (projectTree) ClaimStoredBlob(string, string, blob.Content) error { return errors.ErrUnsupported }
 
 // ED-3, ED-7, ED-9 through the store stream on a real project: the webview claims a user's CRLF
 // file, sends a tree listing it as a text node, writes the document's text, and the disk holds

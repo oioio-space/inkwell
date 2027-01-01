@@ -8,6 +8,7 @@ import {
   blobSizeFault,
   fileActor,
   fromHex,
+  parseBlobContent,
   splitBlobClaimIdentity,
   toHex,
   tryParseBlobContent,
@@ -17,7 +18,7 @@ import { headingWatch } from "../history/normalize";
 import { type Author, authorBook, type Directory } from "../history/people";
 import { type HDoc, OUTSIDE_MESSAGE } from "../history/types";
 import { MAX_TEXT_NODES } from "../net/admission";
-import { type AdmittedSet, documentIdOf, pullAdmitted } from "../net/scope";
+import { type AdmittedSet, documentIdOf, documentOf, pullAdmitted } from "../net/scope";
 import { remember } from "../store/bounded";
 import {
   detachedHandle,
@@ -33,11 +34,13 @@ import {
   contentOf,
   createdByMine,
   creatorOf,
+  Dirs,
   derivedFileIds,
   documentIdsOf,
   entryPath,
   type Keep,
   MAIN_PATH,
+  MAX_RANKS,
   materialize,
   type NewBlobNode,
   type NewTextNode,
@@ -51,6 +54,7 @@ import {
 import type { LiftPlan, ProjectFile } from "../store/files";
 import { type Follower, Followers } from "../store/follow";
 import {
+  type ClaimBlobResult,
   ExternalEditError,
   isUnsafeFolder,
   type PutBlobResult,
@@ -68,10 +72,10 @@ import {
   isOwnGenesisHash,
   openGenesis,
   type StoredDocs,
-  seedGenesis,
   textOf,
 } from "../store/genesis";
-import { parseRecord } from "../store/jsonRecord";
+import { holdsHeads } from "../store/heads";
+import type { JournalStorage } from "../store/journal";
 import { MAX_EDITABLE_CHARS } from "../store/limits";
 import { fold } from "../store/names";
 import { afterPaintIdle, type Idle, type MakeDoc, PendingText } from "../store/pendingText";
@@ -91,6 +95,8 @@ import {
   type NotSharedReason,
 } from "./discover";
 import { covers as ruleCovers } from "./optoutScope";
+import { copyKey, KEPT, type Kept, keptOf, SafetyCopies } from "./outbox";
+import { breathe, SearchClock, saltOf, TEXT_RANKS } from "./ranks";
 import { type BlobVersionRecord, UrlHistory } from "./urlHistory";
 
 /**
@@ -108,6 +114,7 @@ import { type BlobVersionRecord, UrlHistory } from "./urlHistory";
 
 /** What FileDocs asks of Go, through the store stream. */
 export interface FileDisk extends SyncStorage, ProjectionSink {
+  setSyncPoint(name: string, point: string): Promise<void>;
   /** Any listed file of the project as text (UTF-8, LF), owned or not; undefined if absent. */
   readText(path: string): Promise<string | undefined>;
   /** The paths of the project's files. */
@@ -152,6 +159,10 @@ export interface FileDisk extends SyncStorage, ProjectionSink {
    * claim writes `content` only over that base, also when a restart resumes it.
    */
   putBlob(path: string, replace?: string, ifBase?: string): Promise<PutBlobResult>;
+  /** FO-6, request 1: Go stores the file and claims nothing. */
+  storeBlob(path: string): Promise<PutBlobResult>;
+  /** FO-6, request 2: Go claims the path under `nodeId` for the stored bytes. */
+  claimBlob(path: string, nodeId: string, hash: string, size: number): Promise<ClaimBlobResult>;
   /** BlobState (BN-5, BN-10): what the file at the blob path `path` is, and the SHA-256 of its bytes. */
   blobState(path: string): Promise<{ state: BlobState; sum: Uint8Array; base?: Uint8Array }>;
   /** SetReferenced (BN-3): the hashes G refers to, so Go's collector keeps their blobs. */
@@ -239,12 +250,8 @@ export const ORPHANS_PURGED = ["inkwell-op1-orphans-purged"];
  * reach the storage and removed with it; a start reads this prefix, never a listing of the store.
  */
 export const HELD_MARK = "inkwell-op1r-held";
-/**
- * FM1b-4b: the outbox of the keystrokes no document may keep, `[KEPT, id, h]` → a {@link Kept} record, in the storage
- * alone: `id` is the document they came from, `h` the SHA-256 of its heads then. Never a document id (FD-11).
- */
-export const KEPT = "inkwell-fm1b4b-kept";
-/** What her file at `path` should hold instead of `read`: keystrokes waiting for a write (FD-4, FD-11). */
+export { KEPT } from "./outbox";
+
 /**
  * Why Go refused a tree entry, as the webview records it (ED1 round 4): Go's reason, except that `excluded` at the
  * node's own plain path is `ruledPlain`: her rule keeps her own file there (FD-6), where elsewhere the node has no
@@ -252,11 +259,9 @@ export const KEPT = "inkwell-fm1b4b-kept";
  */
 type Refused = Refusal["reason"] | "ruledPlain";
 
-interface Kept {
-  path: string;
-  read: string;
-  text: string;
-}
+/** A file shown on its text, its document not built yet; `read` is the text it opened on, `id` this opening's own. */
+type Waiting = { id: string; path: string; read: string; pt: PendingText<FileDoc> };
+
 /** The storage key that says this device scanned once for the copies stored before the marks existed (OP1r). */
 export const LEFTOVERS_SCANNED = ["inkwell-op1r-scanned"];
 
@@ -275,7 +280,7 @@ export type AsideAnswer = { outcome: Exclude<AsideOutcome, "moved"> | "failed"; 
 /** What the person is told about one file, as a banner (never a toast: ED-14, ED-17). */
 export type FileBanner =
   /** ED-13: a file not yet published opens read-only at a bound. */
-  | { kind: "bound"; path: string; bound: "nodes" | "chars" }
+  | { kind: "bound"; path: string; bound: "nodes" | "chars" | "ranks" }
   /**
    * ED-14: her own file keeps `path`; the winning node is shown at `theirs`. `aside` says why Go did
    * not move her file aside when « Prendre la leur » was chosen (`failed`: an error), and where.
@@ -301,6 +306,8 @@ export type FileBanner =
   | { kind: "unsafe"; path: string }
   /** ED-17: a reader edited the file outside the app; `kept` once « Garder ma version » was chosen. */
   | { kind: "diverged"; path: string; kept: boolean; canShare: boolean }
+  /** FO-9: her text, of the file at `path` she had not shared, is in the document of a node now shown at `at`. */
+  | { kind: "elsewhere"; path: string; at: string }
   /** A node of G names a document that is not a file document (`{text: string}`): never projected. */
   | { kind: "invalid"; path: string }
   /** A node's path is one Go refuses (not portable, or colliding as a folder): never written here. */
@@ -366,6 +373,8 @@ export interface FileDocsOptions {
   ensure?: (id: string) => void;
   /** What is stored on this device: a document stored here opens with what it holds (ED1-C1). */
   storage?: FileStorage;
+  /** The tab's session storage, which a reload keeps (FO-3). */
+  session?: JournalStorage;
   /**
    * A file's document was seeded here from its genesis (OP1): `heads`, the genesis, are derivable
    * from its text, so what is only viewed is never journaled (store/journal.ts).
@@ -377,6 +386,8 @@ export interface FileDocsOptions {
   idle?: Idle;
   /** ED-13's character bound; {@link MAX_FILE_CHARS} unless a test lowers it. */
   maxChars?: number;
+  /** FO-3: the clock (ms) that bounds a search of ranks. */
+  now?: () => number;
   /** The page's followed files (main.typ's among them); a FileDocs of its own when absent. */
   followers?: Followers;
   /**
@@ -425,8 +436,14 @@ interface Opened {
   point: string;
   /** `aside` while Go moves her file away (« Prendre la leur »): no keystroke publishes it. */
   stage: "idle" | "claim" | "node" | "aside";
+  /** The view it was built for, whose waiting keystrokes land in it next. */
+  view: PendingText<FileDoc> | undefined;
   off: () => void;
 }
+
+/** Whether she typed in the opened file `o`: in its document, or in its view, about to land there. */
+const typedIn = (o: Opened): boolean =>
+  (o.view?.waiting ?? 0) > 0 || textOf(o.handle.doc()) !== o.read;
 
 /** What every publication holds: the file's path, and whether its claim is Go's already. */
 interface PubBase {
@@ -452,7 +469,7 @@ interface TextPub extends PubBase {
   abandon?: () => Promise<void>;
 }
 
-/** What PutBlob answered, and what the node and the claim are made of (BN-2, BN-3). */
+/** What StoreBlob answered, and what the node and the claim are made of (BN-2, BN-3). */
 interface BlobInfo {
   content: BlobContent;
   /** The node's id: `blobNodeId` of the file's hash, size and path. */
@@ -461,11 +478,13 @@ interface BlobInfo {
   identity: string;
 }
 
-/** What a publication takes of one blob file: a discovery's, claimed by PutBlob (BN-3, BN-6). */
+/** What a publication takes of one blob file: a discovery's, claimed by ClaimBlob (BN-3, BN-6). */
 interface BlobPub extends PubBase {
   kind: "blob";
-  /** Set once Go took the file (a resumed publication called PutBlob itself). */
+  /** Set once Go took the file (a resumed publication called ClaimBlob itself). */
   info?: BlobInfo;
+  /** FO-3: the time its pass has for searches. */
+  clock?: SearchClock;
 }
 
 type PubItem = TextPub | BlobPub;
@@ -478,11 +497,30 @@ const isReported = (reason: string): reason is NotSharedReason => REPORTED.has(r
 const claimDoc = (it: PubItem): string =>
   it.kind === "blob" ? (it.info as BlobInfo).identity : it.genesis.documentId;
 
-/** BN-2, BN-3: the node and the claim of the file `path` that PutBlob stored (`hash`, `size`). */
-function blobInfoOf(projectId: Uint8Array, path: string, hash: Uint8Array, size: number): BlobInfo {
+/** BN-2, BN-3: the node and the claim of the file `path` that StoreBlob stored (`hash`, `size`). */
+function blobInfoOf(
+  projectId: Uint8Array,
+  path: string,
+  hash: Uint8Array,
+  size: number,
+  rank = 1,
+): BlobInfo {
   const content = { hash: toHex(hash), size };
-  const nodeId = blobNodeId(projectId, content.hash, size, path);
+  const nodeId = blobNodeId(projectId, content.hash, size, path, rank);
   return { content, nodeId, identity: blobClaimIdentity(nodeId, blobContentString(content)) };
+}
+
+/** The file document `id` as its genesis change left it; undefined when `doc` does not hold that change. */
+function atGenesis(
+  projectId: Uint8Array,
+  doc: A.Doc<FileDoc>,
+  id: string,
+): A.Doc<FileDoc & { salt?: unknown }> | undefined {
+  for (const c of A.getAllChanges(doc)) {
+    const root = A.decodeChange(c);
+    if (isFileGenesis(projectId, id, root)) return A.view(doc, [root.hash as string]);
+  }
+  return undefined;
 }
 
 /**
@@ -495,19 +533,33 @@ function genesisTextOf(
   doc: A.Doc<FileDoc>,
   id: string,
 ): string | undefined {
-  for (const c of A.getAllChanges(doc)) {
-    const root = A.decodeChange(c);
-    if (!isFileGenesis(projectId, id, root)) continue;
-    const at = A.view(doc, [root.hash as string]);
-    return at.origin?.toString() === path ? textOf(at) : undefined;
-  }
-  return undefined;
+  const at = atGenesis(projectId, doc, id);
+  return at?.origin?.toString() === path ? textOf(at) : undefined;
+}
+
+/** FO-4: the genesis of the document `id`, read from it, when its text is `text`. */
+function genesisOf(
+  projectId: Uint8Array,
+  doc: A.Doc<FileDoc>,
+  id: string,
+  text: string,
+): FileGenesis | undefined {
+  const at = atGenesis(projectId, doc, id);
+  if (!at || textOf(at) !== text) return undefined;
+  const salt = at.salt === undefined ? undefined : String(at.salt);
+  return fileGenesis(projectId, String(at.origin), text, salt);
 }
 
 /** The document of `genesis` with its text replaced by `typed`: a detached copy, in memory only. */
 function typedFrom(genesis: FileGenesis, typed: string): A.Doc<FileDoc> {
   return A.change(A.load<FileDoc>(A.save(genesis.doc)), (d) => A.updateText(d, ["text"], typed));
 }
+
+/** FO-4's order among nodes given by id: those that keep their name, then the others. */
+const nameKept = (nodes: readonly Placed[]): Placed[] => [
+  ...nodes.filter((p) => !p.homonym),
+  ...nodes.filter((p) => p.homonym),
+];
 
 /** Whether `doc` holds the genesis `genesis` alone: nothing typed in it. */
 function onlyGenesis(doc: A.Doc<FileDoc>, genesis: { hash: string }): boolean {
@@ -524,14 +576,21 @@ function replayOf(projectId: Uint8Array, kept: Kept): Replay {
   return { kept, genesis, doc: typedFrom(genesis, kept.text) };
 }
 
+/** What G shows of its nodes: the text nodes by document, every node by id, and each document a node names. */
+type Standings = {
+  byDoc: Map<string, Placed[]>;
+  byId: Map<string, Placed>;
+  named: ReadonlySet<string>;
+};
 /** How a claim ended: made, tried again later, or refused by Go (`reason` for the banner). */
 type ClaimResult = { ok: true } | { ok: false; refused?: true; reason?: NotSharedReason };
 
 const utf8 = new TextEncoder();
-const fromUtf8 = new TextDecoder();
 
 /** The document a node's url names ("" for none), by the one id parser (K5). */
 const idOf = (url: string): string => documentIdOf(url) ?? "";
+/** The node id derived from the document `id` (ADR 0047), "" for what is not one. */
+const nodeIdOf = (id: string): string => documentOf(`automerge:${id}`)?.nodeId ?? "";
 
 /** ED-14: the tag of the name Go gives her file set aside, « notes (ma version).md ». */
 const ASIDE_TAG = "ma version";
@@ -650,25 +709,18 @@ function outsideText(doc: A.Doc<FileDoc>): string | undefined {
   return tips.length > 0 ? textOf(A.view(doc, tips)) : undefined;
 }
 
-/** A record of the outbox, or undefined for bytes that are not one. */
-function keptOf(data: Uint8Array | undefined): Kept | undefined {
-  // A non-fatal decoder never throws: damaged bytes read as text that is not a record.
-  const k = parseRecord(fromUtf8.decode(data));
-  return typeof k?.path === "string" && typeof k.read === "string" && typeof k.text === "string"
-    ? { path: k.path, read: k.read, text: k.text }
-    : undefined;
-}
-
 export class FileDocs {
   readonly #o: FileDocsOptions;
+  /** FO-3: the safety copies of the page that goes. */
+  readonly #safety: SafetyCopies;
   #index: DocHandle<IndexDoc> | undefined;
   /** Published documents bound to a path here, by url. */
   #bound = new Map<string, Bound>();
   /** The unpublished copies marked this session (OP1r): each mark is saved once while it stands. */
   readonly #marked = new Set<string>();
   #opened: Opened | undefined;
-  /** The file shown on its text, its document not built yet (OP1); `read` is the text it opened on. */
-  #pending: { path: string; read: string; pt: PendingText<FileDoc> } | undefined;
+  /** The file shown on its text, its document not built yet (OP1). */
+  #pending: Waiting | undefined;
   /**
    * Go's refusals of tree entries, facts it reported (ED1 round 4): by url, the node's plain path
    * then and each refused path with its reason. They hold while the node's plain path is the same
@@ -733,7 +785,9 @@ export class FileDocs {
     heads: undefined,
     hashes: undefined,
   };
-  #bounds = new Map<string, "nodes" | "chars">();
+  #bounds = new Map<string, "nodes" | "chars" | "ranks">();
+  /** The text for which each file past « ranks » found none. */
+  #rankless = new Map<string, string>();
   #chain: Promise<void> = Promise.resolve();
   #started: () => void = () => {};
   /**
@@ -772,11 +826,16 @@ export class FileDocs {
     this.#o = options;
     this.#followers = options.followers ?? new Followers();
     this.#actors = options.actors ?? mineInMemory();
+    this.#safety = new SafetyCopies(options.projectId, options.session, {
+      save: (key, kept) => this.#keep(key, kept),
+      remove: async (key) => options.storage?.removeRange(key),
+    });
   }
 
   /** Starts following G: its text nodes are admitted, loaded, projected (ED-4, ED-6, ED-7). */
   start(index: DocHandle<IndexDoc>): void {
     this.#index = index;
+    this.#safety.restore();
     const changed = () => this.#treeDueSoon();
     index.on("change", changed);
     this.#offIndex = () => index.off("change", changed);
@@ -828,23 +887,33 @@ export class FileDocs {
       await this.#recoverLeft(listing.filter((f) => f.optOut || f.owned));
       await storage.save(LEFTOVERS_SCANNED, new Uint8Array([1]));
     }
+    await this.#settleCopies(storage);
     await this.#recoverMarked(storage, byPath);
     await this.#replayKept(storage, byPath);
   }
 
   /**
    * FD-4 (OP1r, FM1b-4b): each marked copy a crash left becomes kept keystrokes, taken by its own genesis whatever her
-   * file became since; one whose file is no longer listed waits (→ FM1c). A copy the repo holds is skipped, its mark
-   * kept (a live unpublished copy keeps its write-ahead mark); {@link #retire} guards admission.
+   * file became since; one whose file is no longer listed waits (→ FM1c). A copy a view already shows
+   * is skipped, its mark kept; one the tab's journal brought back into the repo (store/journal.ts) is judged as the
+   * others, now: left to a later start, it would come after what this page writes in the file.
    */
   async #recoverMarked(
     storage: FileStorage,
     byPath: ReadonlyMap<string, ProjectFile>,
   ): Promise<void> {
+    const clock = this.#clock();
     for (const { key } of await storage.loadRange([HELD_MARK]).catch(() => [])) {
       const id = key[1];
-      if (key.length !== 2 || id === undefined || Object.hasOwn(this.#o.repo.handles, id)) continue;
-      const doc = await this.#readStored(id);
+      if (key.length !== 2 || id === undefined) continue;
+      if (this.#o.admitted.has(id)) {
+        await this.#tellCopy(id);
+        continue;
+      }
+      this.#copies.add(id);
+      const held = this.#o.repo.handles[id as DocumentId] as DocHandle<FileDoc> | undefined;
+      if (held && (!held.isReady() || this.#opened?.genesis.documentId === id)) continue;
+      const doc = held ? (held.doc() as A.Doc<FileDoc>) : await this.#readStored(id);
       if (!doc) {
         await this.#unmark(id);
         continue;
@@ -853,10 +922,20 @@ export class FileDocs {
       const f = origin === undefined ? undefined : byPath.get(origin);
       const genesisText = f && genesisTextOf(this.#o.projectId, f.path, doc, id);
       if (!f || genesisText === undefined) continue;
-      // A copy whose file still holds its genesis goes to FD-4's pass, unless a crash left its record already.
-      const pass = !f.owned && !f.optOut && (await this.#textAt(f.path)) === genesisText;
+      // A copy the pass will publish goes to it, unless a crash left its record already: its file still holds its
+      // genesis, no node is at its path, and its id is the rank G gives. The others' keystrokes go back to the file.
+      const pass =
+        !f.owned &&
+        !f.optOut &&
+        !this.#materialize(this.#index?.doc()).some((p) => p.key === fold(f.path)) &&
+        (await this.#textAt(f.path)) === genesisText &&
+        (await this.#isRank(f.path, genesisText, id, clock));
       if (pass && !(await storage.load(await keptKey(id, doc)))) continue;
-      await this.#retire(f.path, id, genesisText, doc);
+      const genesis = held && genesisOf(this.#o.projectId, doc, id, genesisText);
+      if (genesis) {
+        await this.#returnToFile(f.path, held, outsideText(doc) ?? genesisText, genesis);
+        await this.#dropDoc(id as DocumentId);
+      } else await this.#retire(f.path, id, genesisText, doc);
     }
   }
 
@@ -920,22 +999,32 @@ export class FileDocs {
 
   /**
    * Marks the unpublished file copy `id` before it can reach the storage (OP1r, plan §5): once per id while its mark
-   * stands, never for a document G admits.
+   * stands, never for a document G admits, unless it says again after a restart where her text is (`told`, FO-9).
    */
-  async #mark(id: string): Promise<void> {
+  async #mark(id: string, told = false): Promise<void> {
     const storage = this.#o.storage;
-    if (!storage || this.#marked.has(id) || this.#o.admitted.has(id)) return;
+    if (!storage || this.#marked.has(id) || (!told && this.#o.admitted.has(id))) return;
     await storage.save([HELD_MARK, id], new Uint8Array());
     this.#marked.add(id);
   }
 
-  /** Removes the mark of `id`: its copy left the storage, or G admits it. */
+  /**
+   * Removes the mark of `id`: its copy left the storage, or G names it. In that case once G is stored (FD-4): a crash
+   * before would leave a document no node and no mark tells, with what she typed in it.
+   */
   async #unmark(id: string): Promise<void> {
+    if (this.#o.admitted.has(id)) await this.#indexStored();
     this.#marked.delete(id);
     await this.#o.storage?.removeRange([HELD_MARK, id]).catch(() => {});
   }
 
+  /** FD-4: what told of a file before G did (Go's claim, a mark) leaves once the G that names it is stored. */
+  async #indexStored(): Promise<void> {
+    if (this.#index) await this.#o.repo.flush([this.#index.documentId]);
+  }
+
   stop(): void {
+    this.writeNow();
     this.#stopped = true;
     this.#treeJob = undefined; // a reconciliation still running must not end the next project's « tree due » (AR-6)
     this.#undo?.life.end();
@@ -953,6 +1042,16 @@ export class FileDocs {
       if (b.follower) this.#followers.unfollow(b.follower);
     }
     for (const id of [...this.#finding.keys()]) this.#found(id);
+  }
+
+  /** Runs `job` in the queue, for its result or its failure. */
+  async #queued<T>(job: () => Promise<T>): Promise<T> {
+    let done: Promise<T> | undefined;
+    await this.#enqueue(async () => {
+      done = job();
+      await done.catch(() => {});
+    });
+    return done as Promise<T>;
   }
 
   /** Runs after the jobs already queued: the reconciliations and publications, one at a time. */
@@ -1042,6 +1141,10 @@ export class FileDocs {
       });
     for (const path of this.#unsafe) out.push({ kind: "unsafe", path });
     for (const [path, d] of this.#diverged) out.push({ kind: "diverged", path, ...d });
+    for (const [path, id] of this.#elsewhere) {
+      const at = this.#shownPath(id);
+      if (at !== undefined && at !== path) out.push({ kind: "elsewhere", path, at });
+    }
     for (const path of this.#invalid) out.push({ kind: "invalid", path });
     for (const path of this.#unnamed) out.push({ kind: "unnamed", path });
     // FD-8, item 8: a file whose node G grew past ED-13's target after it was published is listed too.
@@ -1053,6 +1156,77 @@ export class FileDocs {
     const left = [...this.#notShared, ...this.#folded, ...past];
     if (left.length > 0) out.push({ kind: "notShared", path: "", files: left });
     return out;
+  }
+
+  /** FO-9: her unshared path → the document of a node elsewhere that holds what she typed there. */
+  #elsewhere = new Map<string, string>();
+  /** The marked copies a crash left that G does not hold yet, judged when it does ({@link #tellCopy}). */
+  #copies = new Set<string>();
+
+  /** Where the document `id` is shown here, else the name G gives it. */
+  #shownPath(id: string): string | undefined {
+    for (const b of this.#bound.values()) if (idOf(b.url) === id && b.path) return b.path;
+    return this.#standings(this.#index?.doc()).byDoc.get(id)?.[0]?.plain;
+  }
+
+  /** The node of the document `id`: of several, FO-4's first. */
+  #nodeOfDoc(id: string): string | undefined {
+    return this.#standings(this.#index?.doc()).byDoc.get(id)?.[0]?.node.id;
+  }
+
+  /** FO-9: she read where her text is; a restart no longer says it. */
+  async dismissElsewhere(path: string): Promise<void> {
+    const id = this.#elsewhere.get(path);
+    this.#elsewhere.delete(path);
+    this.#o.onChange?.();
+    if (id !== undefined) await this.#unmark(id);
+  }
+
+  /** FO-9: the view of the file `o`, not shared, is now the one of a node; said when that node is elsewhere. */
+  #followed(o: Opened): void {
+    const { nodeId, documentId } = o.genesis;
+    const typed = typedIn(o);
+    if (this.#standing(o.path, nodeId, documentId) === "elsewhere")
+      void this.#tellElsewhere(o.path, documentId, typed);
+    else if (typed) this.#copies.add(documentId); // told if that node leaves before her file is it
+    // Nothing typed: a restart has nothing of hers to tell.
+    if (!typed) void this.#unmark(documentId);
+  }
+
+  /** FO-9: says where the file `path` is now; with keystrokes of hers, a mark says it again after a restart. */
+  async #tellElsewhere(path: string, id: string, typed: boolean): Promise<void> {
+    this.#elsewhere.set(path, id);
+    this.#o.onChange?.();
+    if (typed) await this.#mark(id, true).catch(() => {});
+  }
+
+  /** FO-9, FD-4: a copy a crash left whose document G holds now: told until she closes the banner, if she typed. */
+  async #tellCopy(id: string): Promise<void> {
+    const handle = Object.hasOwn(this.#o.repo.handles, id)
+      ? this.#o.repo.handles[id as DocumentId]
+      : undefined;
+    const doc = handle?.isReady() ? (handle.doc() as A.Doc<FileDoc>) : await this.#readStored(id);
+    const path = doc?.origin?.toString();
+    const typed = doc && path && genesisTextOf(this.#o.projectId, path, doc, id) !== textOf(doc);
+    const is = typed && this.#standing(path, nodeIdOf(id), id);
+    const at = [...this.#bound.values()].find((b) => idOf(b.url) === id)?.path;
+    if (
+      is === "here" &&
+      path !== undefined &&
+      at !== path &&
+      !(at === undefined && (await this.#o.disk.owned(path)))
+    ) {
+      this.#copies.add(id); // her file is not that node yet, or stays beside it: a rename may still come
+      return;
+    }
+    this.#copies.delete(id);
+    if (typed && is === "elsewhere") await this.#tellElsewhere(path, id, true);
+    else await this.#unmark(id);
+  }
+
+  /** The node of G whose document is `url`, once bound here (FO-9: the view of a file just followed). */
+  nodeOfUrl(url: string | undefined): string | undefined {
+    return (url && this.#bound.get(url)?.nodeId) || undefined;
   }
 
   /** The node of G whose document is bound at `path`, once published (K1's `node`). */
@@ -1116,6 +1290,8 @@ export class FileDocs {
     // first open of a page reads it. Never a wait after the view of the previous file was left: the
     // build of its document could end meanwhile, and the swap below would close it with its edit.
     if (!this.#optedOutAt) await this.#listOptOuts();
+    // Judged here for the same reason: at a bound, a file that is a node's is searched for (FO-4).
+    const bound = await this.#boundAt(path, text);
     this.current = path;
     if (this.#pending?.path !== path) this.#leavePending();
     const held = [...this.#bound.values()].find((b) => b.path === path);
@@ -1140,12 +1316,13 @@ export class FileDocs {
     }
     // The opened file again: the same view, unless the disk changed and nothing was typed in it.
     const o = this.#opened;
-    if (o?.path === path && (o.read === text || textOf(o.handle.doc()) !== o.read))
+    if (o?.path === path && (o.read === text || typedIn(o)))
       return { path, handle: o.handle, readOnly: this.#o.locked() };
     const p = this.#pending;
     if (p?.path === path && (p.read === text || p.pt.waiting > 0))
       return { path, pending: p.pt, readOnly: this.#o.locked() };
-    const bound = this.#boundOf(path, text);
+    if (this.#bounds.get(path) === "ranks" && this.#rankless.get(path) === text)
+      return { path, text, readOnly: true };
     if (bound) {
       this.#bounds.set(path, bound);
       this.#o.onChange?.();
@@ -1155,10 +1332,12 @@ export class FileDocs {
     if (this.#opened?.path !== path) this.#close();
     this.#leavePending();
     const holder: { pt?: PendingText<FileDoc> } = {};
-    const make: MakeDoc<FileDoc> = (wait) => this.#make(path, text, wait, () => holder.pt);
+    const id = toHex(crypto.getRandomValues(new Uint8Array(16)));
+    const make = this.#builder(path, text, id, () => holder.pt);
     const pt = new PendingText<FileDoc>(text, make, this.#o.idle, this.#o.dwellMs);
     holder.pt = pt;
-    this.#pending = { path, read: text, pt };
+    pt.onReady((handle) => this.#landed(id, pt, handle));
+    this.#pending = { id, path, read: text, pt };
     return { path, pending: pt, readOnly: this.#o.locked() };
   }
 
@@ -1166,7 +1345,7 @@ export class FileDocs {
    * ED-13: the bound an unpublished file holding `text` would pass, if any. A file already
    * published (its genesis admitted as a file document) is past no bound: it is adopted.
    */
-  #boundOf(path: string, text: string): "nodes" | "chars" | undefined {
+  async #boundAt(path: string, text: string): Promise<"nodes" | "chars" | undefined> {
     const g = this.#index?.doc();
     const nodes = this.#fileUrls(g, derivedFileIds(g)).length;
     const bound = boundOf(
@@ -1176,14 +1355,165 @@ export class FileDocs {
       this.#o.maxChars ?? MAX_FILE_CHARS,
     );
     // Rare: only at a bound is the genesis built now, to tell a published file (K review 8).
-    if (bound && this.isFileDocument(fileGenesis(this.#o.projectId, path, text).documentId))
-      return undefined;
+    if (bound && (await this.#genesisHere(path, text, this.#clock()))) return undefined;
     return bound;
   }
 
   /** The file shown on its text is no longer shown (main.typ is): see {@link #leavePending}. */
   leave(): void {
     this.#leavePending();
+    this.current = undefined;
+  }
+
+  /** FO-3: by what is searched, the first rank not judged yet. */
+  #ranks = new Map<string, number>();
+  #clock = () => new SearchClock(this.#o.now ?? (() => performance.now()));
+
+  /** FO-3: tries `judge` on the ranks from the first not judged; undefined: past a bound. */
+  async #search<T>(
+    key: string,
+    max: number,
+    clock: SearchClock,
+    judge: (rank: number) => T | undefined,
+  ): Promise<{ found: T } | "time" | "none"> {
+    let r = this.#ranks.get(key) ?? 1;
+    for (; r <= max; r++) {
+      if (r > 1) {
+        if (clock.out()) {
+          this.#ranks.set(key, r);
+          return "time";
+        }
+        await breathe();
+      }
+      const found = judge(r);
+      if (found !== undefined) {
+        this.#ranks.set(key, r); // the ranks below are taken for good: the next search starts here
+        return { found };
+      }
+    }
+    this.#ranks.set(key, r);
+    return "none";
+  }
+
+  /** The nodes G shows, by document and by id; read once per materialization. */
+  #standings(doc: IndexDoc | undefined): Standings {
+    const all = this.#materialize(doc);
+    const known = this.#standingsOf.get(all);
+    if (known) return known;
+    const byDoc = new Map<string, Placed[]>();
+    const byId = new Map<string, Placed>();
+    for (const p of all) {
+      byId.set(p.node.id, p);
+      if (p.node.type !== "text" || !p.url) continue;
+      const id = idOf(p.url);
+      byDoc.set(id, nameKept([...(byDoc.get(id) ?? []), p]));
+    }
+    const out = { byDoc, byId, named: documentIdsOf(doc) };
+    this.#standingsOf.set(all, out);
+    return out;
+  }
+  #standingsOf = new WeakMap<Placed[], Standings>();
+
+  /**
+   * FO-2, FO-10: what G holds at the id `nodeId` of the file `path`; for a text, also under any key that names its
+   * document `documentId`. « mine »: elsewhere, made by this device. Only a node of this very file counts for these
+   * two: a text node that names its document, or for an image a well-formed blob node. Any other is « elsewhere »,
+   * wherever it is.
+   */
+  #standing(
+    path: string,
+    nodeId: string,
+    documentId?: string,
+  ): "absent" | "here" | "mine" | "elsewhere" {
+    const doc = this.#index?.doc();
+    const s = this.#standings(doc);
+    const keyed = Object.hasOwn(doc?.nodes ?? {}, nodeId);
+    if (!keyed && (documentId === undefined || !s.named.has(documentId))) return "absent";
+    const at = s.byId.get(nodeId);
+    const blob = at?.node.type === "blob" ? [at] : [];
+    const nodes = documentId === undefined ? blob : (s.byDoc.get(documentId) ?? []);
+    if (nodes.some((p) => p.plain === path && !p.refused)) return "here";
+    return nodes.some((p) => this.#isMine(p.node.id)) ? "mine" : "elsewhere";
+  }
+
+  /**
+   * FO-2, the rank G gives (« rang selon G ») of a text file: its genesis at `rank`; undefined when a node took that id.
+   * `here`: the documents of the nodes at `path` still loading, one of which this file may be (FO-4).
+   */
+  #judgeText(
+    path: string,
+    text: string,
+    rank: number,
+    here: ReadonlySet<string>,
+  ): { genesis: FileGenesis; is: "free" | "here" | "retired" } | undefined {
+    const genesis = fileGenesis(this.#o.projectId, path, text, saltOf(rank));
+    const { documentId, nodeId } = genesis;
+    if (here.has(documentId)) return { genesis, is: "here" };
+    if (this.#removed(this.#index?.doc()).ids.has(documentId)) return { genesis, is: "retired" };
+    return this.#standing(path, nodeId, documentId) === "absent"
+      ? { genesis, is: "free" }
+      : undefined;
+  }
+
+  /** The key of a text file's own memory of ranks (FO-3). */
+  async #rankKey(path: string, text: string): Promise<string> {
+    return `t|${path}|${toHex(await sha256(text))}`;
+  }
+
+  /** FO-2 for a text file, within FO-3's bounds; undefined past one. */
+  async #rankText(
+    path: string,
+    text: string,
+    clock: SearchClock,
+    here: ReadonlySet<string> = new Set(),
+  ) {
+    const key = await this.#rankKey(path, text);
+    const r = await this.#search(key, TEXT_RANKS, clock, (k) =>
+      this.#judgeText(path, text, k, here),
+    );
+    return typeof r === "object" ? r.found : undefined;
+  }
+
+  /** Whether `id` is the document FO-2 gives the file `path` holding `text`, free now. */
+  async #isRank(path: string, text: string, id: string, clock: SearchClock): Promise<boolean> {
+    const r = await this.#rankText(path, text, clock);
+    return r?.is === "free" && r.genesis.documentId === id;
+  }
+
+  /** The text nodes at `path` that name a file document, the one that keeps the name first (FO-4). */
+  #nodesAt(path: string): Placed[] {
+    const here = this.#materialize(this.#index?.doc()).filter(
+      (p) =>
+        p.node.type === "text" &&
+        p.plain === path &&
+        !p.refused &&
+        this.isFileDocument(idOf(p.url)),
+    );
+    return nameKept(here);
+  }
+
+  /**
+   * FO-4: the genesis of the node her file at `path` holding `text` is: one that is here and was made from `text`. A
+   * loaded document says so itself; one that is not is recognized by the rank of her own file, never waited for.
+   */
+  async #genesisHere(
+    path: string,
+    text: string,
+    clock: SearchClock,
+  ): Promise<FileGenesis | undefined> {
+    const waiting = new Set<string>();
+    for (const p of this.#nodesAt(path)) {
+      const id = idOf(p.url);
+      const handle = this.#loaded(p.url);
+      if (!handle) waiting.add(id);
+      else {
+        const g = genesisOf(this.#o.projectId, handle.doc() as A.Doc<FileDoc>, id, text);
+        if (g?.documentId === id) return g;
+      }
+    }
+    if (waiting.size === 0) return undefined;
+    const r = await this.#rankText(path, text, clock, waiting);
+    return r?.is === "here" ? r.genesis : undefined;
   }
 
   /** The view of the pending file left: its build stops, unless an edit waits (never dropped). */
@@ -1206,32 +1536,49 @@ export class FileDocs {
   /** The builds of pending files left with edits waiting: each ends once its edits are written. */
   #writing = new Set<Promise<void>>();
   /** The pending files left with edits waiting, until their build ends (for {@link writeNow}). */
-  #left = new Set<{ path: string; read: string; pt: PendingText<FileDoc> }>();
+  #left = new Set<Waiting>();
 
   /**
-   * The page goes (pagehide, the window's close): every edit typed on a file shown on its text
-   * before its document was built is written now, synchronously, into the document its genesis
-   * founds, seeded here (ED-1, ED-2), so the repo's flush that follows stores it in the event's own
-   * microtasks (E2E1, WC1). Nothing is published: the stored edits are this device's, merged with
-   * any copy stored before (same document), and published by the next change (ED-3).
+   * The page goes, or may (pagehide, hidden, the window's close, another project; FO-3): the keystrokes that still wait
+   * for their document are copied to the outbox (FD-4), in this call (E2E1). It chooses no document and searches no
+   * rank. A page only hidden goes on as if nothing had happened: the copy leaves once they are in their document
+   * ({@link #landed}) or in her file ({@link #keepTyped}); else the next start gives them back to her file. A copy whose
+   * save failed is saved again.
    */
   writeNow(): void {
-    const all = [...this.#left, ...(this.#pending ? [this.#pending] : [])];
-    let failed = 0;
-    // Each file on its own: one that fails (its genesis, say) never keeps the others' keystrokes out.
-    for (const p of all) {
-      try {
-        p.pt.writeNow(() => {
-          const g = fileGenesis(this.#o.projectId, p.path, p.read);
-          const handle = seedGenesis<FileDoc>(this.#o.repo, g);
-          this.#o.onSeeded?.(handle.documentId, [g.hash]);
-          return { handle, base: [g.hash] };
-        });
-      } catch {
-        failed++;
-      }
+    this.#safety.retry();
+    for (const p of [...this.#left, ...(this.#pending ? [this.#pending] : [])])
+      if (p.pt.waiting > 0)
+        void this.#safety.write(p.id, { path: p.path, read: p.read, text: p.pt.text() });
+  }
+
+  /**
+   * The keystrokes that waited are in their document. Their safety copy says so before that document is saved (the repo
+   * saves later than this call), so a crash between the two never gives them back a second time; it leaves once the
+   * document is stored.
+   */
+  #landed(id: string, pt: PendingText<FileDoc>, handle: DocHandle<FileDoc>): void {
+    const kept = this.#safety.get(id);
+    if (!kept) return;
+    const landed = { id: handle.documentId, heads: pt.heads ?? [] };
+    const job = this.#safety
+      .write(id, { ...kept, landed })
+      .then(() => this.#o.repo.flush([handle.documentId]))
+      .then(() => this.#safety.drop(id))
+      .catch(() => {}); // not stored: the copy stays, the next start judges it
+    this.#writing.add(job);
+    void job.finally(() => this.#writing.delete(job));
+  }
+
+  /** At the start: a safety copy whose keystrokes are in a stored document leaves; they are never given back twice. */
+  async #settleCopies(storage: FileStorage): Promise<void> {
+    for (const { key, data } of await storage.loadRange([KEPT]).catch(() => [])) {
+      const at = keptOf(data)?.landed;
+      if (!at) continue;
+      const held = this.#o.repo.handles[at.id as DocumentId];
+      const doc = held?.isReady() ? held.doc() : await this.#readStored(at.id);
+      if (doc && holdsHeads(doc, at.heads)) await storage.removeRange(key).catch(() => {});
     }
-    if (failed > 0) console.warn(`files: ${failed} pending file(s) not written as the page went`);
   }
 
   /**
@@ -1247,6 +1594,32 @@ export class FileDocs {
   }
 
   /**
+   * The build of the file shown on its text ({@link #make}). One that fails (its mark not stored, say) is tried again at
+   * her first keystroke when nothing is typed; else no document takes what she typed, which goes to her file.
+   */
+  #builder(
+    path: string,
+    text: string,
+    id: string,
+    self: () => PendingText<FileDoc> | undefined,
+  ): MakeDoc<FileDoc> {
+    return async (wait) => {
+      for (let again = false; ; again = true) {
+        try {
+          return await this.#make(path, text, wait, self, id);
+        } catch (err) {
+          const waits = (self()?.waiting ?? 0) > 0;
+          if (!waits && again) throw err;
+          console.warn("files: a document not built:", err instanceof Error ? err.name : "failed");
+          if (!waits && (await wait(true))) continue;
+          if (waits) this.#keepTyped(path, text, self, id);
+          return undefined;
+        }
+      }
+    };
+  }
+
+  /**
    * Builds the document of the file shown on its text (OP1, plan §6): the genesis in one idle
    * moment, then, in the next, the document it founds: adopted if it is already published (ED-15),
    * else seeded locally, publishing nothing (ED-2), its first change publishing it (ED-3).
@@ -1256,6 +1629,8 @@ export class FileDocs {
     text: string,
     wait: () => Promise<boolean>,
     self: () => PendingText<FileDoc> | undefined,
+    id: string,
+    apart = false,
   ): Promise<{ handle: DocHandle<FileDoc>; base: A.Heads } | undefined> {
     // A view left or a FileDocs stopped stops the build, unless an edit waits: it is written to
     // the document and stored, never dropped (K9b), as an edit made on the document would be.
@@ -1265,28 +1640,51 @@ export class FileDocs {
       return this.#stopped || this.#pending?.pt !== pt;
     };
     if (!(await wait()) || gone()) return undefined;
-    const genesis = fileGenesis(this.#o.projectId, path, text);
+    await this.settled();
+    if (gone()) return undefined;
+    const clock = this.#clock();
+    // FO-4: never the node's document while keystrokes of hers wait in one of her own.
+    const found = apart ? undefined : await this.#genesisHere(path, text, clock);
+    const here = found && !(await this.#typedApart(path)) ? found : undefined;
+    const ranked = here ? undefined : await this.#rankText(path, text, clock);
+    const genesis = here ?? ranked?.genesis;
+    if (!genesis) {
+      this.#bounds.set(path, "ranks");
+      this.#rankless.set(path, text);
+      // What she typed while the ranks were searched goes back to her file.
+      this.#keepTyped(path, text, self, id);
+      return undefined;
+    }
     if (!(await wait()) || gone()) return undefined;
     await this.settled();
     if (gone()) return undefined;
+    // A node took that free rank while it was searched: judged again before a copy of it is seeded, and not at the
+    // publication alone (FO-4). The search's own judgement (what G holds, never what was admitted) skips it next time.
+    if (
+      ranked?.is === "free" &&
+      this.#standing(path, genesis.nodeId, genesis.documentId) !== "absent"
+    )
+      return this.#make(path, text, wait, self, id, apart);
     const base = [genesis.hash];
     // Published: admitted as a file document; a listed variant of the same id is not (K review 8).
-    if (this.isFileDocument(genesis.documentId)) {
+    if (here) {
       // ED-15: her file is that document (same path, same bytes): it is adopted in place.
-      const handle = await this.#adopt(path, genesis, text);
+      // In the queue: a reconciliation run meanwhile would name the document twice in Go.
+      const handle = await this.#queued(() => this.#adopt(path, genesis, text));
+      // Go does not give her file to that node: it stays hers, beside it, with a document of its own (ED-14).
+      if (handle === "apart") return this.#make(path, text, wait, self, id, true);
       if (this.#pending?.pt === self()) this.#pending = undefined;
       void this.#reconcileSoon();
       if (handle) return { handle, base };
       // FD-6, FD-11: not hers to share (opted out here, or Go refused the path): no document takes her
       // keystrokes, they go to her file.
-      this.#keepTyped(path, text, self);
+      this.#keepTyped(path, text, self, id);
       return undefined;
     }
     await this.#mark(genesis.documentId);
     const handle = await openGenesis<FileDoc>(this.#o.repo, genesis, this.#o.storage);
     this.#o.onSeeded?.(handle.documentId, base);
     if (this.#opened?.path !== path) this.#close();
-    const heads = A.getHeads(handle.doc() as A.Doc<FileDoc>);
     const onChange = () => {
       if (!this.#o.locked() && opened.stage === "idle" && this.#opened === opened) {
         opened.stage = "claim";
@@ -1298,8 +1696,10 @@ export class FileDocs {
       genesis,
       handle,
       read: text,
-      point: encodeSyncPoint(heads, text),
+      // Where it agrees with her file: its genesis, never what a crash left typed in it.
+      point: encodeSyncPoint(base, text),
       stage: "idle",
+      view: self(),
       off: () => handle.off("change", onChange),
     };
     handle.on("change", onChange);
@@ -1317,21 +1717,72 @@ export class FileDocs {
     this.#opened = undefined;
     if (!o) return;
     o.off();
-    if (!published) this.#released.push(o.genesis.documentId);
+    if (!published) this.#released.push(o);
   }
 
-  /** Unpublished documents whose view closed, to leave the repo once no view reads them. */
-  #released: DocumentId[] = [];
+  /** Unpublished files whose view closed, their documents to leave the repo once no view reads them. */
+  #released: Opened[] = [];
 
   /**
    * Removes from the repo the documents of the unpublished files whose view closed. The caller
    * calls it once the next view is in place: an editor still mounted on such a document would read
-   * an unloaded handle.
+   * an unloaded handle. A file closed beside a node at its path may now be that node's (FO-4).
    */
   release(): void {
-    for (const id of this.#released.splice(0))
-      if (this.#opened?.genesis.documentId !== id && !this.#o.admitted.has(id))
-        void this.#o.repo.removeFromCache(id).catch(() => {});
+    void this.#enqueue(async () => {
+      // main.typ or a shared file is shown; this job runs after a first edit under way.
+      if (this.#opened && this.#opened.path !== this.current) this.#close();
+      const left = this.#released.splice(0);
+      for (const o of left) {
+        const id = o.genesis.documentId;
+        if (this.#opened?.genesis.documentId === id || this.#o.admitted.has(id)) continue;
+        // One that holds keystrokes stays: automerge-repo saves the empty document an unload leaves over its copy.
+        if (typedIn(o)) await this.#o.repo.flush([id]).catch(() => {});
+        else await this.#o.repo.removeFromCache(id).catch(() => {});
+      }
+      if (left.some((o) => this.#homonyms.has(o.path))) await this.#reconcile();
+    });
+  }
+
+  /** The document the file `path` is, once shared here. */
+  #sharedAt(path: string): DocHandle<FileDoc> | undefined {
+    return [...this.#bound.values()].find((b) => b.path === path)?.handle;
+  }
+
+  /**
+   * FD-4: where the return of `k` goes. To its document once it names one G holds, wherever its file is now (`path` ""
+   * when it has none here), never to another file at its old path; else to the file at its path, or to the document of
+   * that file if it is shared. Undefined: the document it names is not here, so the record waits.
+   */
+  #aimOf(k: Kept): { path: string; shared?: DocHandle<FileDoc> } | undefined {
+    const landed = k.landed?.id ?? "";
+    const to = k.to ?? (this.#standings(this.#index?.doc()).named.has(landed) ? landed : undefined);
+    const b = [...this.#bound.values()].find((x) => (to ? idOf(x.url) === to : x.path === k.path));
+    if (b) return { path: b.path, shared: b.handle };
+    return to ? undefined : { path: k.path };
+  }
+
+  /** Whether a view shows the file `path`, not shared: one, or one just left, is on it or will be. */
+  #shown(path: string): boolean {
+    return [this.#opened, this.#pending, ...this.#left, ...this.#released].some(
+      (o) => o?.path === path,
+    );
+  }
+
+  /** FO-4: whether keystrokes of hers for the file `path` wait in the outbox, or in a document of her own no node has. */
+  async #typedApart(path: string): Promise<boolean> {
+    for (const { key, data } of (await this.#o.storage?.loadRange([KEPT]).catch(() => [])) ?? []) {
+      const kept = this.#safety.has(key[2] ?? "") ? undefined : keptOf(data);
+      if (kept?.path === path && kept.to === undefined) return true;
+    }
+    for (const { key } of (await this.#o.storage?.loadRange([HELD_MARK]).catch(() => [])) ?? []) {
+      const id = key[1];
+      if (key.length !== 2 || id === undefined || this.#o.admitted.has(id)) continue;
+      const doc = await this.#readStored(id);
+      if (doc?.origin?.toString() !== path) continue;
+      if (genesisTextOf(this.#o.projectId, path, doc, id) !== textOf(doc)) return true;
+    }
+    return false;
   }
 
   /**
@@ -1345,6 +1796,13 @@ export class FileDocs {
       o.stage = "idle";
       return;
     }
+    // A node named its document while the queue was busy: nothing to publish, the reconciliation gives it her file (ED-15).
+    if (this.isFileDocument(o.genesis.documentId)) {
+      o.stage = "idle";
+      return this.#reconcile();
+    }
+    // The keystrokes of an earlier view shared her file meanwhile: these go to its document, never to a second one.
+    if (this.#sharedAt(o.path)) return this.#abandon(o);
     const item: TextPub = {
       kind: "text",
       path: o.path,
@@ -1367,7 +1825,7 @@ export class FileDocs {
   /**
    * FD-4: the one publication path, a first edit's and a discovery's, of text and of blob files. Each
    * file's claim comes first (Go, under its lock: `free` also refuses a path it owns, and any path this
-   * device opted out; a blob's claim is PutBlob itself); then the write-ahead mark; then every node in
+   * device opted out; a blob's claim is ClaimBlob itself); then the write-ahead mark; then every node in
    * one change of G, the blob nodes in changes of at most 1024 (BN-6; one sync message and one
    * reconciliation on each peer, MF2); then each text document is bound; then Go is told what G
    * refers to (BN-3) and the claim is settled, in that order. A claim that fails publishes nothing and
@@ -1395,23 +1853,29 @@ export class FileDocs {
     // a node whose document nobody holds (every peer then waits on it, FM1a2).
     await this.#o.repo.flush(texts.map((it) => it.genesis.documentId as DocumentId));
     for (const it of claimed) await disk.markNodeWritten(it.path, claimDoc(it));
-    // Never a node G shows removed (FD-4): the claim ends with no node, its path retired.
-    const gone = this.#removed(this.#index?.doc());
-    const isGone = (it: PubItem) =>
-      it.kind === "blob"
-        ? gone.blobs.has((it.info as BlobInfo).nodeId)
-        : gone.ids.has(it.genesis.documentId);
-    const live = claimed.filter((it) => !isGone(it));
-    for (const it of claimed)
-      if (isGone(it)) {
-        notShared.push({ path: it.path, reason: "retired" });
-        await this.#settle(it.path, claimDoc(it), "retired");
-        await this.#giveBack(it);
+    // FO-10: each id is judged again on the G of now, and the nodes are written before any other wait. Never a node G
+    // shows removed (FD-4): the claim ends with no node, its path retired.
+    const removed = this.#removed(this.#index?.doc());
+    const live: PubItem[] = [];
+    const ours: PubItem[] = [];
+    const ended: { it: PubItem; outcome: "retired" | "taken" }[] = [];
+    for (const it of claimed) {
+      const [nodeId, id] =
+        it.kind === "blob"
+          ? [(it.info as BlobInfo).nodeId, undefined]
+          : [it.genesis.nodeId, it.genesis.documentId];
+      const is = this.#standing(it.path, nodeId, id);
+      if (id === undefined ? removed.blobs.has(nodeId) : removed.ids.has(id))
+        ended.push({ it, outcome: "retired" });
+      else if (is === "elsewhere") ended.push({ it, outcome: "taken" });
+      else {
+        ours.push(it);
+        if (is === "absent") live.push(it);
       }
-    if (live.length === 0) return;
-    for (const it of live) if (it.kind === "text" && it.opened) it.opened.stage = "node";
-    this.#writeNodes(live);
-    for (const it of live) {
+    }
+    for (const it of ours) if (it.kind === "text" && it.opened) it.opened.stage = "node";
+    if (live.length > 0) this.#writeNodes(live);
+    for (const it of ours) {
       if (it.kind !== "text") continue;
       if (it.opened) {
         it.opened.stage = "idle";
@@ -1420,9 +1884,31 @@ export class FileDocs {
       this.#bind(it.genesis.url, it.path, it.handle as DocHandle<FileDoc>, it.genesis.nodeId);
     }
     // Once each view is closed and bound: an observer that throws never leaves a written node publishable again.
-    for (const it of live) this.#o.onPublished?.(it.path, !free);
+    for (const it of ours) this.#o.onPublished?.(it.path, !free);
+    for (const { it, outcome } of ended) {
+      if (outcome === "retired") notShared.push({ path: it.path, reason: "retired" });
+      await this.#settle(it.path, claimDoc(it), outcome);
+      if (outcome === "retired") await this.#giveBack(it);
+      else await this.#taken(it);
+    }
+    if (ours.length + ended.filter((e) => e.outcome === "taken").length === 0) return;
     await this.#reconcile();
-    for (const it of live) await this.#settle(it.path, claimDoc(it), "attested");
+    for (const it of ours) await this.#settle(it.path, claimDoc(it), "attested");
+  }
+
+  /**
+   * FO-10: the claim of `it` ended « taken ». Its document is a node's elsewhere: what she typed stays in it, and the
+   * page says where (FO-9; an open view follows at the reconciliation). A node that took the id alone, naming another
+   * document or none, leaves hers to nobody: her keystrokes go back to her file, which opens again.
+   */
+  async #taken(it: PubItem): Promise<void> {
+    if (it.kind === "blob") return;
+    const id = it.genesis.documentId;
+    if (!this.#standings(this.#index?.doc()).named.has(id)) return this.#giveBack(it);
+    if (it.opened) return;
+    if (it.handle && !onlyGenesis(it.handle.doc() as A.Doc<FileDoc>, it.genesis))
+      await this.#tellElsewhere(it.path, id, true);
+    else await this.#unmark(id);
   }
 
   /**
@@ -1437,20 +1923,44 @@ export class FileDocs {
   }
 
   /**
-   * BN-3 step 1 for a blob file: PutBlob stores it and claims it (always free: a blob is found, or
+   * BN-3 step 1 for a blob file: StoreBlob stores it and ClaimBlob claims it (always free: a blob is found, or
    * added, never typed). What Go refuses publishes nothing: an opt-out, a path retired with these
    * bytes, a file over the limit and a project over its quota are told in the banner (FD-8); a path Go
    * owns is no pass's business; a claim of other bytes pending, a file gone or changed meanwhile wait
    * for the next `Listed`.
    */
   async #claimBlob(it: BlobPub): Promise<ClaimResult> {
-    const r = await this.#o.disk.putBlob(it.path);
-    if (!r.ok) {
-      if (isReported(r.reason)) return { ok: false, refused: true, reason: r.reason };
-      return r.reason === "owned" ? { ok: false, refused: true } : { ok: false };
+    const doc = this.#index?.doc();
+    const removed = this.#removed(doc).blobs;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const r = await this.#o.disk.storeBlob(it.path);
+      if (!r.ok) {
+        if (isReported(r.reason)) return { ok: false, refused: true, reason: r.reason };
+        return r.reason === "owned" ? { ok: false, refused: true } : { ok: false };
+      }
+      const rank = await this.#search(
+        `b|${it.path}|${toHex(r.hash)}`,
+        MAX_RANKS,
+        it.clock ?? this.#clock(),
+        (k) => {
+          const info = blobInfoOf(this.#o.projectId, it.path, r.hash, r.size, k);
+          if (removed.has(info.nodeId)) return "retired" as const;
+          return this.#standing(it.path, info.nodeId) === "absent" ? info : undefined;
+        },
+      );
+      if (typeof rank !== "object") return { ok: false, refused: true, reason: "ranks" };
+      if (rank.found === "retired") return { ok: false, refused: true, reason: "retired" };
+      const info = rank.found;
+      const c = await this.#o.disk.claimBlob(it.path, info.nodeId, info.content.hash, r.size);
+      if (c.ok) {
+        it.info = info;
+        return { ok: true };
+      }
+      if (c.reason === "absent") continue;
+      if (isReported(c.reason)) return { ok: false, refused: true, reason: c.reason };
+      return c.reason === "owned" ? { ok: false, refused: true } : { ok: false };
     }
-    it.info = blobInfoOf(this.#o.projectId, it.path, r.hash, r.size);
-    return { ok: true };
+    return { ok: false };
   }
 
   /** ED-3 step 1, with the re-read of a file changed since it was read (model `Claim`). */
@@ -1516,8 +2026,12 @@ export class FileDocs {
     });
   }
 
-  /** The step that ends a claim in Go; one the removal already took is no failure. */
+  /**
+   * The step that ends a claim in Go; one the removal already took is no failure. « Attested » once G is stored (FD-4):
+   * else a crash leaves a file Go owns with no node, which another node at that path would write over.
+   */
   async #settle(path: string, doc: string, outcome: Settle): Promise<void> {
+    if (outcome === "attested") await this.#indexStored();
     try {
       await this.#o.disk.settleClaim(path, doc, outcome);
     } catch (err) {
@@ -1542,26 +2056,49 @@ export class FileDocs {
    * current bytes (`first`, read by the caller, at the first attempt) are merged into it first (ED-8), then Go writes
    * the merged text under ED-7's hash check against those bytes, and reads, merges and writes again if the file
    * changed meanwhile: writing the typed text without the merge would erase a save made in another editor since.
-   * Returns what four refusals left (the last bytes read, the text not written).
+   * Returns what four refusals left (the last bytes read, the text not written), or the record that waits for its
+   * document, or for the right to write in it.
    */
-  async #backToFile(r: Replay, first: string | undefined): Promise<Kept | undefined> {
+  async #backToFile(
+    key: string[],
+    r: Replay,
+    first: string | undefined,
+  ): Promise<Kept | undefined> {
     const { path } = r.kept;
     const handle = detachedHandle(r.doc);
     let point = encodeSyncPoint([r.genesis.hash], r.kept.read);
     let read = r.kept.read;
     for (let attempt = 0; attempt < 4; attempt++) {
-      const cur = attempt === 0 ? first : await this.#o.disk.readText(path);
+      // The file is a shared document's by now: what she typed goes to that document, which its projection writes. Go
+      // records what a return writes as Inkwell's own, so the document would write over it.
+      const aim = this.#aimOf(r.kept);
+      const shared = aim?.shared;
+      // This device may not write in it (ED-11: its rights not known yet, a reader, or lost since the file was read).
+      const its = shared && !this.#o.locked() ? textOf(shared.doc()) : undefined;
+      if (!aim || (shared && its === undefined)) {
+        this.#keptLeft = true;
+        return shared ? { ...r.kept, to: shared.documentId } : r.kept;
+      }
+      const cur = its ?? (attempt === 0 ? first : await this.#o.disk.readText(path));
       if (cur !== undefined && cur !== read) {
         const merged = mergeOutside(handle, point, cur, OUTSIDE);
         if (merged) point = encodeSyncPoint(merged.heads, cur);
         read = cur;
       }
+      if (shared && its !== undefined) {
+        const text = textOf(handle.doc()) ?? its;
+        shared.change((d) => A.updateText(d, ["text"], text));
+        // As a safety copy that landed ({@link #landed}): a crash now never writes them twice.
+        const landed = { id: shared.documentId, heads: A.getHeads(shared.doc() as A.Doc<FileDoc>) };
+        await this.#keep(key, { ...r.kept, landed }).catch(() => {}); // the record leaves next, all the same
+        await this.#o.repo.flush([shared.documentId]);
+        return undefined;
+      }
+      const text = textOf(handle.doc()) ?? "";
+      // Written ahead as it will stand in the file: a crash after Go's write is told by the file holding that text.
+      if (text !== r.kept.text) await this.#keep(key, { path, read, text });
       try {
-        await this.#o.disk.writeBack(
-          path,
-          cur === undefined ? undefined : await sha256(cur),
-          textOf(handle.doc()) ?? "",
-        );
+        await this.#o.disk.writeBack(path, cur === undefined ? undefined : await sha256(cur), text);
         return undefined;
       } catch (err) {
         if (!(err instanceof ExternalEditError)) throw err;
@@ -1594,6 +2131,8 @@ export class FileDocs {
 
   /** Removes the stored chunks of `id` through automerge-repo, so it also forgets their heads (FM1a3). */
   async #removeStored(id: DocumentId): Promise<void> {
+    // A safety copy judged by this document (FO-3) leaves before it.
+    await this.#safety.dropLanded(id);
     const subsystem = this.#o.repo.storageSubsystem;
     // biome-ignore format: one line, the anchor of gates/FM1a3.toml's mutant M5.
     await (subsystem ? subsystem.removeDoc(id) : this.#o.storage?.removeRange([id]))?.catch(() => {});
@@ -1610,6 +2149,24 @@ export class FileDocs {
   }
 
   /**
+   * The copy Go still has of the document `g` founds, beside her file at `path`, that this page does not follow (an
+   * earlier page's, or left when Go refused the node a path): bound.
+   */
+  async #leftAside(
+    path: string,
+    g: FileGenesis,
+    handle: DocHandle<FileDoc>,
+  ): Promise<Bound | undefined> {
+    const beside = this.#materialize(this.#index?.doc(), { paths: new Set([path]) });
+    const at = beside.find((p) => p.url === g.url)?.path;
+    if (at === undefined || at === path || !(await this.#o.disk.owned(at))) return undefined;
+    this.#bind(g.url, at, handle, g.nodeId);
+    const b = this.#bound.get(g.url);
+    if (b) b.following = at;
+    return b;
+  }
+
+  /**
    * ED-15: her file at `path` is the published document `g` founds (same path, same bytes): it is
    * loaded, merged with what this device holds of it, claimed in place and bound, never suffixed.
    * A reader only shows it (ED-11); a file changed since it was read stays hers.
@@ -1618,21 +2175,24 @@ export class FileDocs {
     path: string,
     g: FileGenesis,
     text: string,
-  ): Promise<DocHandle<FileDoc> | undefined> {
+  ): Promise<DocHandle<FileDoc> | "apart" | undefined> {
     const handle = await openGenesis<FileDoc>(this.#o.repo, g, this.#o.storage);
     // FD-6: an opted-out path is never claimed, not even to be refused (Go refuses it all the same),
     // and no view of it ever gets the peer's document: nothing is returned.
     if (this.#optedOutAt?.has(fold(path))) return undefined;
     if (this.#o.locked()) return handle;
-    const there = this.#bound.get(g.url);
+    const bound = this.#bound.get(g.url);
+    const there = bound?.following ? bound : ((await this.#leftAside(path, g, handle)) ?? bound);
     if (there) {
       // Bound elsewhere already: projected at a suffixed path (it took that name while her file held the
       // plain one), or named nowhere here. One Go operation claims her path and unbinds the copy
       // (FD-6, ED-15); Go says whether the path is opted out.
       const where = there.following ?? there.path;
-      if (fold(where) !== fold(path) && (await this.#adoptBound(there, path, g, text)))
-        return undefined; // the path is opted out: nothing of the peer's document is hers to type in
-      return handle;
+      if (fold(where) === fold(path)) return handle;
+      const is = await this.#adoptBound(there, path, g, text);
+      if (is === "adopted") return handle;
+      // Opted out: nothing of the peer's document is hers to type in. Changed: her file is not that document any more.
+      return is === "apart" ? is : undefined;
     }
     try {
       await this.#o.disk.claimText(
@@ -1645,11 +2205,15 @@ export class FileDocs {
     } catch (err) {
       // Reached on a stale listing while the node is not yet in #bound (defence in depth, no test).
       if (err instanceof RefusedError && err.reason === "optedOut") return undefined;
-      if (err instanceof ExternalEditError || err instanceof RefusedError) return handle;
+      // Other bytes since it was judged: her file is not that document any more (FO-4), it is read again.
+      if (err instanceof ExternalEditError) return undefined;
+      if (err instanceof RefusedError) return "apart";
       throw err;
     }
     this.#bind(g.url, path, handle, g.nodeId);
     await this.#settle(path, g.documentId, "attested");
+    // It is the node's here: a later rename has nothing to tell her of this copy (FO-9).
+    await this.#unmark(g.documentId);
     return handle;
   }
 
@@ -1661,12 +2225,22 @@ export class FileDocs {
    * never in the repo; then the view reads the disk. A stop, or four refusals, leave the record: the next
    * start takes it back (FD-4, {@link #recoverAtStart}).
    */
-  #keepTyped(path: string, text: string, self: () => PendingText<FileDoc> | undefined): void {
-    const typed = self()?.close() ?? text;
+  #keepTyped(
+    path: string,
+    text: string,
+    self: () => PendingText<FileDoc> | undefined,
+    id: string,
+  ): void {
+    const pt = self();
+    if (this.#pending?.pt === pt) this.#pending = undefined;
+    const kept: Kept = { path, read: text, text: pt?.close() ?? text };
+    // The safety copy of the opening, written over in one save if the page was hidden meanwhile (FO-3).
+    const copied = kept.text === text ? this.#safety.drop(id) : this.#safety.write(id, kept);
     const job = this.#enqueue(async () => {
-      if (typed !== text) {
-        const r = replayOf(this.#o.projectId, { path, read: text, text: typed });
-        await this.#saveKept(await keptKey(r.genesis.documentId, r.doc), r);
+      await copied;
+      if (kept.text !== text) {
+        await this.#replay(copyKey(id), replayOf(this.#o.projectId, kept));
+        this.#safety.forget(id, kept);
       }
       this.#o.onChange?.();
       if (this.current === path) this.#o.onReopen?.(path);
@@ -1693,7 +2267,14 @@ export class FileDocs {
     const doc = handle.doc() as A.Doc<FileDoc>;
     if (onlyGenesis(doc, genesis)) return;
     const kept = { path, read, text: textOf(doc) ?? read };
-    await this.#saveKept(await keptKey(id, doc), replayOf(this.#o.projectId, kept));
+    const key = await keptKey(id, doc);
+    try {
+      await this.#saveKept(key, replayOf(this.#o.projectId, kept));
+    } catch (err) {
+      // The document stays, with these keystrokes and those to come: a record too would give them back twice.
+      await this.#o.storage?.removeRange(key).catch(() => {});
+      throw err;
+    }
   }
 
   /** Saves the record `kept` at `key` of the outbox, in the storage alone. */
@@ -1722,17 +2303,23 @@ export class FileDocs {
    * path (or names nowhere yet: then Go is asked for the plain claim, which it refuses for an opted-out path). An outside edit of the copy is merged first and the projection written, so the copy is the
    * document's text (ED-7: Go deletes it only if it is still the text read), then Go adopts her file in
    * place and the document follows `path`. A copy that cannot be made current stays: her file keeps
-   * its homonym banner and the next pass tries again. True when Go says the path is opted out here.
+   * its homonym banner and the next pass tries again (« apart »); « changed »: her file holds other bytes than `text`.
    */
-  async #adoptBound(b: Bound, path: string, g: FileGenesis, text: string): Promise<boolean> {
+  async #adoptBound(
+    b: Bound,
+    path: string,
+    g: FileGenesis,
+    text: string,
+  ): Promise<"adopted" | "optedOut" | "changed" | "apart"> {
     const disk = this.#o.disk;
     const aside = b.following ?? "";
+    const apart = async () => ((await disk.readText(path)) === text ? "apart" : "changed");
     let copy: string | undefined;
     if (aside !== "") {
       await b.follower?.sync.integrateAsked();
       await b.follower?.projection.flush(true);
       copy = await disk.readText(aside).catch(() => undefined);
-      if (copy !== undefined && copy !== textOf(b.handle.doc())) return false;
+      if (copy !== undefined && copy !== textOf(b.handle.doc())) return apart();
     }
     try {
       if (aside === "")
@@ -1753,17 +2340,18 @@ export class FileDocs {
           await sha256(copy ?? ""),
         );
     } catch (err) {
-      if (err instanceof RefusedError && err.reason === "optedOut") return true;
-      if (err instanceof ExternalEditError || err instanceof RefusedError) return false;
+      if (err instanceof RefusedError && err.reason === "optedOut") return "optedOut";
+      if (err instanceof ExternalEditError || err instanceof RefusedError) return apart();
       throw err;
     }
     if (b.follower) this.#followers.unfollow(b.follower);
     delete b.follower;
     delete b.following;
     b.path = path;
+    this.#refusals.delete(b.url); // Go refused it this path for the file that is now its own
     this.#follow(b);
     await this.#settle(path, g.documentId, "attested");
-    return false;
+    return "adopted";
   }
 
   /**
@@ -1781,6 +2369,9 @@ export class FileDocs {
     return next;
   }
 
+  /** FO-3: the time the searches of the running pass share. */
+  #searches = new SearchClock(() => (this.#o.now ?? (() => performance.now()))());
+
   /** Runs a pass now, after the queued work (tests, diagnostics); the triggers of FD-3 call it themselves. */
   discover(): Promise<void> {
     return this.#discoverSoon();
@@ -1797,11 +2388,19 @@ export class FileDocs {
   } {
     if (!doc) return { ids: new Map(), blobs: new Map() };
     this.#readHistory(doc);
-    return {
-      ids: this.#urls.removed(documentIdsOf(doc)),
-      blobs: this.#urls.removedBlobs(new Set(Object.keys(doc.nodes ?? {}))),
-    };
+    // Asked at each rank of each search: read once for a G, as its materialization is.
+    const all = this.#materialize(doc);
+    let out = this.#removedOf.get(all);
+    if (!out) {
+      out = {
+        ids: this.#urls.removed(documentIdsOf(doc)),
+        blobs: this.#urls.removedBlobs(new Set(Object.keys(doc.nodes ?? {}))),
+      };
+      this.#removedOf.set(all, out);
+    }
+    return out;
   }
+  #removedOf = new WeakMap<Placed[], { ids: Map<string, string>; blobs: Map<string, string> }>();
 
   /**
    * Reads what G's history gained ({@link UrlHistory}): the documents and blob nodes it named, and the versions of each
@@ -1976,16 +2575,18 @@ export class FileDocs {
     }
     const disk = this.#o.disk;
     const pass = ++this.#passes;
-    await this.#resume();
+    this.#searches = this.#clock();
+    const waiting = await this.#resume();
     const listing = await this.#listOptOuts();
     this.#dropMoved(new Set(listing.map((f) => f.path)));
     const g = index.doc();
     const all = this.#materialize(g);
     const isBlob = this.#o.isBlob ?? (() => false);
     const { publish: found, notShared } = this.#discoverable(listing, all);
+    notShared.push(...waiting);
     // FM1b-3: an instrumented build's e2e hold leaves a path to its first edit (never in a shipped build).
     const publish = found.filter((f) => !this.#o.held?.(f.path));
-    const removed = this.#removed(g).ids;
+    const clock = this.#searches;
     const budget = new Budget(
       this.#fileUrls(g, derivedFileIds(g)).length,
       this.#loadedChars(),
@@ -1997,27 +2598,28 @@ export class FileDocs {
     // blob file that would pass it is left out as ED-13's bound leaves out a text (« nodes »).
     let nodes = Object.keys(g?.nodes ?? {}).length;
     const made = new Set<string>();
+    const dirs = new Dirs(g, this.#o.projectId); // one reading of G's folders for the pass
     for (const f of publish) {
       if (this.#stopped) return;
       if (isBlob(f.path)) {
         // BN-6: a blob file is published without a document, and ED-13's bounds do not count it. Its
         // hash, hence its node id, is Go's to compute: FD-1's condition 9 (a node G removed) is judged
-        // once PutBlob answered, in #publishFile.
+        // once StoreBlob answered, in #publishFile.
         const would = new Set(made);
-        const add = newNodesAt(g, this.#o.projectId, f.path, would);
+        const add = newNodesAt(g, this.#o.projectId, f.path, would, dirs);
         if (nodes + add > MAX_TREE_NODES) {
           notShared.push({ path: f.path, reason: "nodes" });
           continue;
         }
         nodes += add;
         for (const d of would) made.add(d);
-        items.push({ kind: "blob", path: f.path });
+        items.push({ kind: "blob", path: f.path, clock });
         continue;
       }
       const o = this.#opened?.path === f.path ? this.#opened : undefined;
       const p = this.#pending?.path === f.path ? this.#pending : undefined;
       // A first edit is under way: its publication is the file's (FD-5).
-      if (o && (o.stage !== "idle" || textOf(o.handle.doc()) !== o.read)) continue;
+      if (o && (o.stage !== "idle" || typedIn(o))) continue;
       if (p && p.pt.waiting > 0) continue;
       const read = await disk.read(f.path);
       if (read === undefined) continue;
@@ -2033,11 +2635,12 @@ export class FileDocs {
           held = true;
           continue;
         }
-        const genesis = fileGenesis(this.#o.projectId, f.path, text);
-        if (removed.has(genesis.documentId)) {
-          notShared.push({ path: f.path, reason: "retired" });
+        const ranked = await this.#rankText(f.path, text, clock);
+        if (ranked?.is !== "free") {
+          notShared.push({ path: f.path, reason: ranked ? "retired" : "ranks" });
           continue;
         }
+        const genesis = ranked.genesis;
         const bound = budget.take(text.length);
         if (bound) {
           notShared.push({ path: f.path, reason: bound });
@@ -2046,7 +2649,7 @@ export class FileDocs {
         const item = await this.#itemOf(f.path, text, genesis, o, pass === 1);
         if (item) {
           items.push(item);
-          nodes += newNodesAt(g, this.#o.projectId, f.path, made);
+          nodes += newNodesAt(g, this.#o.projectId, f.path, made, dirs);
         }
       }
     }
@@ -2058,6 +2661,10 @@ export class FileDocs {
     await this.#publishFile(items, true, notShared);
     this.#notShared = notShared;
     this.#o.onChange?.();
+    const storage = this.#o.storage;
+    if (!this.#keptLeft || !storage) return;
+    this.#keptLeft = false;
+    void this.#enqueue(() => this.#replayKept(storage, new Map(listing.map((f) => [f.path, f]))));
   }
 
   /**
@@ -2095,7 +2702,7 @@ export class FileDocs {
           kind: "text",
           path,
           read: text,
-          point: encodeSyncPoint(A.getHeads(doc), text),
+          point: encodeSyncPoint([genesis.hash], text),
           genesis,
           handle,
           merge: true,
@@ -2163,12 +2770,22 @@ export class FileDocs {
     await this.#unmark(id);
   }
 
-  /** FM1b-4b: each record of the outbox goes back to the file ({@link #replay}); one whose file is no longer listed waits (→ FM1c). */
+  /**
+   * FM1b-4b: each record of the outbox goes back to the file ({@link #replay}); one whose file is no longer listed waits
+   * (→ FM1c). The one a crash left after Go's write is told by the file, so before another one is written there.
+   */
   async #replayKept(storage: FileStorage, byPath: ReadonlyMap<string, ProjectFile>): Promise<void> {
+    const left: { key: string[]; kept: Kept }[] = [];
     for (const { key, data } of await storage.loadRange([KEPT]).catch(() => [])) {
       const kept = keptOf(data);
-      if (kept && byPath.has(kept.path)) await this.#replay(key, replayOf(this.#o.projectId, kept));
+      const aim = kept && this.#aimOf(kept);
+      if (kept && !aim) this.#keptLeft = true;
+      if (!aim || (!aim.shared && !byPath.has(aim.path))) continue;
+      if (aim.path && (await this.#o.disk.readText(aim.path)) === kept.text)
+        await storage.removeRange(key);
+      else left.push({ key, kept });
     }
+    for (const { key, kept } of left) await this.#replay(key, replayOf(this.#o.projectId, kept));
   }
 
   /**
@@ -2180,15 +2797,35 @@ export class FileDocs {
     await this.#replay(key, r);
   }
 
+  /** Records of the outbox wait for their file's document, or for the right to write in it: the next pass replays them. */
+  #keptLeft = false;
+
   /**
    * FM1b-4f3 (K): the record at `key` of the outbox, as `r`, goes back to the file by {@link #backToFile}. Written, it
-   * leaves; refused four times, it is rewritten in place with what was left. A file that already holds its text (a
-   * crash after Go's write, nothing edited since) only removes it: no keystroke is written twice.
+   * leaves; refused four times, or made to wait, it is rewritten in place with what was left. A file that already holds
+   * its text (a crash after Go's write, nothing edited since) only removes it: no keystroke is written twice.
    */
   async #replay(key: string[], r: Replay): Promise<void> {
-    const cur = await this.#o.disk.readText(r.kept.path);
-    if (cur !== r.kept.text) {
-      const refused = await this.#backToFile(r, cur);
+    const { path } = r.kept;
+    const aim = this.#aimOf(r.kept);
+    if (aim && !aim.shared) {
+      // A publication of that file was cut short: what Go claimed is the text it had then, and once attested its document
+      // would write over a return. A node has it: the record waits for that document (a later pass, {@link #keptLeft}).
+      // None has: the claim ends first, and the file is hers with what she typed (FO-10).
+      const claims = await this.#o.disk.pendingClaims();
+      const claim = claims.find((c) => c.path === path && !splitBlobClaimIdentity(c.doc));
+      if (claim && this.#standing(path, nodeIdOf(claim.doc), claim.doc) === "here") {
+        this.#keptLeft = true;
+        await this.#keep(key, { ...r.kept, to: claim.doc });
+        return;
+      }
+      if (claim) await this.#settle(path, claim.doc, "taken");
+    }
+    // Named from now on: a file renamed while it is read stays the one she typed in.
+    const kept = aim?.shared ? { ...r.kept, to: aim.shared.documentId } : r.kept;
+    const cur = aim?.path ? await this.#o.disk.readText(aim.path) : undefined;
+    if (cur !== kept.text) {
+      const refused = await this.#backToFile(key, { ...r, kept }, cur);
       if (refused) {
         await this.#keep(key, refused);
         return;
@@ -2205,44 +2842,104 @@ export class FileDocs {
    * otherwise, so a file whose node this device never wrote is never deleted). A blob's claim is
    * resumed by its node id ({@link #resumeBlob}).
    */
-  async #resume(): Promise<void> {
+  async #resume(): Promise<NotShared[]> {
+    /** FO-7: the claims this pass leaves pending, told while they wait. */
+    const waiting: NotShared[] = [];
     const claims = await this.#o.disk.pendingClaims();
-    if (claims.length === 0) return;
+    if (claims.length === 0) return waiting;
     const index = this.#index;
     const g = index?.doc();
-    const inG = documentIdsOf(g);
     const { ids: removed, blobs: removedBlobs } = this.#removed(g);
     const items: PubItem[] = [];
     for (const c of claims) {
       const blob = splitBlobClaimIdentity(c.doc);
       if (blob) {
-        await this.#resumeBlob(c, blob.nodeId, g, removedBlobs, items);
+        if (await this.#resumeBlob(c, blob.nodeId, g, removedBlobs, items))
+          waiting.push({ path: c.path, reason: "quota" });
         continue;
       }
-      const read = await this.#o.disk.read(c.path);
-      const text = read && typeof read === "object" ? read.text : undefined;
-      const genesis = text === undefined ? undefined : fileGenesis(this.#o.projectId, c.path, text);
-      const mine = genesis?.documentId === c.doc ? genesis : undefined;
-      if (inG.has(c.doc)) {
-        if (mine) await this.#holdGenesis(mine);
-        await this.#settle(c.path, c.doc, "attested");
-      } else if (!c.written && mine && !removed.has(c.doc)) {
-        items.push({
-          kind: "text",
-          path: c.path,
-          read: mine.text,
-          point: encodeSyncPoint([mine.hash], mine.text),
-          genesis: mine,
-          claimed: true,
-        });
-      } else if (!c.written) await this.#settle(c.path, c.doc, "retired");
-      else {
-        const actor = removed.get(c.doc);
-        const wroteIt = actor !== undefined && this.#actors.has(authorActor(actor));
-        await this.#settle(c.path, c.doc, wroteIt ? "released" : "retired");
-      }
+      if (await this.#resumeText(c, removed, items))
+        waiting.push({ path: c.path, reason: "ranks" });
     }
     await this.#publishFile(items, true, []);
+    return waiting;
+  }
+
+  /**
+   * FD-4, FO-7, FO-10: ends or resumes the claim `c` of a text. True when its search ran out of time: it stays pending,
+   * and the next pass goes on.
+   */
+  async #resumeText(
+    c: PendingClaim,
+    removed: ReadonlyMap<string, string>,
+    items: PubItem[],
+  ): Promise<boolean> {
+    // FO-10: judged first, marked or not.
+    const is = this.#standing(c.path, nodeIdOf(c.doc), c.doc);
+    if (is === "elsewhere") {
+      await this.#settle(c.path, c.doc, "taken");
+      return false;
+    }
+    const there = is !== "absent";
+    const needed = there || (!c.written && !removed.has(c.doc));
+    const found = needed ? await this.#claimedGenesis(c) : undefined;
+    if (found === "time") return true;
+    if (there) {
+      if (found) await this.#holdGenesis(found);
+      await this.#settle(c.path, c.doc, "attested");
+    } else if (!c.written && found && !removed.has(c.doc)) {
+      items.push({
+        kind: "text",
+        path: c.path,
+        read: found.text,
+        point: encodeSyncPoint([found.hash], found.text),
+        genesis: found,
+        claimed: true,
+      });
+    } else if (!c.written) await this.#settle(c.path, c.doc, "retired");
+    else {
+      const actor = removed.get(c.doc);
+      const wroteIt = actor !== undefined && this.#actors.has(authorActor(actor));
+      await this.#settle(c.path, c.doc, wroteIt ? "released" : "retired");
+    }
+    return false;
+  }
+
+  /**
+   * FO-7: the genesis of the claim `c` of a text, searched at the ranks of the file's bytes with the claim's own memory;
+   * undefined when the file changed since, or no rank gives the claimed document.
+   */
+  async #claimedGenesis(c: PendingClaim): Promise<FileGenesis | "time" | undefined> {
+    const read = await this.#o.disk.read(c.path);
+    const text = read && typeof read === "object" ? read.text : undefined;
+    if (text === undefined || !(await this.#asClaimed(c.path))) return undefined;
+    const r = await this.#search(
+      `c|${c.path}|${c.doc}|${toHex(await sha256(text))}`,
+      TEXT_RANKS,
+      this.#searches,
+      (k) => {
+        const g = fileGenesis(this.#o.projectId, c.path, text, saltOf(k));
+        return g.documentId === c.doc ? g : undefined;
+      },
+    );
+    if (r === "time") return r;
+    return typeof r === "object" ? r.found : undefined;
+  }
+
+  /**
+   * FO-7: whether the file `path` still holds the bytes its claim recorded. Go says it: the sync point of the claim is
+   * read and set again as it is, which Go refuses for a file changed since. Asked before any rank is computed.
+   */
+  async #asClaimed(path: string): Promise<boolean> {
+    const point = await this.#o.disk.readSyncPoint(path);
+    if (point === undefined) return true; // nothing recorded to compare: the ranks tell
+    try {
+      await this.#o.disk.setSyncPoint(path, point);
+      return true;
+    } catch (err) {
+      if (err instanceof ExternalEditError) return false;
+      throw err;
+    }
   }
 
   /**
@@ -2261,32 +2958,41 @@ export class FileDocs {
     g: IndexDoc | undefined,
     removedBlobs: ReadonlyMap<string, string>,
     items: PubItem[],
-  ): Promise<void> {
+  ): Promise<boolean> {
     if (c.replace) {
       await this.#resumeReplace(c, nodeId, g);
-      return;
+      return false;
     }
-    if (Object.hasOwn(g?.nodes ?? {}, nodeId)) {
-      await this.#settle(c.path, c.doc, "attested");
-      return;
+    // FO-10: judged first, marked or not.
+    const is = this.#standing(c.path, nodeId);
+    if (is !== "absent") {
+      await this.#settle(c.path, c.doc, is === "elsewhere" ? "taken" : "attested");
+      return false;
     }
     const removedBy = removedBlobs.get(nodeId);
     if (c.written) {
       const wroteIt = removedBy !== undefined && this.#actors.has(authorActor(removedBy));
       await this.#settle(c.path, c.doc, wroteIt ? "released" : "retired");
-      return;
+      return false;
     }
-    const r = removedBy ? undefined : await this.#o.disk.putBlob(c.path);
+    const claimed = splitBlobClaimIdentity(c.doc)?.content ?? "";
+    const content = parseBlobContent(claimed);
+    const again = () => this.#o.disk.claimBlob(c.path, nodeId, content.hash, content.size);
+    let r = removedBy ? undefined : await again();
+    if (r && !r.ok && r.reason === "absent") {
+      const s = await this.#o.disk.storeBlob(c.path);
+      r = s.ok ? await again() : s;
+    }
     // Room or size refused it now: the file is still hers and unpublished, so the claim stays pending and
     // the next pass asks again. Only a real mismatch (the file gone, other bytes, a path Go owns) retires it.
-    if (r && !r.ok && r.reason === "quota") return;
+    if (r && !r.ok && r.reason === "quota") return true;
     if (!r?.ok) {
       await this.#settle(c.path, c.doc, "retired");
-      return;
+      return false;
     }
-    const info = blobInfoOf(this.#o.projectId, c.path, r.hash, r.size);
-    if (info.identity !== c.doc) await this.#settle(c.path, c.doc, "retired");
-    else items.push({ kind: "blob", path: c.path, info, claimed: true });
+    const info: BlobInfo = { content, nodeId, identity: c.doc };
+    items.push({ kind: "blob", path: c.path, info, claimed: true });
+    return false;
   }
 
   /**
@@ -2498,7 +3204,13 @@ export class FileDocs {
     // placement below adopts it in place (ED-15) or keeps her file (ED-14). Before admission AH-2
     // drops every frame of it, so a change then was her own first edit.
     const o = this.#opened;
-    if (o && o.stage !== "aside" && this.isFileDocument(o.genesis.documentId)) this.#close(true);
+    const followed =
+      o && o.stage !== "aside" && this.isFileDocument(o.genesis.documentId) ? o : undefined;
+    if (followed) {
+      this.#followed(followed);
+      this.#close(true);
+    }
+    for (const id of this.#copies) if (this.#o.admitted.has(id)) await this.#tellCopy(id);
     // ED-13: a node admitted earlier stays (sticky), past the first 256 it is shown as at the bound.
     const target = new Set(urls.slice(0, MAX_TEXT_NODES));
     if (added.length > 0)
@@ -2568,7 +3280,7 @@ export class FileDocs {
       const b = this.#bound.get(url);
       if (b) b.path = path;
       else if (isFileDoc(handle.doc()))
-        this.#bind(url, path, handle, placed.find((p) => p.url === url)?.node.id ?? "");
+        this.#bind(url, path, handle, this.#nodeOfDoc(idOf(url)) ?? "");
       else {
         // Fail closed: a document that is not `{text: string}` is never opened nor projected.
         invalid.add(path);
@@ -2586,6 +3298,10 @@ export class FileDocs {
     this.#invalid = invalid;
     this.#invalidIds = invalidIds;
     this.#placed = new Map([...want].map(([url, path]) => [path, url]));
+    // FO-9: her file changed meanwhile and stays beside that node (ED-14): with nothing typed, her view goes back to it.
+    if (followed && this.current === followed.path && this.#homonyms.has(followed.path))
+      if (typedIn(followed)) this.#copies.add(followed.genesis.documentId);
+      else this.#o.onReopen?.(followed.path);
     // BN-3: Go learns what G refers to before it learns the tree, and on every start (a restart finds its
     // blobs unreferenced until then).
     await this.#sendReferenced(doc);
@@ -2727,8 +3443,11 @@ export class FileDocs {
     const onDisk = new Map([...disk].map((p) => [fold(p), p]));
     /** The paths Go projects for this device now: confirmed by the trees it accepted. */
     const projected = new Set([...this.#bound.values()].map((b) => b.following));
+    /** Go's pending claims, asked for once, when a path is owned and no document of this page is there. */
+    let claims: PendingClaim[] | undefined;
     const groups = new Map<string, Placed[]>();
     for (const p of placed) if (!p.refused) groups.set(p.key, [...(groups.get(p.key) ?? []), p]);
+    const clock = this.#clock();
     for (const [, group] of groups) {
       const winner = group.find((p) => !p.homonym) ?? (group[0] as Placed);
       const hers = group.filter((p) => this.#bound.has(p.url) && this.#isMine(p.node.id));
@@ -2740,19 +3459,30 @@ export class FileDocs {
         return (b.following ?? b.path) === p.plain;
       });
       const mine = holding ?? hers[0];
-      if (holding && holding !== winner) {
-        // ED-14: her own published file keeps the plain path on her device.
+      if (holding) {
+        // ED-14: her own published file keeps the plain path on her device; it is what Go refused another node for.
         want.set(holding.url, holding.plain);
-        told.set(holding.plain, { winner });
+        local.delete(holding.plain);
+        if (holding !== winner) told.set(holding.plain, { winner });
         continue;
       }
       // A file Inkwell wrote there (this session's tree, or an earlier one: Go owns it) is no person's.
       const at = onDisk.get(winner.key);
       if (mine || at === undefined) continue;
-      if (projected.has(at) || (await this.#o.disk.owned(at))) continue;
+      if (projected.has(at)) continue;
+      if (await this.#o.disk.owned(at)) {
+        // Owned for a publication of hers not ended yet (its claim names another document): still her file (FD-4).
+        claims ??= await this.#o.disk.pendingClaims();
+        const claim = claims.find((c) => fold(c.path) === fold(at));
+        if (!claim || claim.doc === idOf(winner.url) || claim.replace) continue;
+      }
       const text = await this.#o.disk.readText(at).catch(() => undefined);
-      const g = text === undefined ? undefined : fileGenesis(this.#o.projectId, at, text);
-      if (g && g.url === winner.url && text !== undefined) {
+      // FO-4: never under an open view, nor while keystrokes of hers wait in a document of her own.
+      const g =
+        text === undefined || this.#shown(at)
+          ? undefined
+          : await this.#genesisHere(at, text, clock);
+      if (g && text !== undefined && !(await this.#typedApart(at))) {
         // ED-15: same path, same bytes: her file is that document, adopted in place.
         await this.#adopt(at, g, text);
         continue;
@@ -2765,7 +3495,12 @@ export class FileDocs {
       want.size + local.size === 0
         ? all
         : this.#materialize(this.#index?.doc(), { urls: new Set(want.keys()), paths: local });
-    const at = new Map(final.map((p) => [p.url, p]));
+    // Of two nodes of one document, FO-4's first gives the path (the last one set wins).
+    const at = new Map(
+      nameKept(final)
+        .reverse()
+        .map((p) => [p.url, p]),
+    );
     const out = new Map<string, string>();
     const unnamed: string[] = [];
     const folded: NotShared[] = [];

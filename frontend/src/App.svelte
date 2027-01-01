@@ -628,6 +628,9 @@ onMount(() => {
         : menuOf(location, {}, (target && document.querySelector(target)) || undefined).flatMap(
             (g) => g.items.map((c) => c.id),
           );
+    (
+      globalThis as typeof globalThis & { __inkwellRename?: (path: string, name: string) => void }
+    ).__inkwellRename = (path, name) => workspace.renameFile(path, name);
     // A side's panels now, by the registry (EX0c2-E1).
     (
       globalThis as typeof globalThis & { __inkwellPanels?: (side: "start" | "end") => string[] }
@@ -853,7 +856,7 @@ onMount(() => {
         {#if workspace.waitingFor !== undefined && file.isEntry}
           <JoinWaiting />
         {:else}
-          {#key `${file.path}|${viaPending ? "pending" : (file.handle?.url ?? "")}|${workspace.big ? "big" : ""}`}
+          {#key `${workspace.viewId}|${viaPending ? "pending" : (file.handle?.url ?? "")}|${workspace.big ? "big" : ""}`}
             {#if workspace.big && opening && shown}
               <!-- A file grown too big to take in (ADR 0028): read from the disk, read-only. -->
               <ViewerHost

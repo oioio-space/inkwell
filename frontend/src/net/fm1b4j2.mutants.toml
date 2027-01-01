@@ -72,8 +72,8 @@ replacement = "name: me.name,"
 [[mutant]]
 id = "aresolve"
 file = "frontend/src/workspace/workspace.svelte.ts"
-anchor = "const path = this.pathOfNode(node);"
-replacement = "const path = node;"
+anchor = "const path = this.pathOfNode(node);\n      if (path !== undefined) out[peer] = path;"
+replacement = "const path = node;\n      if (path !== undefined) out[peer] = path;"
 
 # the entry has no node: its place is never announced (PF-1, mainNodeId): A4
 [[mutant]]

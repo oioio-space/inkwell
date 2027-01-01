@@ -5,6 +5,7 @@ interface InkwellMessageArgs {
   "file.loading": undefined;
   "file.unavailable": undefined;
   "file.notText": undefined;
+  "file.absent": undefined;
   "file.gone": { name: string | number };
   "app.title": undefined;
   "status.alone": undefined;
@@ -964,8 +965,11 @@ interface InkwellMessageArgs {
   "files.aside.taken": { aside: string | number };
   "files.aside.notHers": { name: string | number };
   "files.aside.failed": { name: string | number };
+  "files.elsewhere": { at: string | number; name: string | number };
   "files.aside.moved": { aside: string | number; name: string | number };
   "files.notShared": { count: number; names: string | number };
+  "files.notShared.ranks": { name: string | number };
+  "files.bound.ranks": { name: string | number };
   "files.notShared.optedOut": { name: string | number };
   "files.notShared.nodes": { name: string | number };
   "files.notShared.chars": { name: string | number };

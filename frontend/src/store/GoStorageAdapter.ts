@@ -26,6 +26,7 @@ import {
   encodeAckDisplaced,
   encodeAdoptInPlace,
   encodeBlobsHeld,
+  encodeClaimBlob,
   encodeClaimedDoc,
   encodeClaimText,
   encodeLiftPreview,
@@ -154,6 +155,8 @@ export type BlobRefusal =
 export type PutBlobResult =
   | { ok: true; hash: Uint8Array; size: number }
   | { ok: false; reason: BlobRefusal; limit?: number };
+
+export type ClaimBlobResult = { ok: true } | { ok: false; reason: BlobRefusal };
 
 const BLOB_REFUSALS: ReadonlySet<Refused> = new Set([
   "owned",
@@ -416,7 +419,12 @@ export class GoStorageAdapter implements StorageAdapterInterface {
    * refusal publishes nothing. Anything else rejects.
    */
   async putBlob(name: string, replace?: string, ifBase?: string): Promise<PutBlobResult> {
-    const r = await this.#call(Op.PutBlob, pathKey(name), encodePutBlob(replace, ifBase));
+    return this.#blobResult(
+      await this.#call(Op.PutBlob, pathKey(name), encodePutBlob(replace, ifBase)),
+    );
+  }
+
+  #blobResult(r: Response): PutBlobResult {
     if (r.status === Status.OK) return { ok: true, ...decodeBlobInfo(r.payload) };
     if (r.status === Status.TooLarge)
       return { ok: false, reason: "tooBig", limit: decodeTooLarge(r.payload) };
@@ -427,6 +435,22 @@ export class GoStorageAdapter implements StorageAdapterInterface {
       if (BLOB_REFUSALS.has(reason)) return { ok: false, reason: reason as BlobRefusal };
     }
     throw failure(r);
+  }
+
+  /** StoreBlob (FO-6). */
+  async storeBlob(name: string): Promise<PutBlobResult> {
+    return this.#blobResult(await this.#call(Op.StoreBlob, pathKey(name)));
+  }
+
+  /** ClaimBlob (FO-6). */
+  async claimBlob(
+    name: string,
+    node: string,
+    hash: string,
+    size: number,
+  ): Promise<ClaimBlobResult> {
+    const r = await this.#call(Op.ClaimBlob, pathKey(name), encodeClaimBlob(node, hash, size));
+    return r.status === Status.OK ? { ok: true } : (this.#blobResult(r) as ClaimBlobResult);
   }
 
   /**

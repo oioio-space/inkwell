@@ -698,6 +698,96 @@
       "expect": {
         "reason": "#blob-node-id-path"
       }
+    },
+    {
+      "id": "blob-node-id-rank-1",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "FO-1 : rang 1 : la forme …/v1, l'identifiant de blob-node-id-1.",
+      "decoder": "blob_node_id",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "hash_hex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": 3,
+        "path": "images/logo.png",
+        "rank": 1
+      },
+      "verdict": "accept",
+      "expect": {
+        "node_id": "a92384fa53e27cca52c05d71b2ad300c"
+      }
+    },
+    {
+      "id": "blob-node-id-rank-2",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "FO-1 : rang 2 : BLAKE3(\"inkwell/blob-node/v2\" ‖ ProjectID ‖ empreinte ‖ taille u64 ‖ rang u32 gros-boutiste ‖ chemin UTF-8)[:16].",
+      "decoder": "blob_node_id",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "hash_hex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": 3,
+        "path": "images/logo.png",
+        "rank": 2
+      },
+      "verdict": "accept",
+      "expect": {
+        "node_id": "20444e2c51c3620388126dd5f9d9de6d"
+      }
+    },
+    {
+      "id": "blob-node-id-rank-256",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "FO-1 : rang 256 : l'ordre des octets du rang compte.",
+      "decoder": "blob_node_id",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "hash_hex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": 3,
+        "path": "images/logo.png",
+        "rank": 256
+      },
+      "verdict": "accept",
+      "expect": {
+        "node_id": "dd55205d976b1e14d5e30fa3b04d79ef"
+      }
+    },
+    {
+      "id": "blob-node-id-rank-10000",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "FO-1, FO-3 : rang 10 000, la borne d'une recherche ; fichier vide, chemin non ASCII.",
+      "decoder": "blob_node_id",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "hash_hex": "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
+        "size": 0,
+        "path": "données/tableau.bin",
+        "rank": 10000
+      },
+      "verdict": "accept",
+      "expect": {
+        "node_id": "d22e1d7402f0feb0ae9921a2d87471f7"
+      }
+    },
+    {
+      "id": "blob-node-id-rank-0",
+      "status": "proposed",
+      "enforce": "step-3",
+      "description": "FO-1 : rang 0 : pas d'identifiant.",
+      "decoder": "blob_node_id",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "hash_hex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": 3,
+        "path": "images/logo.png",
+        "rank": 0
+      },
+      "verdict": "reject",
+      "expect": {
+        "reason": "#blob-node-id-rank"
+      }
     }
   ]
 }

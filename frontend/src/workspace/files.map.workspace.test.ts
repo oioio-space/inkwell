@@ -195,6 +195,7 @@ it("ED1-K8a each read-only file has one reason in that order, and the editor, th
     readOnlyReason({ rightsKnown: true, optedOut: true, bound: "nodes", tooBig: true }),
     readOnlyReason({ rightsKnown: true, bound: "nodes", tooBig: true }),
     readOnlyReason({ rightsKnown: true, bound: "chars", tooBig: true }),
+    readOnlyReason({ rightsKnown: true, bound: "ranks", tooBig: true }),
     readOnlyReason({ rightsKnown: true, tooBig: true }),
     readOnlyReason({ rightsKnown: true }),
   ];

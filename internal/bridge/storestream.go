@@ -3,6 +3,7 @@ package bridge
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -95,13 +96,11 @@ const (
 	// trash and the packages refer to, built by [EncodeReferenced]. Go serves
 	// those blobs to the members and keeps them.
 	OpReferenced
-	// OpPutBlob stores the project file named by the Key in the blob store
-	// and returns its hash and size, as a payload decoded by [DecodeBlobInfo]:
-	// how a file added from outside, or replaced on disk, gets a hash. Without
-	// Data the claim is the free claim of FD-4; Data built by [EncodePutBlob]
-	// (the replacement flag, then a node's id) makes it a replacement of that
-	// node's `content` (BN-3, « Garder le mien »), refused ([StatusRefused],
-	// [RefusedOwned]) unless her file holds the path.
+	// OpPutBlob stores the project file named by the Key in the blob store,
+	// claims it as the replacement of the `content` of the node its Data names
+	// (BN-3, « Garder le mien »; [EncodePutBlob], [DecodePutBlob]) and returns
+	// its hash and size, as a payload decoded by [DecodeBlobInfo]. It is refused
+	// ([StatusRefused], [RefusedOwned]) unless her file holds the path.
 	OpPutBlob
 	// OpWriteProjectionAt is OpWriteProjection that also records a sync point
 	// with the hash it writes. Data is built by [EncodeWriteAt].
@@ -179,6 +178,13 @@ const (
 	// OpLiftPreview is the dry run of « Resynchroniser » on the file or folder Key (FM1a5): it changes nothing.
 	// Data is one byte decoded by [DecodeLiftPreview]; the response payload is built by [EncodeLiftPlan].
 	OpLiftPreview
+	// OpStoreBlob stores the project file Key in the blob store and claims nothing (FO-6): the first request of the
+	// publication of a file found in the folder, answered as OpPutBlob is. It takes no data.
+	OpStoreBlob
+	// OpClaimBlob claims the project file Key for the node id the webview chose (FO-6), once OpStoreBlob stored its
+	// bytes. Data is decoded by [DecodeClaimBlob]. It answers [StatusNotFound] when the store lacks the bytes,
+	// [StatusEditedOutside] when the file no longer holds them, and the refusals of a claim ([StatusRefused]).
+	OpClaimBlob
 )
 
 // isPathOp reports whether op names a project file by a path in its key.
@@ -186,7 +192,7 @@ func isPathOp(op StoreOp) bool {
 	switch op {
 	case OpWriteProjection, OpReadProjection, OpAcknowledge, OpFileInfo, OpPutBlob, OpWriteProjectionAt, OpReadSyncPoint, OpSetSyncPoint, OpClaimText, OpSetAside,
 		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace, OpAckDisplaced, OpBlobState, OpUndoAside,
-		OpLiftPreview:
+		OpLiftPreview, OpStoreBlob, OpClaimBlob:
 		return true
 	}
 	return false
@@ -335,7 +341,7 @@ func (op StoreOp) hasData() bool {
 	switch op {
 	case OpSave, OpWriteProjection, OpWriteProjectionAt, OpSetSyncPoint, OpAcknowledge, OpTree, OpReferenced, OpClaimText, OpSetAside,
 		OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpAdoptInPlace, OpPutBlob, OpAckDisplaced, OpUndoAside,
-		OpReviveBlob, OpBlobsHeld, OpLiftPreview:
+		OpReviveBlob, OpBlobsHeld, OpLiftPreview, OpClaimBlob:
 		return true
 	}
 	return false
@@ -504,13 +510,17 @@ type Tree interface {
 	SetTree(entries []project.TreeEntry) (rejected []project.Rejection, err error)
 	// SetReferenced records the blobs the project refers to.
 	SetReferenced(hashes [][HashSize]byte) error
-	// PutBlob stores the project file rel in the blob store and claims it for the project (FD-4,
-	// BN-3). It returns a [*TooLargeError] for a file over the limit of a blob, an error wrapping
-	// [ErrProjectQuota] when the project would go over its quota, and the refusals of a claim
-	// ([project.ErrOwned], [project.ErrOptedOut], [project.ErrRetired], [project.ErrClaimInFlight]).
-	PutBlob(rel string) (hash [HashSize]byte, size int64, err error)
-	// ReplaceBlob is PutBlob for « Garder le mien » (BN-3, BN-5): her held file rel replaces the
-	// `content` of the blob node node (see [project.Project.ClaimBlobReplace]); refused with
+	// StoreBlob stores the project file rel in the blob store and claims nothing (FO-6). It returns a
+	// [*TooLargeError] for a file over the limit of a blob, an error wrapping [ErrProjectQuota] when the project would
+	// go over its quota, [project.ErrOptedOut] or [project.ErrRetired].
+	StoreBlob(rel string) (hash [HashSize]byte, size int64, err error)
+	// ClaimStoredBlob claims rel for the blob node node with the content c (FD-4, FO-6), with the refusals of a claim
+	// ([project.ErrOwned], [project.ErrOptedOut], [project.ErrRetired], [project.ErrClaimInFlight]); with
+	// [blob.ErrNotFound] when the store lacks the bytes and [project.ErrExternalEdit] when the file no longer holds
+	// them.
+	ClaimStoredBlob(rel, node string, c blob.Content) error
+	// ReplaceBlob is « Garder le mien » (BN-3, BN-5): it stores her held file rel and claims it as the replacement of
+	// the `content` of the blob node node (see [project.Project.ClaimBlobReplace]); refused with
 	// [project.ErrNotHeld] unless her file holds the path.
 	ReplaceBlob(rel, node string) (hash [HashSize]byte, size int64, err error)
 	// PublishBlob is ReplaceBlob for the publication of her file replaced outside Inkwell (BN-11): the claim's write
@@ -849,7 +859,7 @@ func (s *StoreServer) handle(req StoreRequest) StoreResponse {
 	switch req.Op {
 	case OpLoad, OpSave, OpRemove, OpLoadRange, OpRemoveRange, OpLoadKeys:
 		payload, err = s.handleKV(req)
-	case OpTree, OpReferenced, OpPutBlob, OpClaimText, OpSetAside, OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpPendingClaims, OpAdoptInPlace,
+	case OpTree, OpReferenced, OpPutBlob, OpStoreBlob, OpClaimBlob, OpClaimText, OpSetAside, OpSetOptOut, OpMarkNodeWritten, OpSettleClaim, OpWriteBack, OpPendingClaims, OpAdoptInPlace,
 		OpBlobState, OpUndoAside, OpReviveBlob, OpBlobsHeld, OpLiftPreview:
 		payload, err = s.handleTree(req)
 	case OpAckDisplaced:
@@ -1003,6 +1013,10 @@ func (s *StoreServer) handleTree(req StoreRequest) ([]byte, error) {
 				payload = EncodeAside(outcome, name)
 			}
 		}
+	case OpStoreBlob:
+		payload, err = s.storeBlob(rel)
+	case OpClaimBlob:
+		err = s.claimBlob(rel, req.Data)
 	case OpPutBlob:
 		payload, err = s.putBlob(rel, req.Data)
 	case OpReviveBlob:
@@ -1020,6 +1034,24 @@ func (s *StoreServer) handleTree(req StoreRequest) ([]byte, error) {
 		}
 	}
 	return payload, err
+}
+
+// storeBlob runs OpStoreBlob: the payload is the hash and the size of the bytes stored.
+func (s *StoreServer) storeBlob(rel string) ([]byte, error) {
+	h, size, err := s.tree.StoreBlob(rel)
+	if err != nil {
+		return nil, err
+	}
+	return EncodeBlobInfo(h, size), nil
+}
+
+// claimBlob runs OpClaimBlob on the file rel.
+func (s *StoreServer) claimBlob(rel string, data []byte) error {
+	node, c, err := DecodeClaimBlob(data)
+	if err != nil {
+		return err
+	}
+	return s.tree.ClaimStoredBlob(rel, node, c)
 }
 
 // reviveBlob runs OpReviveBlob: data is the hash; the payload is the stored size, u64 big-endian (BN-13).
@@ -1068,8 +1100,8 @@ func (s *StoreServer) endBlobNotice(rel string, state project.BlobState) {
 	delete(s.blobs, rel)
 }
 
-// putBlob runs OpPutBlob: the free claim, or with a node's id in data the replacement of its `content`, only over a
-// base when data gives one (BN-11).
+// putBlob runs OpPutBlob: the replacement of the `content` of the node data names, only over a base when data gives
+// one (BN-11).
 func (s *StoreServer) putBlob(rel string, data []byte) ([]byte, error) {
 	node, base, err := DecodePutBlob(data)
 	if err != nil {
@@ -1080,8 +1112,6 @@ func (s *StoreServer) putBlob(rel string, data []byte) ([]byte, error) {
 		size int64
 	)
 	switch {
-	case node == "":
-		hash, size, err = s.tree.PutBlob(rel)
 	case base != nil:
 		hash, size, err = s.tree.PublishBlob(rel, node, *base)
 	default:
@@ -1100,18 +1130,18 @@ const (
 	putBlobIfBase  = 1 << 1
 )
 
-// DecodePutBlob parses the Data of OpPutBlob: empty for the free claim, or
+// DecodePutBlob parses the Data of OpPutBlob:
 //
 //	flags u8 (bit 0, replace; bit 1, if base; every other bit zero) | node id (32 lower-case hex digits) |
 //	if bit 1: base (32 bytes)
 //
 // for a replacement of that node's `content` (« Garder le mien »: bit 0 alone), or with bit 1 the publication of her
 // file replaced outside Inkwell, only over base, the node's `content` hash the webview saw (BN-11). It returns the
-// node id ("" for the free claim) and the base (nil for none), or an error wrapping [ErrMalformed] for anything
-// else: the id names a node the webview read from G, a peer's word.
+// node id and the base (nil for none), or an error wrapping [ErrMalformed] for anything else, no data included (FO-6:
+// the free claim is ClaimBlob's, after StoreBlob): the id names a node the webview read from G, a peer's word.
 func DecodePutBlob(data []byte) (node string, base *[HashSize]byte, err error) {
 	if len(data) == 0 {
-		return "", nil, nil
+		return "", nil, fmt.Errorf("%w: put blob without data", ErrMalformed)
 	}
 	ids := data[1:]
 	if data[0] == putBlobReplace|putBlobIfBase && len(ids) > HashSize {
@@ -1286,7 +1316,7 @@ func DecodeSettleClaim(data []byte) (project.SettleOutcome, string, error) {
 		return 0, "", fmt.Errorf("%w: truncated settlement", ErrMalformed)
 	}
 	outcome := project.SettleOutcome(data[0])
-	if outcome < project.SettleAttested || outcome > project.SettleRetired {
+	if outcome < project.SettleAttested || outcome > project.SettleTaken {
 		return 0, "", fmt.Errorf("%w: settlement outcome %d", ErrMalformed, data[0])
 	}
 	doc, err := claimedDoc(data[1:])
@@ -1546,4 +1576,20 @@ func (s *StoreServer) respond(req StoreRequest, payload []byte, err error) Store
 	// The text stays in the log: the webview gets a code and writes the reason itself (I18N1-b rule L-9).
 	s.report(slog.LevelWarn, "store stream: request failed", "op", req.Op, "key", req.Key, "err", err)
 	return StoreResponse{ID: req.ID, Status: StatusError, Payload: []byte(i18n.CodeInternal)}
+}
+
+// claimBlobLen is the Data of OpClaimBlob: a node id (16), a hash (32) and a size (u64).
+const claimBlobLen = 16 + HashSize + 8
+
+// DecodeClaimBlob parses the Data of OpClaimBlob (FO-6): the node id and the content it claims. Data of another length,
+// or a size over 2^53 - 1, wraps [ErrMalformed].
+func DecodeClaimBlob(data []byte) (node string, c blob.Content, err error) {
+	if len(data) != claimBlobLen {
+		return "", blob.Content{}, fmt.Errorf("%w: claim blob of %d bytes", ErrMalformed, len(data))
+	}
+	size := binary.BigEndian.Uint64(data[claimBlobLen-8:])
+	if size > blob.MaxContentSize {
+		return "", blob.Content{}, fmt.Errorf("%w: claim blob of size %d", ErrMalformed, size)
+	}
+	return hex.EncodeToString(data[:16]), blob.Content{Hash: blob.Hash(data[16 : 16+HashSize]), Size: int64(size)}, nil
 }

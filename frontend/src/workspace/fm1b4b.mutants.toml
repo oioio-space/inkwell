@@ -41,8 +41,8 @@ replacement = "        { const g = fileGenesis(this.#o.projectId, refused.path, 
 [[mutant]]
 id = "twice"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "const key = await keptKey(id, doc);"
-replacement = "const key = await keptKey(id, A.init<FileDoc>());"
+anchor = "const key = await keptKey(id, doc);\n    const read = outsideText(doc) ?? genesisText;"
+replacement = "const key = await keptKey(id, A.init<FileDoc>());\n    const read = outsideText(doc) ?? genesisText;"
 
 # the base: a copy that took in her save is retired against its genesis, so her save is merged twice
 [[mutant]]

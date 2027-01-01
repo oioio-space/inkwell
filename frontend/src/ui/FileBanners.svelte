@@ -34,7 +34,8 @@ useBanners(() =>
     here:
       banner.kind === "notShared"
         ? banner.files.some((f) => f.path === workspace.current)
-        : banner.path === workspace.current,
+        : banner.path === workspace.current ||
+          (banner.kind === "elsewhere" && banner.at === workspace.current),
   })),
 );
 
@@ -95,6 +96,8 @@ function reader(id: string, path: string, aside: AsideAnswer | undefined): Poste
   };
 }
 
+const BOUND = { nodes: "boundNodes", chars: "boundChars", ranks: "boundRanks" } as const;
+
 function post(id: string, path: string, banner: FileBanner): Posted {
   switch (banner.kind) {
     case "bound":
@@ -103,7 +106,17 @@ function post(id: string, path: string, banner: FileBanner): Posted {
         // K8: a read-only reason, class « blocking », in the table's one sentence.
         cls: "blocking",
         banner: {
-          text: readOnlyText(banner.bound === "nodes" ? "boundNodes" : "boundChars", path),
+          text: readOnlyText(BOUND[banner.bound], path),
+        },
+      };
+    case "elsewhere":
+      // FO-9: her text is in the file of another name; said until she closes it.
+      return {
+        id,
+        cls: "information",
+        banner: {
+          text: t("files.elsewhere", { name: path, at: banner.at }),
+          actions: [{ label: t("external.close"), run: () => workspace.dismissElsewhere(path) }],
         },
       };
     case "homonym":

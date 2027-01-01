@@ -106,7 +106,7 @@ func TestContentVectors(t *testing.T) {
 	}
 }
 
-// Spec BN-2 (§4.10.2): every `blob_node_id` case of blobnode.json.
+// Spec BN-2 (§4.10.2), FO-1: every `blob_node_id` case of blobnode.json; a case without `rank` is at rank 1.
 func TestNodeIDVectors(t *testing.T) {
 	for _, v := range blobnodeVectors(t, "blob_node_id") {
 		t.Run(v.ID, func(t *testing.T) {
@@ -115,7 +115,9 @@ func TestNodeIDVectors(t *testing.T) {
 				HashHex      string `json:"hash_hex"`
 				Size         int64  `json:"size"`
 				Path         string `json:"path"`
+				Rank         uint32 `json:"rank"`
 			}
+			in.Rank = 1
 			if err := json.Unmarshal(v.Context, &in); err != nil {
 				t.Fatal(err)
 			}
@@ -136,16 +138,16 @@ func TestNodeIDVectors(t *testing.T) {
 			if _, err := hex.Decode(c.Hash[:], []byte(in.HashHex)); err != nil {
 				t.Fatal(err)
 			}
-			id, err := NodeID(project, c, in.Path)
+			id, err := NodeIDAt(project, c, in.Path, in.Rank)
 			if v.Verdict == "reject" {
 				ce, ok := errors.AsType[*ContentError](err)
 				if !ok || ce.Reason != v.Expect["reason"] {
-					t.Fatalf("NodeID(%+v, %q) = %q, %v, want a refusal %v", c, in.Path, id, err, v.Expect["reason"])
+					t.Fatalf("NodeIDAt(%+v, %q, %d) = %q, %v, want a refusal %v", c, in.Path, in.Rank, id, err, v.Expect["reason"])
 				}
 				return
 			}
 			if err != nil || id != v.Expect["node_id"] {
-				t.Errorf("NodeID(%+v, %q) = %q, %v, want %v", c, in.Path, id, err, v.Expect["node_id"])
+				t.Errorf("NodeIDAt(%+v, %q, %d) = %q, %v, want %v", c, in.Path, in.Rank, id, err, v.Expect["node_id"])
 			}
 		})
 	}

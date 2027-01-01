@@ -330,7 +330,7 @@ func FuzzDecodeSettleClaim(f *testing.F) {
 			}
 			return
 		}
-		if outcome < project.SettleAttested || outcome > project.SettleRetired ||
+		if outcome < project.SettleAttested || outcome > project.SettleTaken ||
 			data[0] != byte(outcome) || doc != string(data[1:]) || doc == "" || len(doc) > project.MaxClaimedDoc {
 			t.Fatalf("DecodeSettleClaim(%x) = %d, %q, outside the bounds", data, outcome, doc)
 		}
@@ -397,7 +397,7 @@ func TestFM1aDecodersRefuse(t *testing.T) {
 		"mark with a document not UTF-8": func() error { _, err := bridge.DecodeClaimedDoc([]byte{0xff}); return err },
 		"settle without an outcome":      func() error { _, _, err := bridge.DecodeSettleClaim(nil); return err },
 		"settle with outcome 0":          func() error { _, _, err := bridge.DecodeSettleClaim([]byte{0, 'd'}); return err },
-		"settle with outcome 4":          func() error { _, _, err := bridge.DecodeSettleClaim([]byte{4, 'd'}); return err },
+		"settle with outcome 5":          func() error { _, _, err := bridge.DecodeSettleClaim([]byte{5, 'd'}); return err },
 		"settle without a document":      func() error { _, _, err := bridge.DecodeSettleClaim([]byte{1}); return err },
 		"opt-out of 2 bytes":             func() error { _, err := bridge.DecodeSetOptOut([]byte{1, 1}); return err },
 		"opt-out with bit 2":             func() error { _, err := bridge.DecodeSetOptOut([]byte{4}); return err },
@@ -520,7 +520,7 @@ func TestStoreServerPutBlobRefusals(t *testing.T) {
 			fake.putErr = tc.err
 			_, c, stop := startStore(t, fake)
 			defer stop()
-			r := c.call(bridge.OpPutBlob, []string{"refused.bin"}, "")
+			r := c.call(bridge.OpStoreBlob, []string{"refused.bin"}, "")
 			if r.Status != tc.status {
 				t.Fatalf("PutBlob status = %d %q, want %d", r.Status, r.Payload, tc.status)
 			}

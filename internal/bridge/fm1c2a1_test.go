@@ -1,5 +1,3 @@
-//go:build fm1c2a1spec
-
 package bridge_test
 
 import (

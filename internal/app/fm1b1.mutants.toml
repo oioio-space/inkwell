@@ -136,6 +136,7 @@ replacement = "f.refs, f.known = map[blob.Hash]struct{}{}, true"
 
 [[mutant]]
 id = "A5"
+retired = "FM1c-2a1 (FO-6): Go derives no node id any more, it claims under the one the webview chose (blobInfoOf), so no Go line holds this rule"
 rule = "BN-2: the identity's node id is not derived from the project's id"
 file = "internal/app/files.go"
 anchor = "pblob.NodeID(f.project, content, rel)"

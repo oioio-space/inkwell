@@ -1,0 +1,748 @@
+[[mutant]]
+id = "CycleCutAtStart"
+file = "frontend/src/store/fileIndex.ts"
+anchor = '''
+  const cut = breakers(byId);
+  // A path through at most MAX_DEPTH folders; deeper, Go refuses it anyway, so the walk stops
+  // there (ED1 round 4, F3: a chain of 10,000 folders costs no more than a deep one).
+  const pathOf = (n: Node): { path: string; deep: boolean } => {
+    const names = [n.name];
+    let p = n.parent && !cut.has(n.id) ? byId.get(n.parent) : undefined;
+    while (p && p.type === "dir") {'''
+replacement = '''
+  const cut = new Set<string>();
+  // A path through at most MAX_DEPTH folders; deeper, Go refuses it anyway, so the walk stops
+  // there (ED1 round 4, F3: a chain of 10,000 folders costs no more than a deep one).
+  const pathOf = (n: Node): { path: string; deep: boolean } => {
+    const names = [n.name];
+    const seen = new Set([n.id]);
+    let p = n.parent ? byId.get(n.parent) : undefined;
+    while (p && p.type === "dir" && !seen.has(p.id)) {
+      seen.add(p.id);'''
+
+[[mutant]]
+id = "RankIgnored"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    return this.#standing(path, nodeId, documentId) === "absent"
+'''
+replacement = '''
+    return true
+'''
+
+[[mutant]]
+id = "LookupByDerivedId"
+file = "frontend/src/store/fileIndex.ts"
+anchor = '''
+    const known = this.#byPath.get(dir);
+    if (known) return'''
+replacement = '''
+    const known = undefined;
+    if (this.#made.has(toHex(dirNodeId(this.projectId, dir)))) return { id: toHex(dirNodeId(this.projectId, dir)), isNew: true };
+    { const id = toHex(dirNodeId(this.projectId, dir)); const isNew = !Object.hasOwn(this.doc?.nodes ?? {}, id); if (isNew) this.#made.add(id); return { id, isNew }; }
+    if (known) return'''
+
+[[mutant]]
+id = "AdoptByGenesis"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+        p.plain === path &&
+        !p.refused &&
+        this.isFile'''
+replacement = '''
+        !p.refused &&
+        this.isFile'''
+
+[[mutant]]
+id = "RetiredTaken"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (this.#removed(this.#index?.doc()).ids.has(documentId)) return { genesis, is: "retired" };
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "RankedClaimRetired"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      TEXT_RANKS,
+      this.#searches,'''
+replacement = '''
+      1,
+      this.#searches,'''
+
+[[mutant]]
+id = "TimedOutClaimRetired"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (found === "time") return true;
+'''
+replacement = '''
+    if (found === "time") {
+      await this.#settle(c.path, c.doc, "retired");
+      return false;
+    }
+'''
+
+[[mutant]]
+id = "WaitingNotListed"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+        waiting.push({ path: c.path, reason: "ranks" });
+'''
+replacement = '''
+        void waiting;
+'''
+
+[[mutant]]
+id = "ChangedNotAsked"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (text === undefined || !(await this.#asClaimed(c.path))) return undefined;
+'''
+replacement = '''
+    if (text === undefined) return undefined;
+'''
+
+[[mutant]]
+id = "RankedBlobRetired"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    let r = removedBy ? undefined : await again();'''
+replacement = '''
+    let r = removedBy || blobNodeId(this.#o.projectId, content.hash, content.size, c.path) !== nodeId ? undefined : await again();'''
+
+[[mutant]]
+id = "ChangedClaimed"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (c.reason === "absent") continue;'''
+replacement = '''
+      if (c.reason === "changed") { it.info = info; return { ok: true }; }
+      if (c.reason === "absent") continue;'''
+
+[[mutant]]
+id = "NoTimeBound"
+file = "frontend/src/workspace/ranks.ts"
+anchor = '''
+    return t - this.#start >= SEARCH_MS;'''
+replacement = '''
+    return false;'''
+
+[[mutant]]
+id = "NoCountBound"
+file = "frontend/src/workspace/ranks.ts"
+anchor = '''
+export const TEXT_RANKS = 257;'''
+replacement = '''
+export const TEXT_RANKS = 100_000;'''
+
+[[mutant]]
+id = "RankOneTimed"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (r > 1) {
+        if (clock.out()) {'''
+replacement = '''
+      {
+        if (clock.out()) {'''
+
+[[mutant]]
+id = "KeyOnly"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (!keyed && (documentId === undefined || !s.named.has(documentId))) return "absent";'''
+replacement = '''
+    if (!keyed) return "absent";'''
+
+[[mutant]]
+id = "WaitForDocument"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (waiting.size === 0) return undefined;
+    const r = await'''
+replacement = '''
+    if (waiting.size >= 0) return undefined;
+    const r = await'''
+
+[[mutant]]
+id = "AnyNodeAtWrite"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      else if (is === "elsewhere") ended.push({ it, outcome: "taken" });
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "AnyNodeAtResume"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+is === "elsewhere" ? "taken" : "attested"'''
+replacement = '''
+"attested"'''
+
+[[mutant]]
+id = "AnyTextAtResume"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (is === "elsewhere") {
+      await this.#settle(c.path, c.doc, "taken");
+'''
+replacement = '''
+    if (is === "elsewhere") {
+      await this.#settle(c.path, c.doc, "attested");
+'''
+
+[[mutant]]
+id = "OwnPathTaken"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (nodes.some((p) => p.plain === path && !p.refused)) return "here";
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "KeepsUnnamed"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (!this.#standings(this.#index?.doc()).named.has(id)) return this.#giveBack(it);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "MovedNotSaid"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      void this.#tellElsewhere(o.path, documentId, typed);
+'''
+replacement = '''
+      void typed;
+'''
+
+[[mutant]]
+id = "CrashNotSaid"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (typed && is === "elsewhere") await this.#tellElsewhere(path, id, true);
+    else await this.#unmark(id);
+  }
+
+  /** The node'''
+replacement = '''
+    await this.#unmark(id);
+  }
+
+  /** The node'''
+
+[[mutant]]
+id = "ReopensOnRename"
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+    if (!this.opened?.handle) {
+      void this.#openAt(path, this.#node);'''
+replacement = '''
+    if (path) {
+      void this.#openAt(path, this.#node);'''
+
+[[mutant]]
+id = "NoFollow"
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+    this.current = path;
+    this.#version = undefined;
+  }
+'''
+replacement = '''
+  }
+'''
+
+[[mutant]]
+id = "NameOnly"
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+this.nodeOfDocument(this.opened?.handle?.url) ?? this.nodeOf(this.current)'''
+replacement = '''
+this.nodeOf(this.current)'''
+
+[[mutant]]
+id = "KeyHereEnough"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    const blob = at?.node.type === "blob" ? [at] : [];
+'''
+replacement = '''
+    const blob = at?.node.type === "blob" ? [at] : [];
+    if (documentId !== undefined && at?.plain === path && !at.refused) return "here";
+'''
+
+[[mutant]]
+id = "KeyHereEnoughBlob"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    const blob = at?.node.type === "blob" ? [at] : [];
+'''
+replacement = '''
+    const blob = at ? [at] : [];
+'''
+
+[[mutant]]
+id = "AdoptsWhileOpen"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+        text === undefined || this.#shown(at)
+'''
+replacement = '''
+        text === undefined
+'''
+
+[[mutant]]
+id = "AdoptsOverTyped"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (g && text !== undefined && !(await this.#typedApart(at))) {'''
+replacement = '''
+      if (g && text !== undefined) {'''
+
+[[mutant]]
+id = "OpensOverTyped"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    const here = found && !(await this.#typedApart(path)) ? found : undefined;'''
+replacement = '''
+    const here = found;'''
+
+[[mutant]]
+id = "ClosingErasesTyped"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+        if (typedIn(o)) await this.#o.repo.flush([id]).catch(() => {});
+        else await'''
+replacement = '''
+        await'''
+
+[[mutant]]
+id = "OneMemory"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      `c|${c.path}|${c.doc}|${toHex(await sha256(text))}`,'''
+replacement = '''
+      await this.#rankKey(c.path, text),'''
+
+[[mutant]]
+id = "NoRankDropsTyped"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      // What she typed while the ranks were searched goes back to her file.
+      this.#keepTyped(path, text, self, id);'''
+replacement = '''
+      self()?.close();'''
+
+[[mutant]]
+id = "PicksTheLast"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      nameKept(final)
+        .reverse()
+        .map'''
+replacement = '''
+      final
+        .map'''
+
+[[mutant]]
+id = "NoCopy"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+        void this.#safety.write(p.id, { path: p.path, read: p.read, text: p.pt.text() });'''
+replacement = '''
+        void p;'''
+
+[[mutant]]
+id = "CopyNotInSession"
+file = "frontend/src/workspace/outbox.ts"
+anchor = '''
+      else this.session?.setItem(this.#key, JSON.stringify(Object.fromEntries(this.#unsaved)));
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "CopyStays"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      .then(() => this.#safety.drop(id))
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "LandedNotSaid"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    const job = this.#safety
+      .write(id, { ...kept, landed })'''
+replacement = '''
+    void landed;
+    const job = this.#safety
+      .write(id, kept)'''
+
+[[mutant]]
+id = "LandedNotJudged"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    await this.#settleCopies(storage);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "CopyNotSeen"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (kept?.path === path && kept.to === undefined) return true;
+'''
+replacement = '''
+      if (!key || !data) return true;
+'''
+
+[[mutant]]
+id = "ReturnOverShared"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      const shared = aim?.shared;
+'''
+replacement = '''
+      const shared = undefined as DocHandle<FileDoc> | undefined;
+'''
+
+[[mutant]]
+id = "AttestedBeforeStored"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (outcome === "attested") await this.#indexStored();
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "ClaimedPathGiven"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+        if (!claim || claim.doc === idOf(winner.url) || claim.replace) continue;'''
+replacement = '''
+        if (claim || !claim) continue;'''
+
+[[mutant]]
+id = "FailedBuildSilent"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+          if (waits) this.#keepTyped(path, text, self, id);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "PointOnStored"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      point: encodeSyncPoint(base, text),
+      stage'''
+replacement = '''
+      point: encodeSyncPoint(A.getHeads(handle.doc() as A.Doc<FileDoc>), text),
+      stage'''
+
+[[mutant]]
+id = "ReturnLeavesClaim"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (claim) await this.#settle(path, claim.doc, "taken");
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "ReturnBeforeDocument"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (claim && this.#standing(path, nodeIdOf(claim.doc), claim.doc) === "here") {'''
+replacement = '''
+      if (claim && !path) {'''
+
+[[mutant]]
+id = "JournalCopySkipped"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (held && (!held.isReady() || this.#opened?.genesis.documentId === id)) continue;'''
+replacement = '''
+      if (held) continue;'''
+
+[[mutant]]
+id = "MergedNotAhead"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (text !== r.kept.text) await this.#keep(key, { path, read, text });
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "RefusedDropsTyped"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (handle === "apart") return this.#make(path, text, wait, self, id, true);'''
+replacement = '''
+      if (handle === "apart") return undefined;'''
+
+[[mutant]]
+id = "NameRefused"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+        local.delete(holding.plain);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "PublishesNamed"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (this.isFileDocument(o.genesis.documentId)) {
+      o.stage'''
+replacement = '''
+    if (this.isFileDocument(o.genesis.documentId) && !o.path) {
+      o.stage'''
+
+[[mutant]]
+id = "ViewLeftOnNode"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      else this.#o.onReopen?.(followed.path);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "MarkGoneEarly"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      this.#copies.add(id); // her file is not that node yet, or stays beside it: a rename may still come
+      return;
+'''
+replacement = '''
+      this.#copies.delete(id);
+      return void (await this.#unmark(id));
+'''
+
+[[mutant]]
+id = "AsideForgotten"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    const there = bound?.following ? bound : ((await this.#leftAside(path, g, handle)) ?? bound);
+'''
+replacement = '''
+    const there = bound;
+'''
+
+[[mutant]]
+id = "UnmarkedBeforeStored"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (this.#o.admitted.has(id)) await this.#indexStored();
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "LockNotLooked"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      const its = shared && !this.#o.locked() ? textOf(shared.doc()) : undefined;
+'''
+replacement = '''
+      const its = shared && !this.#stopped ? textOf(shared.doc()) : undefined;
+'''
+
+[[mutant]]
+id = "ReturnsInOrder"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (aim.path && (await this.#o.disk.readText(aim.path)) === kept.text)
+        await storage.removeRange(key);
+      else left.push({ key, kept });
+'''
+replacement = '''
+      left.push({ key, kept });
+'''
+
+[[mutant]]
+id = "SharedNotNamed"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+        await this.#keep(key, { ...r.kept, landed }).catch(() => {}); // the record leaves next, all the same
+'''
+replacement = '''
+        void landed;
+'''
+
+[[mutant]]
+id = "RemovedLeavesCopy"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    await this.#safety.dropLanded(id);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "AsideAtStartOnly"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    const there = bound?.following ? bound : ('''
+replacement = '''
+    const there = bound ? bound : ('''
+
+[[mutant]]
+id = "RefusalKept"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    this.#refusals.delete(b.url); // Go refused it this path for the file that is now its own
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "ReturnsByPath"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    const b = [...this.#bound.values()].find((x) => (to ? idOf(x.url) === to : x.path === k.path));
+'''
+replacement = '''
+    const b = [...this.#bound.values()].find((x) => x.path === k.path);
+'''
+
+[[mutant]]
+id = "GoneByPath"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    return to ? undefined : { path: k.path };
+'''
+replacement = '''
+    return { path: k.path };
+'''
+
+[[mutant]]
+id = "LandedForgotten"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    const to = k.to ?? (this.#standings(this.#index?.doc()).named.has(landed) ? landed : undefined);
+'''
+replacement = '''
+    const to = k.to ?? (this.#standings(this.#index?.doc()).named.has(landed) && !k.path ? landed : undefined);
+'''
+
+[[mutant]]
+id = "WaitingHoldsPath"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (kept?.path === path && kept.to === undefined) return true;
+'''
+replacement = '''
+      if (kept?.path === path) return true;
+'''
+
+[[mutant]]
+id = "RemovedReadEachAsk"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    let out = this.#removedOf.get(all);
+'''
+replacement = '''
+    let out: { ids: Map<string, string>; blobs: Map<string, string> } | undefined;
+'''
+
+[[mutant]]
+id = "DirsEachFile"
+file = "frontend/src/store/fileIndex.ts"
+anchor = '''
+    if (dirs.at(dir).isNew) n++;
+'''
+replacement = '''
+    if (new Dirs(doc, projectId).at(dir).isNew) n++;
+'''
+
+[[mutant]]
+id = "MovedByName"
+file = "frontend/src/store/fileIndex.ts"
+anchor = '''
+  return at !== undefined && at.plain !== path && at.path !== path;
+'''
+replacement = '''
+  return at !== undefined && String(doc?.nodes[id]?.name) !== path.split("/").pop();
+'''
+
+[[mutant]]
+id = "MovedIsGone"
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+        if (this.#node && movedFrom(doc, this.handle?.url, this.#node, path)) return;
+'''
+replacement = '''
+        void doc;
+'''
+
+[[mutant]]
+id = "WriteAfterATask"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (live.length > 0) this.#writeNodes(live);
+'''
+replacement = '''
+    await breathe();
+    if (live.length > 0) this.#writeNodes(live);
+'''
+
+[[mutant]]
+id = "LargestFolder"
+file = "frontend/src/store/fileIndex.ts"
+anchor = '''
+      if (names.length <= MAX_DEPTH && !this.#byPath.has(path)) this.#byPath.set(path, d.id);
+'''
+replacement = '''
+      if (names.length <= MAX_DEPTH) this.#byPath.set(path, d.id);
+'''
+
+[[mutant]]
+id = "MarkedTakenAttested"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (is === "elsewhere") {
+      await this.#settle(c.path, c.doc, "taken");
+'''
+replacement = '''
+    if (is === "elsewhere" && !c.written) {
+      await this.#settle(c.path, c.doc, "taken");
+'''
+
+[[mutant]]
+id = "AbsentAskedAgain"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const r = await this.#o.disk.storeBlob(it.path);
+'''
+replacement = '''
+    for (let attempt = 0; attempt < 9; attempt++) {
+      const r = await this.#o.disk.storeBlob(it.path);
+'''
+
+[[mutant]]
+id = "WrittenBackUnkept"
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    await this.#keepUnlessPresent(key, r.kept);
+'''
+replacement = '''
+'''

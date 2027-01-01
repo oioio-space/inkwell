@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"path"
@@ -51,8 +52,8 @@ func (p *filesPeer) pendingDoc(rel string) string {
 	return ""
 }
 
-// BN-3, FD-4: PutBlob's claim is the free claim. A refused claim leaves the bytes never servable; an accepted one
-// is pending and servable.
+// BN-3, FD-4, FO-6: PutBlob's claim is the free claim. An accepted one is pending and servable; a refused one is not
+// pending, and its bytes, stored before the claim, are served for their hour only (TestReferencedAfterDiscovery).
 func TestPutBlobFreeClaim(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		net := memnet.New(1, memnet.Faults{})
@@ -77,8 +78,8 @@ func TestPutBlobFreeClaim(t *testing.T) {
 		if _, _, err := a.files.PutBlob("img/a.png"); !errors.Is(err, project.ErrOwned) {
 			t.Fatalf("PutBlob of an owned path = %v, want ErrOwned", err)
 		}
-		if a.files.referenced(blob.HashOf(second)) {
-			t.Error("the bytes of a refused claim are servable")
+		if !a.files.referenced(blob.HashOf(second)) {
+			t.Error("the bytes stored before the claim are not servable for their hour")
 		}
 		if a.pendingDoc("img/a.png") != "" {
 			t.Error("a refused claim is pending")
@@ -191,15 +192,29 @@ func TestReferencedAfterDiscovery(t *testing.T) {
 		page := newStorePage(t, a.files)
 
 		put := func(rel string) [bridge.HashSize]byte {
-			r := page.call(bridge.OpPutBlob, []string{rel}, nil)
+			r := page.call(bridge.OpStoreBlob, []string{rel}, nil)
 			if r.Status != bridge.StatusOK || len(r.Payload) != 1+bridge.HashSize+8 {
-				t.Fatalf("PutBlob(%q) = %d %x", rel, r.Status, r.Payload)
+				t.Fatalf("StoreBlob(%q) = %d %x", rel, r.Status, r.Payload)
 			}
-			return [bridge.HashSize]byte(r.Payload[1 : 1+bridge.HashSize])
+			h := [bridge.HashSize]byte(r.Payload[1 : 1+bridge.HashSize])
+			size := binary.BigEndian.Uint64(r.Payload[1+bridge.HashSize:])
+			id, err := pblob.NodeID(trust.ProjectID{9}, pblob.Content{Hash: h, Size: int64(size)}, rel)
+			if err != nil {
+				t.Fatal(err)
+			}
+			node, err := hex.DecodeString(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			claim := binary.BigEndian.AppendUint64(append(node, h[:]...), size)
+			if r := page.call(bridge.OpClaimBlob, []string{rel}, claim); r.Status != bridge.StatusOK {
+				t.Fatalf("ClaimBlob(%q) = %d %x", rel, r.Status, r.Payload)
+			}
+			return h
 		}
 		h, other := put("listed.png"), put("stray.png")
 		if h != [bridge.HashSize]byte(blob.HashOf(listed)) {
-			t.Fatalf("PutBlob hash = %x", h)
+			t.Fatalf("StoreBlob hash = %x", h)
 		}
 		doc := a.pendingDoc("listed.png")
 		if r := page.call(bridge.OpMarkNodeWritten, []string{"listed.png"}, []byte(doc)); r.Status != bridge.StatusOK {

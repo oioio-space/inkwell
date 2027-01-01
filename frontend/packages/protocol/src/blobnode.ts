@@ -5,7 +5,7 @@
  * deterministic id (BN-2). The same grammar and id as protocol/blob (Go); the vectors
  * protocol/vectors/blobnode.json are run against both.
  */
-import { derive, fromHex, toHex } from "./fileids";
+import { derive, fromHex, rankBytes, toHex } from "./fileids";
 
 const utf8 = new TextEncoder();
 
@@ -138,14 +138,30 @@ const reject = (what: string): never => {
  * (UTF-8 as is))[:16], in hexadecimal. Throws a {@link BlobNodeIdError} for inputs no decoded
  * `content` and Go path can have.
  */
-export function blobNodeId(project: Uint8Array, hash: string, size: number, path: string): string {
+export function blobNodeId(
+  project: Uint8Array,
+  hash: string,
+  size: number,
+  path: string,
+  rank = 1,
+): string {
   if (project.length !== 32) reject("project");
   if (!isHash(hash)) reject("hash");
   if (!Number.isSafeInteger(size) || size < 0) reject("size");
   if (path === "") reject("path");
+  if (!Number.isInteger(rank) || rank < 1 || rank > 0xffff_ffff) reject("rank");
   const sizeBytes = new Uint8Array(8);
   new DataView(sizeBytes.buffer).setBigUint64(0, BigInt(size));
   return toHex(
-    derive("inkwell/blob-node/v1", project, fromHex(hash), sizeBytes, utf8.encode(path)),
+    rank === 1
+      ? derive("inkwell/blob-node/v1", project, fromHex(hash), sizeBytes, utf8.encode(path))
+      : derive(
+          "inkwell/blob-node/v2",
+          project,
+          fromHex(hash),
+          sizeBytes,
+          rankBytes(rank),
+          utf8.encode(path),
+        ),
   );
 }

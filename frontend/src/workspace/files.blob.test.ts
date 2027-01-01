@@ -58,7 +58,7 @@ const changesOf = (d: Device) => A.getAllChanges(d.index.doc()).map((c) => A.dec
 const blobsMadeBy = (c: A.DecodedChange) =>
   c.ops.filter((op) => op.action === "set" && op.key === "type" && op.value === "blob").length;
 
-it("FM1b1-T1 BN-3 a blob file found in the folder: PutBlob, the mark, one change that creates type, name, parent and content (an ImmutableString), Referenced, then the settlement; Bob's G holds the node", async () => {
+it("FM1b1-T1 BN-3 a blob file found in the folder: StoreBlob, ClaimBlob, the mark, one change that creates type, name, parent and content (an ImmutableString), Referenced, then the settlement; Bob's G holds the node", async () => {
   const { net, all } = await blobProject(["a", "b"]);
   const [a, b] = all as [Device, Device];
   const file = bytes(1, 40);
@@ -66,7 +66,7 @@ it("FM1b1-T1 BN-3 a blob file found in the folder: PutBlob, the mark, one change
   startAll(all);
   await until(net, all, () => blobNodesOf(b).length, 1);
   await quiet(net, all);
-  const order = ["putBlob", "mark", "referenced", "settle:attested"];
+  const order = ["storeBlob", "claimBlob", "mark", "referenced", "settle:attested"];
   // The start tells Go first that G holds no blob (empty set, FM1b1-T12b); the pass then runs in order.
   const ops = a.disk.log.filter(([op]) => order.includes(op));
   expect(ops[0]).toEqual(["referenced", "0"]);
@@ -144,7 +144,7 @@ it("FM1b1-T2b BN-6 a text and a blob at one folded path: the smaller id keeps th
   expect(materialize(a.index.doc()).some((p) => p.path === "fault.png")).toBe(true);
   expect(a.disk.blobTree.has("fault.png")).toBe(false);
   expect(a.disk.blobTree.has(keeps.node.type === "blob" ? keeps.path : other.path)).toBe(true);
-  expect(asked(a, "putBlob")).toEqual([]);
+  expect(asked(a, "storeBlob")).toEqual([]);
 });
 
 it("FM1b1-T3a BN-3 referencedOf(G) lists the hashes of the well-formed blob nodes, the trashed ones included, and none of a malformed node", async () => {
@@ -208,14 +208,14 @@ it("FM1b1-T3b BN-3 Referenced is sent after the node's change, on both devices",
   ]);
 });
 
-it("FM1b1-T4a FD-4 an opted-out blob file never reaches PutBlob and is listed", async () => {
+it("FM1b1-T4a FD-4 an opted-out blob file never reaches StoreBlob and is listed", async () => {
   const { net, all } = await blobProject(["a"]);
   const [a] = all as [Device];
   a.disk.blobs.set("s.png", bytes(9));
   a.disk.rules.push({ path: "s.png", folder: false });
   startAll(all);
   await quiet(net, all);
-  expect(asked(a, "putBlob")).toEqual([]);
+  expect(asked(a, "storeBlob")).toEqual([]);
   expect(a.disk.stored.size).toBe(0);
   expect(nodesOf(a)).toBe(0);
   expect(notShared(a)).toEqual(["s.png: optedOut"]);
@@ -226,10 +226,10 @@ it("FM1b1-T4b FD-4 a file Go owns is refused its claim: nothing is published, no
   const [a] = all as [Device];
   a.disk.blobs.set("o.png", bytes(10));
   // Go claims the path after the listing was read (an earlier claim of the same path).
-  a.disk.onPut = (path) => a.disk.records.set(path, { recorded: "", point: undefined });
+  a.disk.onClaimBlob = (path) => a.disk.records.set(path, { recorded: "", point: undefined });
   startAll(all);
   await quiet(net, all);
-  expect(asked(a, "putBlob")).toEqual(["o.png"]);
+  expect(asked(a, "claimBlob")).toEqual(["o.png"]);
   expect(nodesOf(a)).toBe(0);
   expect(a.disk.claims.size).toBe(0);
   expect(notShared(a)).toEqual([]);
@@ -253,12 +253,12 @@ it("FM1b1-T4c FD-4 a retired path: the same bytes are refused and listed, other 
   expect(notShared(a)).toEqual([]);
 });
 
-it("FM1b1-T4d FD-4 a crash after PutBlob and before the mark: the next start resumes the claim by its node id and writes the node once", async () => {
+it("FM1b1-T4d FD-4 a crash after ClaimBlob and before the mark: the next start resumes the claim by its node id and writes the node once", async () => {
   const { net, all } = await blobProject(["a", "b"]);
   const [a, b] = all as [Device, Device];
   const file = bytes(13);
   a.disk.blobs.set("c.png", file);
-  a.disk.afterPut = () => {
+  a.disk.afterClaimBlob = () => {
     throw new Error("the page went away");
   };
   startAll(all);
@@ -267,7 +267,7 @@ it("FM1b1-T4d FD-4 a crash after PutBlob and before the mark: the next start res
   expect(nodesOf(a)).toBe(0);
   expect([...a.disk.claims]).toEqual([["c.png", { doc: want.identity, written: false }]]);
   a.docs.stop();
-  a.disk.afterPut = undefined;
+  a.disk.afterClaimBlob = undefined;
   const again = a.remake();
   again.start(a.index);
   await until(net, all, () => blobNodesOf(b).length, 1);
@@ -286,7 +286,7 @@ it("FM1b1-T4j FD-4 a transient refusal (quota, too big) at the resume leaves the
   const [a, b] = all as [Device, Device];
   const file = bytes(14);
   a.disk.blobs.set("t.png", file);
-  a.disk.afterPut = () => {
+  a.disk.afterClaimBlob = () => {
     throw new Error("the page went away");
   };
   startAll(all);
@@ -294,7 +294,7 @@ it("FM1b1-T4j FD-4 a transient refusal (quota, too big) at the resume leaves the
   const want = await nodeFor("t.png", file);
   expect([...a.disk.claims]).toEqual([["t.png", { doc: want.identity, written: false }]]);
   a.docs.stop();
-  a.disk.afterPut = undefined;
+  a.disk.afterClaimBlob = undefined;
   a.disk.stored.clear();
   a.disk.quota = 1; // Go refuses the resume for room
   const again = a.remake();
@@ -319,14 +319,14 @@ it("FM1b1-T4k FD-4 a resume refused as too big proves other bytes: the claim set
   const { net, all } = await blobProject(["a", "b"]);
   const [a, b] = all as [Device, Device];
   a.disk.blobs.set("k.png", bytes(24, 8));
-  a.disk.afterPut = () => {
+  a.disk.afterClaimBlob = () => {
     throw new Error("the page went away");
   };
   startAll(all);
   await quiet(net, all);
   expect(a.disk.claims.size).toBe(1);
   a.docs.stop();
-  a.disk.afterPut = undefined;
+  a.disk.afterClaimBlob = undefined;
   a.disk.blobLimit = 10;
   a.disk.blobs.set("k.png", bytes(25, 20)); // her editor saved a larger file meanwhile
   const again = a.remake();
@@ -392,7 +392,7 @@ async function crashedAfterNode(path: string, file: Uint8Array) {
   return set;
 }
 
-it("FM1b1-T4f FD-4 a node in G with its claim pending is only attested: no second PutBlob, no second node", async () => {
+it("FM1b1-T4f FD-4 a node in G with its claim pending is only attested: no second ClaimBlob, no second node", async () => {
   const file = bytes(15);
   const { net, all } = await crashedAfterNode("n.png", file);
   const [a] = all as [Device, Device];
@@ -405,7 +405,7 @@ it("FM1b1-T4f FD-4 a node in G with its claim pending is only attested: no secon
   await again.settled();
   expect(a.disk.claims.size).toBe(0);
   expect(nodesOf(a)).toBe(1);
-  expect(asked(a, "putBlob")).toEqual(["n.png"]);
+  expect(asked(a, "claimBlob")).toEqual(["n.png"]);
   expect(a.disk.log.map(([op]) => op).filter((op) => op.startsWith("settle"))).toEqual([
     "settle:attested",
   ]);
@@ -433,7 +433,7 @@ it("FM1b1-T4g FD-4 a node a peer replaced and moved is still the claim's: attest
   await again.settled();
   expect(a.disk.claims.size).toBe(0);
   expect(nodesOf(a)).toBe(1);
-  expect(asked(a, "putBlob")).toEqual(["old/n.png"]);
+  expect(asked(a, "claimBlob")).toEqual(["old/n.png"]);
   expect(a.disk.log.map(([op]) => op).filter((op) => op.startsWith("settle"))).toEqual([
     "settle:attested",
   ]);
@@ -444,14 +444,14 @@ it("FM1b1-T4h FD-4 other bytes on the disk at the resume: the old claim is retir
   const { net, all } = await blobProject(["a", "b"]);
   const [a, b] = all as [Device, Device];
   a.disk.blobs.set("h.png", bytes(18));
-  a.disk.afterPut = () => {
+  a.disk.afterClaimBlob = () => {
     throw new Error("the page went away");
   };
   startAll(all);
   await quiet(net, all);
   expect(a.disk.claims.size).toBe(1);
   a.docs.stop();
-  a.disk.afterPut = undefined;
+  a.disk.afterClaimBlob = undefined;
   const fresh = bytes(19, 12);
   a.disk.blobs.set("h.png", fresh); // her editor saved other bytes meanwhile
   const again = a.remake();
@@ -468,24 +468,24 @@ it("FM1b1-T4h FD-4 other bytes on the disk at the resume: the old claim is retir
   again.stop();
 });
 
-it("FM1b1-T4i FD-4 a pending claim, not marked, whose node is absent and whose file is gone: PutBlob answers absent, the claim settles retired, nothing is deleted and no node is written", async () => {
+it("FM1b1-T4i FD-4 a pending claim, not marked, whose node is absent and whose file is gone: StoreBlob answers absent, the claim settles retired, nothing is deleted and no node is written", async () => {
   const { net, all } = await blobProject(["a", "b"]);
   const [a] = all as [Device, Device];
   a.disk.blobs.set("g.png", bytes(20));
-  a.disk.afterPut = () => {
+  a.disk.afterClaimBlob = () => {
     throw new Error("the page went away");
   };
   startAll(all);
   await quiet(net, all);
   expect(a.disk.claims.size).toBe(1);
   a.docs.stop();
-  a.disk.afterPut = undefined;
+  a.disk.afterClaimBlob = undefined;
   a.disk.blobs.delete("g.png"); // the file went away with the crash
   const again = a.remake();
   again.start(a.index);
   await quiet(net, all);
   await again.settled();
-  expect(asked(a, "putBlob")).toEqual(["g.png", "g.png"]);
+  expect(asked(a, "claimBlob")).toEqual(["g.png", "g.png"]);
   expect(a.disk.claims.size).toBe(0);
   expect(a.disk.log.map(([op]) => op).filter((op) => op.startsWith("settle"))).toEqual([
     "settle:retired",
@@ -530,7 +530,7 @@ it("FM1b1-T7 FD-8 a blob file over the file limit is listed « tooBig » and one
   expect(a.disk.claims.size).toBe(0);
 });
 
-it("FM1b1-T9a FD-1 her file with the bytes of a blob node G removed is never published again: PutBlob gives its node id, G's history shows it removed, so no node is written and the claim settles retired", async () => {
+it("FM1b1-T9a FD-1 her file with the bytes of a blob node G removed is never published again: StoreBlob gives its content, G's history shows it removed, so nothing is claimed, no node is written and the banner says « retired »", async () => {
   const { net, all } = await blobProject(["a", "b"]);
   const [a, b] = all as [Device, Device];
   const file = bytes(24);
@@ -551,26 +551,21 @@ it("FM1b1-T9a FD-1 her file with the bytes of a blob node G removed is never pub
   expect(nodesOf(a)).toBe(0);
   expect(notShared(b)).toEqual(["x.png: retired"]);
   expect(b.disk.claims.size).toBe(0);
-  expect(b.disk.log.map(([op]) => op).filter((op) => op.startsWith("settle"))).toEqual([
-    "settle:retired",
-  ]);
+  // FO-2: a removed node ends the search before any claim.
+  expect(asked(b, "claimBlob")).toEqual([]);
   expect(b.disk.blobs.get("x.png")).toEqual(file);
-  // Go keeps the path retired: the next pass is refused the same bytes, and other bytes are a new file.
-  const putsBefore = b.disk.log.filter(([op, p]) => op === "putBlob" && p === "x.png").length;
+  // The next pass judges the same bytes the same way, and claims nothing; other bytes are a new file.
   b.disk.emitListed();
   await quiet(net, all);
   expect(nodesOf(b)).toBe(0);
   expect(notShared(b)).toEqual(["x.png: retired"]);
-  // Go remembers the bytes it refused: this pass did not even ask it to read the file again.
-  expect(b.disk.log.filter(([op, p]) => op === "putBlob" && p === "x.png")).toHaveLength(
-    putsBefore,
-  );
+  expect(asked(b, "claimBlob")).toEqual([]);
   b.disk.blobs.set("x.png", bytes(25));
   b.disk.emitListed();
   await until(net, all, () => blobNodesOf(b).length, 1);
 });
 
-it("FM1b1-T9b FD-1 a removal that arrives between PutBlob and the node's write settles the claim retired: no node is written", async () => {
+it("FM1b1-T9b FD-1 a removal that arrives between ClaimBlob and the node's write settles the claim retired: no node is written", async () => {
   const { net, all } = await blobProject(["a", "b"]);
   const [a, b] = all as [Device, Device];
   const file = bytes(26);
@@ -672,7 +667,7 @@ it("FM1b1-T12 BN-3 a restart derives Referenced from G at the first reconciliati
   startAll(all);
   await quiet(net, all);
   expect(a.disk.referenced).toEqual([one.hash, two.hash].sort());
-  expect(asked(a, "putBlob")).toEqual([]);
+  expect(asked(a, "storeBlob")).toEqual([]);
   // A restart: a new page over the same G tells Go again, Go having forgotten.
   a.docs.stop();
   a.disk.referenced = [];
@@ -735,7 +730,7 @@ it("FM1b1-T13b BN-6 discovery stops publishing blob nodes once G's node count wo
   for (const n of ["z1.png", "z2.png", "z3.png"]) a.disk.blobs.set(n, bytes(n.charCodeAt(1), 5));
   startAll(all);
   await quiet(net, all);
-  expect(asked(a, "putBlob").sort()).toEqual(["z1.png", "z2.png"]);
+  expect(asked(a, "claimBlob").sort()).toEqual(["z1.png", "z2.png"]);
   expect(notShared(a)).toEqual(["z3.png: nodes"]);
   expect(a.disk.blobTree.size).toBe(9_999);
 });

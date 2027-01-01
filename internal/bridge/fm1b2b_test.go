@@ -41,7 +41,7 @@ func (s *fakeStorage) BlobState(rel string) (project.BlobState, [sha256.Size]byt
 	return st, sha256.Sum256([]byte(rel)), [sha256.Size]byte{}, nil
 }
 
-// ReplaceBlob records the replacement claim and answers as PutBlob does; « visible.png » is not held.
+// ReplaceBlob records the replacement claim and answers as StoreBlob does; « visible.png » is not held.
 func (s *fakeStorage) ReplaceBlob(rel, node string) ([bridge.HashSize]byte, int64, error) {
 	s.mu.Lock()
 	s.calls = append(s.calls, "replace "+rel+" "+node)
@@ -49,7 +49,7 @@ func (s *fakeStorage) ReplaceBlob(rel, node string) ([bridge.HashSize]byte, int6
 	if rel == "visible.png" {
 		return [bridge.HashSize]byte{}, 0, fmt.Errorf("%w: %q", project.ErrNotHeld, rel)
 	}
-	return s.PutBlob(rel)
+	return s.StoreBlob(rel)
 }
 
 // PublishBlob records the publication's claim with the base the webview saw, and answers as ReplaceBlob does.
@@ -57,7 +57,7 @@ func (s *fakeStorage) PublishBlob(rel, node string, base [bridge.HashSize]byte) 
 	s.mu.Lock()
 	s.calls = append(s.calls, fmt.Sprintf("publish %s %s %x", rel, node, base))
 	s.mu.Unlock()
-	return s.PutBlob(rel)
+	return s.StoreBlob(rel)
 }
 
 // BN-7: a tree entry carries the writer of a blob's `content` (flag 1 << 1, then a length-prefixed peer id) or none;
@@ -211,8 +211,8 @@ func TestStoreServerPutBlobReplace(t *testing.T) {
 	if got := c.call(bridge.OpPutBlob, []string{"visible.png"}, string(data)); got.Status != bridge.StatusRefused || !bytes.Equal(got.Payload, []byte{byte(bridge.RefusedOwned)}) {
 		t.Errorf("PutBlob(replace) of a path not held = %+v, want Refused owned", got)
 	}
-	if got := c.call(bridge.OpPutBlob, []string{"held.png"}, ""); got.Status != bridge.StatusOK {
-		t.Errorf("PutBlob without data = %+v, want the free claim", got)
+	if got := c.call(bridge.OpPutBlob, []string{"held.png"}, ""); got.Status != bridge.StatusError || string(got.Payload) != string(i18n.CodeMalformed) {
+		t.Errorf("PutBlob without data = %+v, want malformed", got)
 	}
 	st.mu.Lock()
 	calls := slices.Clone(st.calls)
@@ -250,9 +250,6 @@ func FuzzDecodePutBlob(f *testing.F) {
 		back, err := bridge.EncodePutBlob(node)
 		if base != nil {
 			back = bridge.EncodePutBlobBase(node, *base)
-		}
-		if node == "" {
-			back, err = nil, nil
 		}
 		if err != nil || !bytes.Equal(back, data) {
 			t.Fatalf("round trip of %x gave %x, %v", data, back, err)

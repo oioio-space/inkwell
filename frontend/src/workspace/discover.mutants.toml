@@ -103,8 +103,8 @@ replacement = "if (this.#optedOutAt?.has(fold(path))) return handle;"
 [[mutant]]
 id = "refusedhandle"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "if (err instanceof RefusedError && err.reason === \"optedOut\") return true;"
-replacement = "if (err instanceof RefusedError && err.reason === \"optedOut\") return false;"
+anchor = "if (err instanceof RefusedError && err.reason === \"optedOut\") return \"optedOut\";"
+replacement = "if (err instanceof RefusedError && err.reason === \"optedOut\") return \"adopted\";"
 
 # the restart recovers nothing outside a discovery pass (FD-4)
 [[mutant]]

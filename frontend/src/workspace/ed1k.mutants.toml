@@ -60,8 +60,8 @@ replacement = '''  "sealed",
 id = "K9"
 rule = "K9: the opened view ends when its document is admitted"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = 'if (o && o.stage !== "aside" && this.isFileDocument(o.genesis.documentId)) this.#close(true);'
-replacement = "void o;"
+anchor = "      this.#followed(followed);\n      this.#close(true);"
+replacement = "      void followed;"
 
 [[mutant]]
 id = "K10"

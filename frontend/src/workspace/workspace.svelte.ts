@@ -48,7 +48,7 @@ import { type SocketLike, WailsNetworkAdapter } from "../net/WailsNetworkAdapter
 import { markDocBuilt, markStep, OPEN_STEPS } from "../perf/openMarks";
 import { type LeaveKind, markLeave } from "../restart/mark";
 import type { ExternalSync, Notice } from "../store/externalSync";
-import { entryPath, MAIN_PATH } from "../store/fileIndex";
+import { entryPath, MAIN_PATH, movedFrom, renameNode } from "../store/fileIndex";
 import type { FileInfo, ProjectFile } from "../store/files";
 import { type Follower, Followers } from "../store/follow";
 import { GoStorageAdapter } from "../store/GoStorageAdapter";
@@ -301,7 +301,7 @@ class Workspace {
     return this.#notices.of(this.current);
   }
   /** Its ED-13 bound when `path` opened read-only at one (FileDocs' banner). */
-  #boundOf(path: string): "nodes" | "chars" | undefined {
+  #boundOf(path: string): "nodes" | "chars" | "ranks" | undefined {
     for (const b of this.fileBanners) if (b.kind === "bound" && b.path === path) return b.bound;
     return undefined;
   }
@@ -454,13 +454,64 @@ class Workspace {
   async openFile(path: string): Promise<void> {
     // A file on its way or refused has a row and no file yet: it opens on where it stands (AR-7).
     if (!this.files.some((file) => file.path === path) && !arrivalRow(this.arrival, path)) return;
+    await this.#openAt(path, path === entryPath() ? undefined : this.nodeOf(path));
+  }
+
+  /** The node of the file shown, and a number that changes at each opening, never at a rename (FO-9). */
+  #node: string | undefined;
+  viewId = $state(0);
+
+  /** MF-5: opens the file of a node, wherever it is now. */
+  async openNode(node: string): Promise<void> {
+    const path = this.pathOfNode(node);
+    if (path === undefined) {
+      notice.showLive(() => t("file.absent"));
+      return;
+    }
+    await this.#openAt(path, path === entryPath() ? undefined : node);
+  }
+
+  /** The node whose document `url` is, once bound here: FileDocs' answer. */
+  nodeOfDocument(url: string | undefined): string | undefined {
+    return this.#fileDocs?.nodeOfUrl(url);
+  }
+
+  /** FO-9: the view follows its node; a file just published gives its view a node. Called when FileDocs changed. */
+  followNode(): void {
+    if (this.current === entryPath()) return;
+    // The document shown says it first: a file not shared may have become a node's elsewhere, its old name another's.
+    this.#node ??= this.nodeOfDocument(this.opened?.handle?.url) ?? this.nodeOf(this.current);
+    if (this.#node === undefined) return;
+    const path = this.pathOfNode(this.#node);
+    if (path === undefined || path === this.current) return;
+    if (!this.opened?.handle) {
+      void this.#openAt(path, this.#node);
+      return;
+    }
+    this.current = path;
+    this.#version = undefined;
+  }
+
+  /** The rename that FM1c-3's interface will make (instrumented builds). */
+  renameFile(path: string, name: string): void {
+    const node = this.nodeOf(path);
+    if (!node) throw new Error(`no node at ${path}`);
+    if (this.#indexHandle) renameNode(this.#indexHandle, node, name);
+  }
+  #indexHandle: DocHandle<IndexDoc> | undefined;
+
+  async #openAt(at: string, node: string | undefined): Promise<void> {
+    let path = at;
     const ticket = ++this.#openTicket;
     clearInterval(this.#watch);
     if (path === entryPath()) {
       this.current = path;
+      this.#node = undefined;
+      this.viewId++;
       this.opened = undefined;
       // A file shown on its text: its document is not built for nothing (OP1).
       this.#fileDocs?.leave();
+      void tick().then(() => this.#fileDocs?.release());
       this.#size.follow(this.file.handle);
       const big = this.#bigs.get(path);
       this.big = big === undefined ? undefined : { text: big };
@@ -469,10 +520,19 @@ class Workspace {
     }
     // The file shown stays whole until the new one is read: the name and the content change
     // together, so no frame shows no file (the status bar's caret, words and language blinked).
-    const version = await this.#versionOf(path);
-    const result = await this.#view(path);
-    if (ticket !== this.#openTicket) return;
+    let version = await this.#versionOf(path);
+    let result = await this.#view(path);
+    for (;;) {
+      if (ticket !== this.#openTicket) return;
+      const now = (node && this.pathOfNode(node)) ?? path;
+      if (now === path) break;
+      path = now;
+      version = await this.#versionOf(path);
+      result = await this.#view(path);
+    }
     this.current = path;
+    this.#node = node;
+    this.viewId++;
     this.#show(result);
     this.#version = version;
     this.#size.follow(this.file.handle);
@@ -597,7 +657,11 @@ class Workspace {
       if (ticket !== this.#openTicket) return;
       // A file on its way, or refused, has a row and no file yet (AR-2, AR-10): it is not gone.
       if (version === null && (coming ?? arrivalRow(this.arrival, path))) return;
+      if (path !== this.current) return;
       if (version === null) {
+        // Moving: its new path comes with the tree.
+        const doc = this.#indexHandle?.doc();
+        if (this.#node && movedFrom(doc, this.handle?.url, this.#node, path)) return;
         clearInterval(this.#watch);
         notice.showLive(() => t("file.gone", { name: path }));
         await this.refreshFiles();
@@ -787,14 +851,14 @@ class Workspace {
 
   /**
    * The one page-end step of both saves (`saveNow` on pagehide or when hidden, `saveForClose` at
-   * the window's close, WC1), synchronous, after the typed keys are in their documents: an edit
-   * typed before its file's document was built goes into it (OP1), then what Go may not have
-   * stored yet goes to the journal (store/journal.ts, SAV-03b). The flush that follows starts in
-   * the same tick, in the event's own microtasks (E2E1).
+   * the window's close, WC1), synchronous: what Go may not have stored yet of the documents goes to
+   * the journal first (store/journal.ts, SAV-03b), then the keystrokes whose document is not built
+   * yet to their safety copies (FO-3), which take the room left in the tab's session. The flush that
+   * follows starts in the same tick, in the event's own microtasks (E2E1).
    */
   #keepUnstored(): void {
-    this.#fileDocs?.writeNow();
     if (this.#repo) this.#journal?.write(this.#repo);
+    this.#fileDocs?.writeNow();
   }
 
   /**
@@ -1240,6 +1304,7 @@ class Workspace {
     index: DocHandle<IndexDoc>,
   ): void {
     const generation = this.#generation;
+    const session = webSession();
     const disk: FileDisk = {
       readText: (path) => this.readFile(path),
       listPaths: async () => (await storage.listFiles()).map((f) => f.path),
@@ -1254,6 +1319,8 @@ class Workspace {
       markNodeWritten: (name, doc) => storage.markNodeWritten(name, doc),
       settleClaim: (name, doc, outcome) => storage.settleClaim(name, doc, outcome),
       pendingClaims: () => storage.pendingClaims(),
+      storeBlob: (path) => storage.storeBlob(path),
+      claimBlob: (path, id, hash, size) => storage.claimBlob(path, id, hash, size),
       putBlob: (path, replace, ifBase) => storage.putBlob(path, replace, ifBase),
       blobState: (path) => storage.blobState(path),
       setReferenced: (hashes) => storage.setReferenced(hashes),
@@ -1319,6 +1386,7 @@ class Workspace {
       isBlob: (path) =>
         !registry.needsContent(path, { choice: viewChoice.typeFor(this.project, path) }),
       ...(this.#storage ? { storage: this.#storage } : {}),
+      ...(session ? { session } : {}),
       onSeeded: (id, heads) => this.#journal?.known(id, heads),
       admitted: this.#admitted,
       locked: () => this.locked,
@@ -1336,13 +1404,20 @@ class Workspace {
       ensure: (id) => this.#loader?.ensure(id),
     });
     this.#fileDocs = docs;
+    this.#indexHandle = index;
     docs.start(index);
+  }
+
+  /** FO-9: she closed the banner that says where her text is. */
+  dismissElsewhere(path: string): void {
+    void this.#fileDocs?.dismissElsewhere(path);
   }
 
   /** Reads the files' banners and unsaved flags again (FileDocs changed). */
   #refreshFiles(): void {
     const docs = this.#fileDocs;
     this.#filesRevision++;
+    this.followNode();
     this.fileBanners = docs?.banners ?? [];
     this.replaced = docs?.replaced;
     this.blobToast = docs?.toast;

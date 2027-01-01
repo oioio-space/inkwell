@@ -52,6 +52,10 @@ const (
 	// removal). Go retires the path: it stops owning it and keeps the bytes it recorded, and
 	// deletes nothing.
 	SettleRetired SettleOutcome = 3
+	// SettleTaken: another file's node took the claimed identity before this device wrote its own (FO-10). Go stops
+	// owning the path and keeps no retired record, so the next pass shares the same bytes at the next rank; the file is
+	// untouched. A replacement claim names a node that is there: it is refused with [ErrNoClaim].
+	SettleTaken SettleOutcome = 4
 )
 
 // PendingClaim is a claim that no [Project.SettleClaim] has ended.
@@ -138,6 +142,11 @@ func (p *Project) SettleClaim(rel, doc string, outcome SettleOutcome) error {
 			return p.endClaimLocked(rel, c)
 		}
 		return p.retireLocked(rel)
+	case SettleTaken:
+		if c.replace {
+			return fmt.Errorf("%w: %q is a replacement", ErrNoClaim, rel)
+		}
+		return p.dropFileLocked(rel, false)
 	}
 	return fmt.Errorf("project: settle outcome %d", outcome)
 }

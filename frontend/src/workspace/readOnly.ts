@@ -16,6 +16,7 @@ export const REASONS = [
   "optedOut",
   "boundNodes",
   "boundChars",
+  "boundRanks",
   "tooBig",
 ] as const;
 export type ReadOnlyReason = (typeof REASONS)[number];
@@ -31,7 +32,7 @@ export interface ReadOnlyFacts {
   /** FD-6: the file is not synced on this device; its view reads the disk, read-only. */
   optedOut?: boolean;
   /** An unpublished file at a bound of ED-13. */
-  bound?: "nodes" | "chars" | undefined;
+  bound?: "nodes" | "chars" | "ranks" | undefined;
   /** Too big to take into a document (ADR 0028). */
   tooBig?: boolean;
 }
@@ -49,6 +50,7 @@ export function readOnlyReason(f: ReadOnlyFacts): ReadOnlyReason | undefined {
     optedOut: f.optedOut === true,
     boundNodes: f.bound === "nodes",
     boundChars: f.bound === "chars",
+    boundRanks: f.bound === "ranks",
     tooBig: f.tooBig === true,
   };
   return REASONS.find((r) => holds[r]);
@@ -81,6 +83,7 @@ const HOSTED: ReadonlySet<ReadOnlyReason> = new Set([
   "sealed",
   "boundNodes",
   "boundChars",
+  "boundRanks",
   "optedOut",
 ]);
 
@@ -100,6 +103,7 @@ export const READ_ONLY_TEXT: Record<ReadOnlyReason, MessageKey> = {
   optedOut: "files.optedOut.readOnly",
   boundNodes: "files.bound.nodes",
   boundChars: "files.bound.chars",
+  boundRanks: "files.bound.ranks",
   tooBig: "limit.tooBig",
 };
 

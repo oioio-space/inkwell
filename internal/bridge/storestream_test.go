@@ -19,6 +19,7 @@ import (
 	"github.com/oioio-space/inkwell/internal/bridge"
 	"github.com/oioio-space/inkwell/internal/project"
 	"github.com/oioio-space/inkwell/internal/store"
+	"github.com/oioio-space/inkwell/protocol/blob"
 )
 
 // storeVector is one golden case of testdata/storestream.json, shared with
@@ -60,7 +61,7 @@ var storeOps = map[string]bridge.StoreOp{
 	"WriteProjection": bridge.OpWriteProjection, "ReadProjection": bridge.OpReadProjection,
 	"Acknowledge": bridge.OpAcknowledge, "ListFiles": bridge.OpListFiles, "FileInfo": bridge.OpFileInfo,
 	"WriteProjectionAt": bridge.OpWriteProjectionAt, "ReadSyncPoint": bridge.OpReadSyncPoint, "SetSyncPoint": bridge.OpSetSyncPoint,
-	"Tree": bridge.OpTree, "Referenced": bridge.OpReferenced, "PutBlob": bridge.OpPutBlob, "ClaimText": bridge.OpClaimText,
+	"Tree": bridge.OpTree, "Referenced": bridge.OpReferenced, "PutBlob": bridge.OpPutBlob, "StoreBlob": bridge.OpStoreBlob, "ClaimText": bridge.OpClaimText,
 	"SetAside": bridge.OpSetAside, "LoadKeys": bridge.OpLoadKeys,
 	"SetOptOut": bridge.OpSetOptOut, "MarkNodeWritten": bridge.OpMarkNodeWritten, "SettleClaim": bridge.OpSettleClaim,
 	"WriteBack": bridge.OpWriteBack, "PendingClaims": bridge.OpPendingClaims, "AdoptInPlace": bridge.OpAdoptInPlace,
@@ -182,7 +183,7 @@ func TestDecodeStoreRequestRejects(t *testing.T) {
 		{name: "short header", wire: []byte{0, 0, 0, 1, 1}},
 		{name: "id zero", wire: []byte{0, 0, 0, 0, 1, 1, 1, 'a'}},
 		{name: "unknown op 0", wire: []byte{0, 0, 0, 5, 0, 1, 1, 'a'}, id: 5},
-		{name: "unknown op 32", wire: []byte{0, 0, 0, 5, 32, 1, 1, 'a'}, id: 5}, // 31 is OpLiftPreview since FM1a5
+		{name: "unknown op 34", wire: []byte{0, 0, 0, 5, 34, 1, 1, 'a'}, id: 5}, // 33 is OpClaimBlob since FM1c-2a1
 		{name: "list files with a key", wire: []byte{0, 0, 0, 5, 9, 1, 1, 'a'}, id: 5},
 		{name: "data on list files", wire: []byte{0, 0, 0, 5, 9, 0, 1}, id: 5},
 		{name: "file info without name", wire: []byte{0, 0, 0, 5, 10, 0}, id: 5},
@@ -317,7 +318,7 @@ type fakeStorage struct {
 	calls         []string
 	pendingClaims []project.PendingClaim
 	claimErr      error
-	putErr        error // what PutBlob returns for the path "refused.bin"
+	putErr        error // what StoreBlob returns for the path "refused.bin"
 	mu            sync.Mutex
 }
 
@@ -435,7 +436,9 @@ func (s *fakeStorage) SetReferenced(hashes [][bridge.HashSize]byte) error {
 	return nil
 }
 
-func (s *fakeStorage) PutBlob(rel string) ([bridge.HashSize]byte, int64, error) {
+func (s *fakeStorage) ClaimStoredBlob(string, string, blob.Content) error { return nil }
+
+func (s *fakeStorage) StoreBlob(rel string) ([bridge.HashSize]byte, int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	switch rel {

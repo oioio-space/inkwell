@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"math/rand/v2"
@@ -124,8 +125,8 @@ type FilesOptions struct {
 	// Timeout bounds the wait for a peer's answer to one request; zero means
 	// the blob service's default, 30 s.
 	Timeout time.Duration
-	// Project is the id of the open project (its trust genesis, spec §6.1): the blob node id of a file
-	// published by [Files.PutBlob] derives from it (BN-2), and so does the identity of its claim.
+	// Project is the id of the open project (its trust genesis, spec §6.1). The webview derives the blob node ids from
+	// it (BN-2, FO-6).
 	Project trust.ProjectID
 }
 
@@ -177,6 +178,7 @@ type Files struct {
 	recent     map[blob.Hash]time.Time // blobs stored here, referenced until the index says so
 	known      bool                    // the webview has said what it refers to
 	nextGC     time.Time               // when the unreferenced blobs are looked for next
+	stored     map[string]storedFile   // by path, what the last StoreBlob read, for its ClaimBlob (FO-6)
 	onWrite    func(rel string)        // told when a project file was written, see SetOnWrite
 	onHeld     func(rel string)        // told when a path is found held or unsafe, see SetOnHeld
 	onStored   func()                  // told when a fetch put a blob in the store, see SetOnStored
@@ -231,6 +233,7 @@ func NewFiles(p *project.Project, bulk transport.Transport, o FilesOptions) (*Fi
 		writeBlob:  p.WriteBlob,
 		refs:       map[blob.Hash]struct{}{},
 		recent:     map[blob.Hash]time.Time{},
+		stored:     map[string]storedFile{},
 		wanted:     map[blob.Ref][]string{},
 		inTree:     map[blob.Hash]struct{}{},
 		marks:      map[string]pathMark{},
@@ -421,21 +424,8 @@ func (f *Files) SetReferenced(hashes [][bridge.HashSize]byte) error {
 	return nil
 }
 
-// PutBlob stores the project file rel in the blob store, claims it for the project with the free claim
-// of FD-4 and returns its hash and size (FD-4, BN-3, BN-6). The claim is pending under the identity
-// `<node id>|<content>` (see [project.Project.ClaimBlob]) until the webview settles it; the blob is
-// served at once, referenced for an hour, so that the members can ask for it before the index reaches
-// them. A path that is opted out is refused before the file is read, so that the store never holds its
-// bytes. It returns a [*bridge.TooLargeError] for a file over the size limit, an error wrapping
-// [bridge.ErrProjectQuota] when the project would go over its quota, and the refusals of a claim (the
-// path is owned, opted out, retired, or another claim of it is pending). A retired path whose size and
-// modification time are those of its last refusal is refused without being read (see
-// [project.Project.RetiredUnchanged]). A refused claim leaves the
-// stored bytes unreferenced, and never served, until the garbage collection.
-func (f *Files) PutBlob(rel string) ([bridge.HashSize]byte, int64, error) { return f.put(rel, "", nil) }
-
 // ReplaceBlob is « Garder le mien » (BN-3, BN-5), and the publication of a file replaced outside Inkwell (BN-11): it
-// stores her held or edited file rel as [Files.PutBlob] does and claims it as the replacement of the `content` of
+// stores her held or edited file rel as [Files.StoreBlob] does and claims it as the replacement of the `content` of
 // the blob node node (see [project.Project.ClaimBlobReplace]), under the identity `<node>|<content>`, pending until
 // the webview settles it. It is refused with [project.ErrNotHeld] unless the file is held or edited. The path stays
 // hers until the tree gives it her bytes, which the arrival then adopts with no write. A refusal of the store (the
@@ -451,73 +441,161 @@ func (f *Files) PublishBlob(rel, node string, base [bridge.HashSize]byte) ([brid
 	return f.put(rel, node, &base)
 }
 
-// put stores the file rel and claims it: with the free claim when node is "", else as the replacement of the
-// `content` of node, only over base when it is not nil.
+// put stores the file rel and claims it as the replacement of the `content` of node, only over base when it is not
+// nil.
 func (f *Files) put(rel, node string, base *[bridge.HashSize]byte) ([bridge.HashSize]byte, int64, error) {
-	if f.OptedOut(rel) {
-		return [bridge.HashSize]byte{}, 0, fmt.Errorf("%w: %q", project.ErrOptedOut, rel)
+	var none [bridge.HashSize]byte
+	if err := f.refuseOptedOut(rel); err != nil {
+		return none, 0, err
 	}
 	// A replacement is for her held file (« Garder le mien ») or her edited one (BN-11) alone: anything else is
 	// refused before its bytes are stored. The judge reads the file only if its stat moved since the banner's
 	// BlobState read it; the claim judges again.
-	if node != "" {
-		if st, _, _, err := f.Project.BlobState(rel); err != nil || st != project.BlobHeld && st != project.BlobEdited {
-			return [bridge.HashSize]byte{}, 0, cmp.Or(err, fmt.Errorf("%w: %q", project.ErrNotHeld, rel))
-		}
+	if st, _, _, err := f.Project.BlobState(rel); err != nil || st != project.BlobHeld && st != project.BlobEdited {
+		return none, 0, cmp.Or(err, fmt.Errorf("%w: %q", project.ErrNotHeld, rel))
 	}
+	r, err := f.storeFile(rel)
+	if err != nil {
+		return none, 0, err
+	}
+	identity := pblob.ClaimIdentity(node, r.content)
+	switch {
+	case base != nil:
+		err = f.ClaimBlobPublish(rel, r.sum, identity, r.info, *base)
+	default:
+		err = f.ClaimBlobReplace(rel, r.sum, identity, r.info)
+	}
+	if err != nil {
+		return none, 0, err
+	}
+	f.markRecent(r.content.Hash)
+	return r.content.Hash, r.content.Size, nil
+}
+
+// refuseOptedOut refuses the file rel she keeps to herself (FD-6) with [project.ErrOptedOut], before it is read.
+func (f *Files) refuseOptedOut(rel string) error {
+	if f.OptedOut(rel) {
+		return fmt.Errorf("%w: %q", project.ErrOptedOut, rel)
+	}
+	return nil
+}
+
+// storedFile is one reading of a file into the blob store: its content, the SHA-256 of the bytes read, and the stat
+// of the file they were read from, which a claim judges them by.
+type storedFile struct {
+	content pblob.Content
+	sum     string
+	info    fs.FileInfo
+}
+
+// storeFile reads the file rel into the blob store, claiming nothing (BN-3). It refuses a retired file with no read.
+func (f *Files) storeFile(rel string) (storedFile, error) {
 	file, info, err := f.OpenFile(rel)
 	if err != nil {
-		return [bridge.HashSize]byte{}, 0, err
+		return storedFile{}, err
 	}
 	defer func() { _ = file.Close() }() // read-only handle
 	if f.RetiredUnchanged(rel, info) {  // refused before, and neither the size nor the time moved: no read
-		return [bridge.HashSize]byte{}, 0, fmt.Errorf("%w: %q", project.ErrRetired, rel)
+		return storedFile{}, fmt.Errorf("%w: %q", project.ErrRetired, rel)
 	}
 	sum := sha256.New()
 	h, err := f.blobs.Put(io.TeeReader(file, sum), info.Size())
 	switch {
 	case errors.Is(err, blob.ErrTooLarge):
 		limit, _ := f.blobs.Limits()
-		return [bridge.HashSize]byte{}, 0, &bridge.TooLargeError{Limit: limit}
+		return storedFile{}, &bridge.TooLargeError{Limit: limit}
 	case errors.Is(err, blob.ErrProjectQuota):
 		// A resume after a crash finds its bytes stored already: nothing is added, so the quota
 		// (checked before the read, on the size alone) does not apply. Only a pending claim of rel for a file
 		// of this size can be one; any other file over the quota is refused with no read, so that a pass does
 		// not read it in full again.
 		if !f.resumes(rel, info.Size()) {
-			return [bridge.HashSize]byte{}, 0, fmt.Errorf("%w: %w", bridge.ErrProjectQuota, err)
+			return storedFile{}, fmt.Errorf("%w: %w", bridge.ErrProjectQuota, err)
 		}
 		stored, serr := f.storedAlready(file, info.Size(), sum)
 		if serr != nil {
-			return [bridge.HashSize]byte{}, 0, fmt.Errorf("%w: %w", bridge.ErrProjectQuota, err)
+			return storedFile{}, fmt.Errorf("%w: %w", bridge.ErrProjectQuota, err)
 		}
 		h = stored
 	case err != nil:
-		return [bridge.HashSize]byte{}, 0, err
+		return storedFile{}, err
 	}
-	identity := ""
-	if node == "" {
-		identity, err = f.claimIdentity(rel, h, info.Size())
-	} else {
-		identity = pblob.ClaimIdentity(node, pblob.Content{Hash: h, Size: info.Size()})
+	return storedFile{pblob.Content{Hash: h, Size: info.Size()}, hex.EncodeToString(sum.Sum(nil)), info}, nil
+}
+
+// StoreBlob is the first request that publishes a found file (FO-6): it stores the bytes of rel, which are served for
+// [recentFor] from now, and claims nothing. The webview, which alone reads G, then chooses the node id. It returns a
+// [*bridge.TooLargeError], [bridge.ErrProjectQuota], [project.ErrOptedOut] or [project.ErrRetired].
+func (f *Files) StoreBlob(rel string) ([bridge.HashSize]byte, int64, error) {
+	var none [bridge.HashSize]byte
+	if err := f.refuseOptedOut(rel); err != nil {
+		return none, 0, err
 	}
+	f.mu.Lock()
+	r, known := f.stored[rel]
+	f.mu.Unlock()
+	// A file stored already and untouched since is answered from memory: not read again at each pass, and not served,
+	// nor counted against the quota, for a further hour.
+	if known && f.blobs.Has(r.content.Hash) && f.StillAsRead(rel, r.info) {
+		return r.content.Hash, r.content.Size, nil
+	}
+	r, err := f.storeFile(rel)
 	if err != nil {
-		return [bridge.HashSize]byte{}, 0, err
+		return none, 0, err
 	}
-	read := hex.EncodeToString(sum.Sum(nil))
-	switch {
-	case node == "":
-		err = f.ClaimBlob(rel, read, identity, info)
-	case base != nil:
-		err = f.ClaimBlobPublish(rel, read, identity, info, *base)
-	default:
-		err = f.ClaimBlobReplace(rel, read, identity, info)
+	f.markRecent(r.content.Hash)
+	f.mu.Lock()
+	f.stored[rel] = r
+	f.mu.Unlock()
+	return r.content.Hash, r.content.Size, nil
+}
+
+// ClaimStoredBlob is the second request (FO-6): it claims rel under `node|content`, with the free claim (FD-4). A
+// store that lost the bytes returns [blob.ErrNotFound], a file that no longer holds them [project.ErrExternalEdit];
+// neither claims anything. The claim reads nothing when the stat of the reading of [Files.StoreBlob] is still
+// trusted; with no such reading (a restart) it reads the file again and compares its hash.
+func (f *Files) ClaimStoredBlob(rel, node string, c pblob.Content) error {
+	if !pblob.ValidNodeID(node) {
+		return fmt.Errorf("bad node id %q", node)
 	}
+	if err := f.refuseOptedOut(rel); err != nil { // before [Files.readStored] would read it
+		return err
+	}
+	if !f.blobs.Has(c.Hash) {
+		return blob.ErrNotFound
+	}
+	f.mu.Lock()
+	r, ok := f.stored[rel]
+	f.mu.Unlock()
+	if !ok || r.content != c {
+		var err error
+		if r, err = f.readStored(rel, c); err != nil {
+			return err
+		}
+	}
+	if err := f.ClaimBlob(rel, r.sum, pblob.ClaimIdentity(node, c), r.info); err != nil {
+		return err
+	}
+	f.markRecent(c.Hash) // a claim resumed after a restart has no [Files.StoreBlob] before it
+	return nil
+}
+
+// readStored reads rel again and refuses it with [project.ErrExternalEdit] unless it holds the content c.
+func (f *Files) readStored(rel string, c pblob.Content) (storedFile, error) {
+	file, info, err := f.OpenFile(rel)
 	if err != nil {
-		return [bridge.HashSize]byte{}, 0, err
+		return storedFile{}, err
 	}
-	f.markRecent(h)
-	return h, info.Size(), nil
+	defer func() { _ = file.Close() }() // read-only handle
+	sum := sha256.New()
+	h, err := blob.HashReader(io.TeeReader(file, sum), info.Size())
+	if err != nil {
+		return storedFile{}, err
+	}
+	if h != c.Hash || info.Size() != c.Size {
+		return storedFile{}, project.ErrExternalEdit
+	}
+	return storedFile{c, hex.EncodeToString(sum.Sum(nil)), info}, nil
 }
 
 // markRecent keeps the blob h referenced for [recentFor] from now, whatever SetReferenced says meanwhile: a blob just
@@ -529,7 +607,7 @@ func (f *Files) markRecent(h blob.Hash) {
 }
 
 // ReviveBlob is the first step of a return to an earlier version of a blob node (BN-13): the store must hold the
-// blob h, which is then referenced for an hour as after [Files.PutBlob], so that a collection pass cannot take it
+// blob h, which is then referenced for an hour as after [Files.StoreBlob], so that a collection pass cannot take it
 // before the webview writes the node. It returns the size the store holds, which the `content` the webview writes
 // states, never a size given by the caller or read from the history (BN-9). A blob the store lacks returns an error
 // wrapping [blob.ErrNotFound], and nothing is marked.
@@ -582,17 +660,6 @@ func (f *Files) storedAlready(file *os.File, size int64, sum hash.Hash) (blob.Ha
 	return h, nil
 }
 
-// claimIdentity is the identity of the claim of the file rel with the hash h and the size: the id of its
-// blob node, then its `content` (BN-2, BN-3).
-func (f *Files) claimIdentity(rel string, h blob.Hash, size int64) (string, error) {
-	content := pblob.Content{Hash: h, Size: size}
-	id, err := pblob.NodeID(f.project, content, rel)
-	if err != nil {
-		return "", fmt.Errorf("blob node id of %q: %w", rel, err)
-	}
-	return pblob.ClaimIdentity(id, content), nil
-}
-
 // SettleClaim ends the claim of rel on doc (see [project.Project.SettleClaim]). The claim of a blob that
 // ends with no node (retired or released: the node was refused, or never reached G) stops serving the
 // bytes it made servable: only G's Referenced keeps a blob that no node names.
@@ -600,11 +667,12 @@ func (f *Files) SettleClaim(rel, doc string, outcome project.SettleOutcome) erro
 	if err := f.Project.SettleClaim(rel, doc, outcome); err != nil {
 		return err
 	}
+	f.mu.Lock()
+	delete(f.stored, rel) // the publication of rel is over
 	if _, c, ok := pblob.SplitClaimIdentity(doc); ok && outcome != project.SettleAttested {
-		f.mu.Lock()
 		delete(f.recent, c.Hash)
-		f.mu.Unlock()
 	}
+	f.mu.Unlock()
 	return nil
 }
 

@@ -76,15 +76,15 @@ replacement = "    if (d) {"
 id = "M11"
 rule = "ED-14: her own file suffixed instead of the winning node"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "        // ED-14: her own published file keeps the plain path on her device.\n        want.set(holding.url, holding.plain);"
-replacement = "        continue;\n        want.set(holding.url, holding.plain);"
+anchor = "        want.set(holding.url, holding.plain);\n        local.delete(holding.plain);"
+replacement = "        continue;\n        want.set(holding.url, holding.plain);\n        local.delete(holding.plain);"
 
 [[mutant]]
 id = "M12"
 rule = "ED-15: same bytes suffixed, not adopted in place"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "if (g && g.url === winner.url && text !== undefined) {"
-replacement = "if (g && g.url === winner.url && text !== undefined && false) {"
+anchor = "if (g && text !== undefined && !(await this.#typedApart(at))) {"
+replacement = "if (g && text !== undefined && !(await this.#typedApart(at)) && false) {"
 
 [[mutant]]
 id = "M13"

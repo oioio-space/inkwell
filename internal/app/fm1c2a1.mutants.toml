@@ -1,0 +1,167 @@
+[[mutant]]
+id = "storeclaims"
+file = "internal/app/files.go"
+anchor = '''
+	f.markRecent(r.content.Hash)
+	f.mu.Lock()
+	f.stored[rel] = r'''
+replacement = '''
+	id, _ := pblob.NodeID(f.project, r.content, rel)
+	_ = f.ClaimBlob(rel, r.sum, pblob.ClaimIdentity(id, r.content), r.info)
+	f.markRecent(r.content.Hash)
+	f.mu.Lock()
+	f.stored[rel] = r'''
+
+[[mutant]]
+id = "nomark"
+file = "internal/app/files.go"
+anchor = '''
+	f.markRecent(r.content.Hash)
+	f.mu.Lock()
+	f.stored[rel] = r'''
+replacement = '''
+	f.mu.Lock()
+	f.stored[rel] = r'''
+
+[[mutant]]
+id = "nooptout"
+file = "internal/app/files.go"
+anchor = '''
+func (f *Files) StoreBlob(rel string) ([bridge.HashSize]byte, int64, error) {
+	var none [bridge.HashSize]byte
+	if err := f.refuseOptedOut(rel); err != nil {'''
+replacement = '''
+func (f *Files) StoreBlob(rel string) ([bridge.HashSize]byte, int64, error) {
+	var none [bridge.HashSize]byte
+	if err := error(nil); err != nil {'''
+
+[[mutant]]
+id = "rank1"
+file = "internal/app/files.go"
+anchor = '''
+	if err := f.ClaimBlob(rel, r.sum, pblob.ClaimIdentity(node, c), r.info); err != nil {'''
+replacement = '''
+	id, _ := pblob.NodeID(f.project, c, rel)
+	if err := f.ClaimBlob(rel, r.sum, pblob.ClaimIdentity(id, c), r.info); err != nil {'''
+
+[[mutant]]
+id = "reread"
+file = "internal/app/files.go"
+anchor = '''
+	if err := f.ClaimBlob(rel, r.sum, pblob.ClaimIdentity(node, c), r.info); err != nil {'''
+replacement = '''
+	if err := f.ClaimBlob(rel, r.sum, pblob.ClaimIdentity(node, c), nil); err != nil {'''
+
+[[mutant]]
+id = "nocompare"
+file = "internal/app/files.go"
+anchor = '''
+	if h != c.Hash || info.Size() != c.Size {'''
+replacement = '''
+	if false && h != c.Hash {'''
+
+[[mutant]]
+id = "nohas"
+file = "internal/app/files.go"
+anchor = '''
+	if !f.blobs.Has(c.Hash) {
+		return blob.ErrNotFound'''
+replacement = '''
+	if false {
+		return blob.ErrNotFound'''
+
+[[mutant]]
+id = "badsize"
+file = "internal/bridge/storestream.go"
+anchor = '''
+	if size > blob.MaxContentSize {'''
+replacement = '''
+	if false {'''
+
+[[mutant]]
+id = "freeput"
+file = "internal/bridge/storestream.go"
+anchor = '''
+		return "", nil, fmt.Errorf("%w: put blob without data", ErrMalformed)'''
+replacement = '''
+		return "", nil, nil'''
+
+[[mutant]]
+id = "takenretired"
+file = "internal/project/claims.go"
+anchor = '''
+		return p.dropFileLocked(rel, false)
+	}
+	return fmt'''
+replacement = '''
+		return p.retireLocked(rel)
+	}
+	return fmt'''
+
+[[mutant]]
+id = "takenreplace"
+file = "internal/project/claims.go"
+anchor = '''
+		if c.replace {
+			return fmt.Errorf("%w: %q is a replacement", ErrNoClaim, rel)
+		}
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "servesrefused"
+file = "internal/app/files.go"
+anchor = '''
+h, err := f.blobs.Put(io.TeeReader(file, sum), info.Size())'''
+replacement = '''
+h, err := f.blobs.Put(io.TeeReader(file, sum), info.Size())
+	if err == nil {
+		f.mu.Lock()
+		f.recent[h] = f.now().Add(recentFor)
+		f.mu.Unlock()
+	}'''
+
+[[mutant]]
+id = "olderclaimed"
+file = "internal/app/files.go"
+anchor = '''
+	if !ok || r.content != c {
+'''
+replacement = '''
+	if !ok {
+'''
+
+[[mutant]]
+id = "storedreread"
+file = "internal/app/files.go"
+anchor = '''
+	if known && f.blobs.Has(r.content.Hash) && f.StillAsRead(rel, r.info) {
+'''
+replacement = '''
+	if false && known {
+'''
+
+[[mutant]]
+id = "storedremarked"
+file = "internal/app/files.go"
+anchor = '''
+		return r.content.Hash, r.content.Size, nil
+	}
+	r, err := f.storeFile(rel)
+'''
+replacement = '''
+		f.markRecent(r.content.Hash)
+		return r.content.Hash, r.content.Size, nil
+	}
+	r, err := f.storeFile(rel)
+'''
+
+[[mutant]]
+id = "claimunmarked"
+file = "internal/app/files.go"
+anchor = '''
+	f.markRecent(c.Hash) // a claim resumed after a restart has no [Files.StoreBlob] before it
+'''
+replacement = '''
+'''

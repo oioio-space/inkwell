@@ -15,9 +15,11 @@ export interface Made<D> {
 /**
  * Builds the document of a pending text. `wait()` resolves once the page is idle (true), at once
  * when an edit asks for the document (true), or when the view left with nothing typed (false: the
- * build stops there, nothing made).
+ * build stops there, nothing made); `wait(true)`, for an edit or the leaving only.
  */
-export type MakeDoc<D> = (wait: () => Promise<boolean>) => Promise<Made<D> | undefined>;
+export type MakeDoc<D> = (
+  wait: (typed?: boolean) => Promise<boolean>,
+) => Promise<Made<D> | undefined>;
 
 /** Waits for an idle moment after the next paint; returns a function that cancels the wait. */
 export type Idle = (run: () => void) => () => void;
@@ -100,7 +102,7 @@ export class PendingText<D = { text: string }> {
     this.#text = text;
     this.#idle = idle;
     this.#dwellMs = dwellMs;
-    this.#ready = make(() => this.#wait()).then(
+    this.#ready = make((typed) => this.#wait(typed)).then(
       (made) => (made ? this.#land(made) : undefined),
       (err: unknown) => {
         console.warn("pending text:", err instanceof Error ? err.message : "failed");
@@ -238,16 +240,6 @@ export class PendingText<D = { text: string }> {
     else this.#dwell = setTimeout(go, this.#dwellMs);
   }
 
-  /**
-   * The page goes (OP1): the edits waiting are written now, in this call, into the document `make`
-   * builds at once, so the flush that follows stores them in the event's own microtasks, as any
-   * typed key (E2E1). Nothing to do once the document is built, or with no edit waiting.
-   */
-  writeNow(make: () => Made<D>): void {
-    if (this.#handle || this.#queue.length === 0) return;
-    this.#land(make());
-  }
-
   /** The view left: the build stops, unless an edit waits (it is written, never dropped). */
   leave(): void {
     this.#left = true;
@@ -271,9 +263,9 @@ export class PendingText<D = { text: string }> {
 
   /**
    * One step of the build: now when urgent, else at the page's next idle moment once the view is
-   * painted; false once the view left with nothing typed.
+   * painted (`typed`: only once an edit asks for it); false once the view left with nothing typed.
    */
-  #wait(): Promise<boolean> {
+  #wait(typed = false): Promise<boolean> {
     if (this.#urgent) return Promise.resolve(true);
     if (this.#left) return Promise.resolve(false);
     return new Promise<boolean>((resolve) => {
@@ -281,6 +273,7 @@ export class PendingText<D = { text: string }> {
         this.#wake = undefined;
         resolve(this.#urgent || !this.#left);
       };
+      if (typed) return;
       const later = () => {
         this.#cancelIdle = this.#idle(() => {
           this.#cancelIdle = undefined;
@@ -293,8 +286,6 @@ export class PendingText<D = { text: string }> {
   }
 
   #land({ handle, base }: Made<D>): DocHandle<D> {
-    // Already written now (the page went, `writeNow`): the build that ends later adds nothing.
-    if (this.#handle) return this.#handle;
     const queue = this.#queue;
     if (queue.length > 0 && textOf(handle.doc()) !== undefined) {
       this.#written = writeAtHandle(handle, base, splicePieces<D>(queue, PATH)) ?? base;

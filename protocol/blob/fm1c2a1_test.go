@@ -1,5 +1,3 @@
-//go:build fm1c2a1spec
-
 // SPDX-License-Identifier: MPL-2.0
 
 package blob_test

@@ -18,8 +18,12 @@ const MaxContentSize = 1<<53 - 1
 // maxSizeDigits is the length of the decimal text of [MaxContentSize] rounded up: a longer size is never valid.
 const maxSizeDigits = 16
 
-// nodeIDPrefix is the versioned domain of a blob node's identifier (BN-2).
-const nodeIDPrefix = "inkwell/blob-node/v1"
+// The versioned domains of a blob node's identifier (BN-2, FO-1): rank 1 keeps the first, byte for byte; a higher
+// rank writes its number before the path.
+const (
+	nodeIDPrefix       = "inkwell/blob-node/v1"
+	nodeIDRankedPrefix = "inkwell/blob-node/v2"
+)
 
 // Reasons of the vectors `blobnode.json` (spec §4.10.2, BN-1, BN-2, BN-4, BN-9), as [ContentError.Reason] carries
 // them.
@@ -32,6 +36,7 @@ const (
 	ReasonForgedSize    = "#blob-content-forged-size"
 	ReasonNodeIDSize    = "#blob-node-id-size"
 	ReasonNodeIDPath    = "#blob-node-id-path"
+	ReasonNodeIDRank    = "#blob-node-id-rank"
 )
 
 // ContentError is the refusal of a malformed `content` or of the inputs of a node identifier. Its Reason is the
@@ -52,6 +57,7 @@ var (
 	ErrContentForm   = &ContentError{ReasonContentForm}
 	ErrNodeIDSize    = &ContentError{ReasonNodeIDSize}
 	ErrNodeIDPath    = &ContentError{ReasonNodeIDPath}
+	ErrNodeIDRank    = &ContentError{ReasonNodeIDRank}
 )
 
 // Content is the decoded `content` of a blob node of G: the BLAKE3-256 hash of the whole file and its length in
@@ -109,17 +115,33 @@ var emptyHash = HashOf(nil)
 // The path is taken as UTF-8 bytes, unnormalised. A size outside 0 to [MaxContentSize] or an empty path has no
 // identifier.
 func NodeID(project [32]byte, c Content, path string) (string, error) {
+	return NodeIDAt(project, c, path, 1)
+}
+
+// NodeIDAt is [NodeID] at the rank of a file (FO-1): rank 1 is NodeID's identifier, a higher one is
+// BLAKE3("inkwell/blob-node/v2" ‖ project ‖ hash ‖ size ‖ rank u32 big-endian ‖ path)[:16]. Rank 0 has none.
+func NodeIDAt(project [32]byte, c Content, path string, rank uint32) (string, error) {
+	if rank == 0 {
+		return "", ErrNodeIDRank
+	}
 	if c.Size < 0 || c.Size > MaxContentSize {
 		return "", ErrNodeIDSize
 	}
 	if path == "" {
 		return "", ErrNodeIDPath
 	}
+	prefix := nodeIDPrefix
+	if rank > 1 {
+		prefix = nodeIDRankedPrefix
+	}
 	h := blake3.New(NodeIDSize, nil)
-	_, _ = h.Write([]byte(nodeIDPrefix))
+	_, _ = h.Write([]byte(prefix))
 	_, _ = h.Write(project[:])
 	_, _ = h.Write(c.Hash[:])
 	_, _ = h.Write(binary.BigEndian.AppendUint64(nil, uint64(c.Size)))
+	if rank > 1 {
+		_, _ = h.Write(binary.BigEndian.AppendUint32(nil, rank))
+	}
 	_, _ = h.Write([]byte(path))
 	return hex.EncodeToString(h.Sum(nil)), nil
 }

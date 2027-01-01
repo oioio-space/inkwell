@@ -26,8 +26,8 @@ replacement = "content,"
 [[mutant]]
 id = "settlefirst"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "    await this.#reconcile();\n    for (const it of live) await this.#settle(it.path, claimDoc(it), \"attested\");"
-replacement = "    for (const it of live) await this.#settle(it.path, claimDoc(it), \"attested\");\n    await this.#reconcile();"
+anchor = "    await this.#reconcile();\n    for (const it of ours) await this.#settle(it.path, claimDoc(it), \"attested\");"
+replacement = "    for (const it of ours) await this.#settle(it.path, claimDoc(it), \"attested\");\n    await this.#reconcile();"
 
 # BN-4: blobContentOf takes a JS string (Automerge text) for a scalar
 [[mutant]]
@@ -96,15 +96,15 @@ replacement = "for (const it of claimed) if (it.kind !== \"blob\") await disk.ma
 [[mutant]]
 id = "resumepath"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "Object.hasOwn(g?.nodes ?? {}, nodeId)"
-replacement = "this.#materialize(g).some((p) => p.node.type === \"blob\" && p.plain === c.path)"
+anchor = "const is = this.#standing(c.path, nodeId);"
+replacement = "const is = this.#materialize(g).some((p) => p.node.type === \"blob\" && p.plain === c.path) ? \"here\" : \"absent\";"
 
 # FD-4: a node in G whose `content` a peer replaced reads as absent
 [[mutant]]
 id = "resumecontent"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "Object.hasOwn(g?.nodes ?? {}, nodeId)"
-replacement = "nodesOf(g).some((n) => n.id === nodeId && n.blob !== undefined && c.doc.endsWith(blobContentString(n.blob)))"
+anchor = "const is = this.#standing(c.path, nodeId);"
+replacement = "const is = nodesOf(g).some((n) => n.id === nodeId && n.blob !== undefined && c.doc.endsWith(blobContentString(n.blob))) ? \"here\" : \"absent\";"
 
 # FD-4: on resume, PutBlob's « absent » (the file is gone) is not settled retired
 [[mutant]]
@@ -131,8 +131,8 @@ replacement = "if (false)"
 [[mutant]]
 id = "gone"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "const live = claimed.filter((it) => !isGone(it));"
-replacement = "const live = claimed.filter((it) => it.kind === \"blob\" || !isGone(it));"
+anchor = "if (id === undefined ? removed.blobs.has(nodeId) : removed.ids.has(id))"
+replacement = "if (id !== undefined && removed.ids.has(id))"
 
 # ED-4: admittedUrls lets a `blob:` key through
 [[mutant]]
