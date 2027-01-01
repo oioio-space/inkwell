@@ -2213,3 +2213,17 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
 - Decision: the banner « what you typed is kept » has class `blocking` and comes first about the file shown; the reason she
   cannot write is then behind « +1 autre », except for a person removed from the project, who keeps her way back first. Four older defects seen in the same walkthrough go to FM1b-4m (W131).
 - Override: one finding, this change: the model runner gains three configurations, two mutants and two witnesses and loses none.
+
+## 2027-01-01 — FM1b-4k: retrospective
+
+- Result: 12 criteria green in 17 min, 43 mutants of 43 caught, GitHub run 53151375779 green the first time.
+- Two rejections of the specification cost far less than one of the code: each finding was a second path (a « sister »)
+  of a case already listed. Kept: when a reviewer finds one path, the author lists every other path to the same state
+  before answering.
+- Only the walkthrough saw that the new banner hid the way back of a person removed from the project: no test compared
+  two banners wanted at once. Kept: a block that adds a banner tests it against those that can be up with it.
+- A frozen test waited on the clock without a declaration and was rewritten on the event itself: list the waits of new
+  tests before the freeze.
+- A waiting loop that looked for a process by a pattern found in its own command line would never have ended. Kept:
+  such a loop lives in a script file, with the first letter of the pattern in brackets.
+- An interface agent printed the local file that holds API keys. Every brief now forbids reading it; the owner was told.
