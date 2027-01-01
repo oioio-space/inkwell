@@ -2287,3 +2287,15 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
 - Choice: FM1b-4m1 merges without them (it does not make them worse) and a small block FM1b-4n fixes both right after it, before the
   nine defects of FM1b-4m2: text sent to someone it was not meant for comes before text misplaced in one's own files.
 - Rejected: widening FM1b-4m1 (accepted rules, walked code); leaving them inside FM1b-4m2 (they would wait for nine others).
+
+## 2027-01-01: FM1b-4m1, retrospective; libp2p before R1
+
+- Result: 12 criteria green in 15 min, 41 mutants of 41 caught, GitHub run 53207335308 green the first time; the rehearsal had no
+  finding. One evening from the accepted rules to the merge.
+- The blind review of the code found a false message and a false banner that 36 mutants, 87 browser tests and the prototype had not.
+  Kept: a value read by the new code (`locked`) has its every other cause listed in the brief.
+- Lines that no test can tell apart were removed, not covered; the second review proved it by logging the cases over 420 random
+  sequences. Kept as the way to judge a guard said to be dead.
+- The walkthrough ran on a build older than the fixes. Kept: start it after the review's fixes when both fit in the evening.
+- LP2 (our libp2p contributions and the upgrade to v0.55) moves before R1: v0.55 brings the awaited quic-go, our fork is 96 commits
+  behind, and one security fix (identify, no write deadline) touches a part Inkwell uses. Rejected: leaving it among the tooling.

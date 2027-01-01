@@ -281,8 +281,9 @@ Rien n'est « fait » sans tests verts et sans une passe `ux-walkthrough` réuss
 | W128 | 2026-12-31 | Voir l'aperçu d'un fichier Markdown | bloc EF1 | 📋 placé avant R1 |
 | W129 | 2026-12-31 | « Améliorer globalement l'UX/UI design » : écran de partage et quatre mots, demi-écran, « Annuler » en bas jamais vu, « Relire » introuvable, erreurs à côté de l'historique, bandeau du nom gênant, bas du tableau, `main.typ` sans menu | bloc UX1 (UX1-1, UX1-3, UX1-4, UX1-6, avec FM1c-12) ; `docs/ux/2026-12-31-r1-owner-session.md` | 📋 placé avant R1, puis seconde séance |
 | W130 | 2026-12-31 | Copier-coller depuis Excel ou un autre tableur vers nos tableaux sans problème | bloc SH1 | 📋 le code existe, à essayer avec de vrais tableurs |
-| W131 | 2026-12-31 | « Ne perds pas les défauts, il faudra les corriger mais concentre-toi sur le scope » : tout défaut trouvé hors du bloc en cours est inscrit aussitôt dans la liste ordonnée, avec sa preuve, et corrigé avant R1 ; il n'élargit pas le bloc | FM1b-4k ✅ (2027-01-01) et FM1b-4m (`PROGRESS.md`) | ⏳ |
+| W131 | 2026-12-31 | « Ne perds pas les défauts, il faudra les corriger mais concentre-toi sur le scope » : tout défaut trouvé hors du bloc en cours est inscrit aussitôt dans la liste ordonnée, avec sa preuve, et corrigé avant R1 ; il n'élargit pas le bloc | FM1b-4k ✅, FM1b-4m1 ✅ (2027-01-01), FM1b-4n et FM1b-4m2 (`PROGRESS.md`) | ⏳ |
 | W132 | 2027-01-01 | « Suit tes recommandations » : la suppression de fichiers reste dans la version 1 ; une demande de fermeture reçue après une fermeture qui a échoué relance l'enregistrement, sans jamais abandonner de texte en silence | FM1c-4a à FM1c-8b ; WC1j (`PROGRESS.md`) | 📋 placé avant R1 |
+| W133 | 2027-01-01 | Vérifier nos contributions aux autres projets : réponses à donner, demandes prises en compte, paquets à mettre à jour | LP2 et UP1 (`PROGRESS.md`) | 📋 vérifié le 2027-01-01 : une fusionnée, quatre ouvertes ; montée de libp2p avant R1 |
 
 ## Questions ouvertes
 
