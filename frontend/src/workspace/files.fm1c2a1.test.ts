@@ -1356,10 +1356,11 @@ it("FM1c2a1-B2 FO-3 the ranks of a file are taken: the search stops within 10 s 
   expect(a.disk.log.filter(([op]) => op === "claim").map(([, p]) => p)).toEqual(["small.md"]);
 });
 
-describe("a file of 1 MiB", () => {
-  const text = "0123456789abcde\n".repeat(65_536);
+describe("a file of 256 KiB", () => {
+  const text = "0123456789abcde\n".repeat(16_384);
   let taken: Taken;
-  // Half a second a rank (measured, the plan's block section): made outside the test's own time.
+  // A rank costs real time with the size (the plan's block section: half a second at 1 MiB, too near the 5 s of a
+  // test on a loaded machine): made outside the test's own time.
   beforeAll(() => {
     taken = ranksOf("big.md", text, 2);
   });

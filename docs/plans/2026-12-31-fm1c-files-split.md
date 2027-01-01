@@ -670,6 +670,8 @@ and `scripts/alloy_check.py`, which holds the mutants of both `Decisions.als` an
   code mutant `CycleCutAtStart`, which is today's `pathOf`. A device that missed a folder's rename.
 - **Tests, the bound:** a writer occupies every rank, for an empty text and for one of 1 MiB: the search stops within
   10 s on an injected clock, and the measured time of one rank is written in the plan of the block.
+  Since 2027-01-01 the large text is 256 KiB: two ranks of 1 MiB are 1 s of real work, 4.5 s with ten cores busy, and the
+  test timed out at 5 s in a push that ran its other checks beside it. What it proves does not depend on the size.
 - **Tests, Go:** an image is claimed under the id given; one changed between the two requests is refused; with a trusted
   stat, the second request reads nothing.
 - **e2e:** FM-OPEN-4 to 6, driven through the workspace.

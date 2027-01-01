@@ -31,6 +31,9 @@ reviewer's own, changed tests, landed gates.
 - **Baseline of unused functions**: `blob.NodeID` and `blob.NodeIDAt` belong to the public protocol module and its
   vectors; the application no longer calls them, since the webview chooses the id.
 
+After the merge (2027-01-01): B4's large text is 256 KiB instead of 1 MiB. Alone it took 1.2 s, with ten busy cores
+4.5 s, and it timed out at 5 s in the push. It now takes 0.3 to 0.6 s alone and 1.2 s with ten busy cores.
+
 ## Set aside
 
 - The climb to the parents shared by `Dirs` and `materialize`: two short loops with different stops.
