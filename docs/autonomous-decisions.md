@@ -2299,3 +2299,19 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
 - The walkthrough ran on a build older than the fixes. Kept: start it after the review's fixes when both fit in the evening.
 - LP2 (our libp2p contributions and the upgrade to v0.55) moves before R1: v0.55 brings the awaited quic-go, our fork is 96 commits
   behind, and one security fix (identify, no write deadline) touches a part Inkwell uses. Rejected: leaving it among the tooling.
+
+## 2027-01-01: TR2, a departed administrator's second key (found by the FM1c-4a review)
+
+- Fact, replayed on `main` `fdb94971`: an admin who left signs two antedated ops (a grant to a key they made, a removal),
+  then one op by that new key. Rule 3(b) spares both: the new key is admin and the other person is out. No accomplice is
+  needed, which the decision of 2026-11-12 (finding 1 of TR1, kept for after R1) did not know.
+- Choice: finding (1) leaves TR1 and becomes block TR2, before FM1c-5 and therefore before R1; findings (2) to (5) stay in TR1.
+- Reason: ADR 0017 promises the contrary, and from FM1c-5 on such a key could also sign file deletions that travel.
+- Rejected: leaving it as a known limit of R1; patching `spared` now without a model (the risk of a circular check
+  recorded on 2026-11-12 stands).
+
+## 2027-01-01: FM1c-4a, guard overrides and the gate without gremlins
+
+- Two overrides: `rapid`'s discard of a generated case in the block's own test, and `scripts/alloy_check.py`, which only gains checks.
+- The mutation run of `protocol/trust` is not a criterion of the gate: `mise run done` makes the same run on the same code. The
+  gate keeps the 26 reviewed mutants and goes from 95 to 20 minutes.

@@ -1265,3 +1265,21 @@ Aucun message entre pairs, aucune opération du pont et aucun format stocké ne 
 jugé comme les autres, sur son chemin et son texte lu) : un pair d'avant ce bloc répond au
 redémarrage comme à tout autre. Modèle : `CoverageHold.tla`, configuration `CoverageHoldRegain`, mutant
 `CoverageHoldRegainNoRestart`.
+
+# Bloc FM1c-4a : ce que la liste des membres dit à une décision (2027-01-01, proposé)
+
+Constat (plan `docs/plans/2026-12-31-fm1c-files-split.md`, D1) : retirer un admin ferait tomber toutes ses décisions,
+car aucune op émise ne dit ce que son auteur avait vu du journal, et les quatre questions de l'ADR 0030 n'existent pas.
+Note : `docs/plans/2027-01-01-fm1c-4a-member-list-queries.md` ; porte : `gates/FM1c-4a.toml` (à geler).
+
+| Constat | Changement | Où |
+|---|---|---|
+| `seen` existe dans l'op v3 et personne ne le remplit ; le §4.11.1 exigeait une liste « non vide », impossible sans décision | l'émetteur y met la frontière de son journal, pour tout `kind`, d'une seule source ; vide tant que le journal l'est ; au-delà de 64 têtes, d'abord celles qui couvrent les décisions du sujet | §4.2 (SV-1, SV-2) ; §4.11.1 |
+| L'ADR 0030 nomme `AdminAt`, `EverAdmin`, `CutsOn` et `InPast` sans dire ce qu'elles répondent pour une op inconnue, en attente ou annulée | une réponse pour chaque cas ; une frontière se juge entière ou pas du tout | §4.2 (SV-3 à SV-7) |
+| « admin dans la liste pliée sur `past(Members)` » laisserait un admin retiré décider par une clé promue dans une op antidatée | les ops debout sont celles de la liste entière | §4.2 (SV-5) |
+| Demander pour chaque décision et chaque coupe si l'une a vu l'autre coûte un million de questions sur une liste hostile | `CutsOn` reçoit la frontière de la décision et répond en un seul parcours | §4.2 (SV-6) |
+| « aucune sortie de y » (ADR 0030, D1(b)) : la « sortie » du §4.9, ou tout départ ? | toute coupe de soi debout | §4.2 (SV-6) ; §4.4 renvoie à ces règles |
+
+Aucun message entre pairs, aucun octet de l'op v3 et aucun format stocké ne change ; sans source, une op a exactement
+les octets d'aujourd'hui. Modèle : `Decisions.als` (émetteur honnête, ancienneté, règle 4 entre deux coupes, mutants
+`SeenEmpty`, `SubjectLast`, `FrontierAlone`, `VoidedCuts`). Vecteurs : `trustquery.json`.

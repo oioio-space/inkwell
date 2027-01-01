@@ -348,6 +348,47 @@ d'annonces vus, [ADR 0031] §2, `SeenListing`) sont des champs de l'op de versio
 croissant et d'au plus 64 hachages ; une genèse n'en porte pas. Une op qui coupe, suspend ou enregistre un départ les
 porte comme toute autre op.
 
+**Quand `seen` est rempli** (bloc FM1c-4a, *proposé*). Le pli du §4.9 ne lit jamais `seen` : une op s'intègre sans les
+décisions qu'elle nomme, et deux ops qui ne diffèrent que par `seen` ont le même effet sur la liste.
+
+- **SV-1.** L'appareil qui émet une op, quel que soit son `kind` hors genèse, **DOIT** y mettre la frontière du journal
+  de décisions qu'il détient à cet instant : les décisions stockées qu'aucune autre ne voit. Tant que son journal est
+  vide, `seen` est vide. Dans une implémentation, la liste tient cette frontière d'une seule source, donnée à sa
+  création, jamais de chaque appelant. Un récepteur n'a aucun moyen de savoir si `seen` est complet : l'omission
+  n'est pas une faute, elle fait tomber les décisions que l'op n'a pas vues (D1(b) de l'[ADR 0030]).
+- **SV-2.** Au-delà de 64 têtes, l'émetteur garde d'abord celles qui couvrent les décisions du **sujet** de l'op (une
+  tête couvre ses ancêtres), puis les autres. Une décision du sujet qui reste hors de `seen` tombe avec la coupe.
+
+**Ce que la liste répond à une décision** (fonctions pures des ops stockées ; API : ADR 0030, « API exposée »). Une
+*frontière* est l'ensemble des ops de membres qu'une décision nomme dans `members`.
+
+- **SV-3, passé.** `past(F)` est l'ensemble des ops de F et de leurs ancêtres, annulées comprises. Une frontière se juge
+  entière : si F nomme une op qui n'est pas stockée (inconnue, refusée, ou en attente d'un parent), elle n'a pas de
+  passé, et `AdminAt`, `EverAdmin` et `InPast` répondent non. Le passé d'une frontière vide est vide.
+  `InPast(h, F)` : h est dans `past(F)`.
+- **SV-4, `EverAdmin(k, F)`** : une op de `past(F)` donne à k le rôle admin (genèse, Add ou SetRole), qu'elle ait pris
+  effet ou non. La réponse ne change plus une fois F stockée : elle sert à l'admission (A4).
+- **SV-5, `AdminAt(k, F)`** : une op de k dont les parents seraient F passerait les règles 3(a) et S3(a) du §4.9, **les
+  ops debout étant celles de la liste entière**, jamais celles du passé de F plié seul. Sinon un admin retiré
+  continuerait de décider par une clé qu'il promeut dans une op antidatée : aucune coupe ne nomme cette clé. La réponse
+  peut donc changer quand une op concurrente arrive.
+- **SV-6, `CutsOn(k, F)`** : les ops debout de sujet k qui retirent k, lui donnent un rôle inférieur à admin ou le
+  suspendent, par une autre clé ou par k lui-même, et qui ne sont pas dans `past(F)`, en ordre ≺, chacune avec son
+  `seen`. Toute coupe de soi debout compte, pas seulement la « sortie » du §4.9, que seul fait un admin aux yeux de ses
+  ancêtres. Une frontière sans passé n'a vu aucune coupe : elles y sont toutes. Une suspension levée en est
+  toujours une (S3(b)) ; une reprise, une promotion, une op annulée et la coupe d'un aîné déjà parti par un plus jeune
+  (exception de la règle 2) n'en sont pas.
+- **SV-7.** Deux appareils qui stockent les mêmes ops donnent les mêmes réponses, quel que soit l'ordre d'arrivée.
+  La première question qui suit l'arrivée d'une op paie le pli du §4.9, comme toute lecture de la liste ; les autres ne
+  le refont pas. Chacune coûte alors au plus |F| ≤ 64 unions d'ensembles d'ancêtres, puis un parcours des 1024 ops, même
+  sur une liste écrite par un membre hostile.
+
+Une décision de y tient (D1) si `AdminAt(y, members)` et si chaque coupe de `CutsOn(y, members)` a la décision dans le
+passé de son `seen`. Modèle : [alloy/Decisions.als](alloy/Decisions.als). Vecteurs : `trustquery.json` (*proposé*),
+décodeur `trust_query` : `inputs_hex` les ops, dont l'ordre ne compte pas ; `context.project_hex` ; `expect.queries`,
+chacune avec `ask` (`admin_at`, `ever_admin`, `in_past`, `cuts_on`), `key_hex` ou `op_hex`, `frontier_hex`, et la
+réponse : `answer`, ou `cuts` (`hash_hex`, `seen_hex`). L'exécuteur TypeScript les vérifie à partir de FM1c-4b.
+
 ### 4.3 Attestation : un seul format
 
 Une attestation est de version 2 (§4.12) : composite-signée, sur une liste hybride. Une attestation de version 1
@@ -371,8 +412,8 @@ policy_op_v1 {
 }                    taille totale ≤ 8192 octets
 ```
 
-Journal : 8192 décisions, 1024 par auteur. Sémantique : [ADR 0030] (debout au passé de
-`members`, `≺`-dernière en cas de conflit). Vecteur : `policy.json#policy-mode-approval`.
+Journal : 8192 décisions, 1024 par auteur. Sémantique : [ADR 0030] (debout selon les
+règles SV-3 à SV-7 du §4.2, `≺`-dernière en cas de conflit). Vecteur : `policy.json#policy-mode-approval`.
 
 ### 4.5 Accusé final, version 1 (*proposé*, ADR 0031 M8)
 
@@ -1615,8 +1656,8 @@ op_v3 {
   `#opv3-add-without-key`, `#opv3-add-key-length`), 0 sinon (`#opv3-key-on-setrole`) ; `root_url` non vide hors
   genèse : refus (`#opv3-root-url-on-add`) ; un `kind` hors de 1 à 6 : refus (`#opv3-kind-7`). L'ancien rôle de la
   version 2 (`seen`, `seen_listing`, obligatoires pour une coupe, une suspension ou une sortie) passe à la version 3 :
-  ces listes y sont toujours présentes : le décodeur accepte des listes vides, mais l'émetteur d'une coupe, d'une
-  suspension ou d'une sortie **DOIT** y mettre ses frontières, non vides, comme en version 2.
+  ces listes y sont toujours présentes, et vides quand l'émetteur n'a encore ni décision ni annonce : le décodeur les
+  accepte ainsi pour tout `kind`. L'émetteur remplit `seen` selon SV-1 et SV-2 (§4.2).
 - Tailles : un Add fait au plus 11 714 octets (nom de 128 octets, trois listes pleines, clé portée), environ 5,5 Kio à
   un parent ; une autre op au plus 9762 octets, environ 3,5 Kio à un parent ; une genèse 5442 octets plus son titre et
   sa racine. La borne de 16 384 octets (§16) laisse la place d'une clé et d'une signature plus grandes d'un `sigalg`

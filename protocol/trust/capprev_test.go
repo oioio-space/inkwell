@@ -30,9 +30,9 @@ func newestFirst(l *List, hs []Hash) []Hash {
 	return out
 }
 
-// [List.IssueWith], capPrev: past MaxPrev heads, the parents are the heads that stand before those that do not, and
-// among them the ≺-greatest, so that dead floods do not crowd out the ops that count.
-func TestCappedPrevPrefersStandingThenNewest(t *testing.T) {
+// standingHeadsFirst issues an op on a list with more heads than MaxPrev, ten of them dead: it names all the others.
+func standingHeadsFirst(t *testing.T) {
+	t.Helper()
 	a, b := newSigner(1), newSigner(2)
 	l := project(t, a)
 	addB := craft(t, l, a, OpAdd, b, RoleAdmin, "", l.Frontier())
@@ -65,8 +65,18 @@ func TestCappedPrevPrefersStandingThenNewest(t *testing.T) {
 			t.Fatalf("a standing head is left out of the %d parents while dead heads take slots", len(op.Prev))
 		}
 	}
+}
+
+// [List.IssueWith], capPrev: past MaxPrev heads, the parents are the heads that stand before those that do not, and
+// among them the ≺-greatest, so that dead floods do not crowd out the ops that count.
+func TestCappedPrevPrefersStandingThenNewest(t *testing.T) {
+	// The heads' hashes are random, and a wrong order passes by chance on about one list in seven: six lists.
+	for range 6 {
+		standingHeadsFirst(t)
+	}
 
 	// With more standing heads than MaxPrev, the ≺-greatest are kept.
+	a := newSigner(1)
 	l2 := project(t, a)
 	var all []Hash
 	for i := range MaxPrev + 6 {
@@ -104,6 +114,39 @@ func TestCappedPrevCoversIssuerGrantFirst(t *testing.T) {
 	}
 	if len(op.Prev) > MaxPrev || !slices.Contains(op.Prev, addB.Hash()) {
 		t.Errorf("%d parents, B's grant included: %v", len(op.Prev), slices.Contains(op.Prev, addB.Hash()))
+	}
+}
+
+// [List.IssueWith], capPrev: a head about the subject is named even when MaxPrev newer heads that say nothing of it
+// stand, also when the head covering the most is the ≺-greatest of all. The order of the heads is set by their Lamport
+// numbers alone, whatever their hashes.
+func TestCappedPrevNamesOldHeadOnSubject(t *testing.T) {
+	a, x := newSigner(1), newSigner(2)
+	l := project(t, a)
+	add := func(k OpKind, subject CompositeSigner, name string, prev []Hash) Op {
+		o := craft(t, l, a, k, subject, RoleWriter, name, prev)
+		mustApply(t, l, o)
+		return o
+	}
+	g := h(l.Since(nil)[0])
+	addX := add(OpAdd, x, "", g)
+	old := add(OpSetRole, x, "old", h(addX)) // Lamport 2
+	top := addX
+	for _, name := range []string{"one", "two", "three"} { // Lamport 2 to 4: the ≺-greatest head, about X
+		top = add(OpSetRole, x, name, h(top))
+	}
+	base := add(OpAdd, key(47, 0), "", h(add(OpAdd, key(47, 1), "", g)))
+	for i := range MaxPrev { // Lamport 3: newer than old, and not about X
+		add(OpAdd, key(48, i), "", h(base))
+	}
+	op, err := issueT(l, a, OpSetRole, x.Public(), RoleReader, "")
+	if err != nil {
+		t.Fatalf("Issue() = %v", err)
+	}
+	for _, want := range []Op{old, top} {
+		if !slices.Contains(op.Prev, want.Hash()) {
+			t.Errorf("the head %q about the subject is left out of the %d parents", want.Name, len(op.Prev))
+		}
 	}
 }
 

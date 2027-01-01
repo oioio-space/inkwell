@@ -29,14 +29,31 @@ CACHE = pathlib.Path(os.environ.get("INKWELL_ALLOY_CACHE", pathlib.Path.home() /
 # (model, assertion that must now fail, original text, mutated text)
 MUTANTS = [
     ("Decisions.als", "AntedatedStaysDead",
-     "c.author != d.author and concurrent[c, d]               -- (b)",
-     "c.author != d.author and concurrent[c, d] and some none -- (b) removed"),
+     "no c: cutsOn[d.author] | concurrent[c, d]                   -- (b)",
+     "no c: cutsOn[d.author] | concurrent[c, d] and some none     -- (b) removed"),
     ("Decisions.als", "RevocationEffective",
-     "no c: ms | c.kind = Cut and c.target = k",
+     "no c: ms & Eff | c.kind in Cut and c.target = k and kept[c] and c not in g.prev",
      "some ms or no ms -- cut ignored"),
     ("Decisions.als", "NoEscalation",
      "adminAt[d.author, knownMembers[d]]                          -- (a)",
      "some d.author                                                -- (a) removed"),
+    # FM1c-4a (spec §4.2, plan 2027-01-01-fm1c-4a-member-list-queries.md), SeenEmpty: SV-1 removed, a cut does not say
+    # which decisions its issuer held.
+    ("Decisions.als", "HeldOutlivesTheCut",
+     "all m: HonestOp | m.held & author.(m.target) in m.seen + m.seen.past   -- SV-2",
+     "all m: HonestOp | no m.seen   -- SV-2"),
+    # FM1c-4a, SubjectLast: past 64 heads, those that cover the subject's decisions are the ones left out.
+    ("Decisions.als", "HeldOutlivesTheCut",
+     "all m: HonestOp | m.held & author.(m.target) in m.seen + m.seen.past   -- SV-2",
+     "all m: HonestOp | m.held - author.(m.target) in m.seen + m.seen.past   -- SV-2"),
+    # FM1c-4a, FrontierAlone: AdminAt reads the past of the frontier alone, so a grant that the whole list voids counts.
+    ("Decisions.als", "NoPuppet",
+     "g.kind = Grant and g.target = k and survives[g]   -- SV-5",
+     "g.kind = Grant and g.target = k and some g        -- SV-5"),
+    # FM1c-4a, VoidedCuts: CutsOn gives the cuts that the fold voided too.
+    ("Decisions.als", "SeenByRevokerStands",
+     "fun cutsOn[k: Key]: set MemberOp { { c: Eff | c.kind in Cut and c.target = k } }",
+     "fun cutsOn[k: Key]: set MemberOp { { c: MemberOp | c.kind in Cut and c.target = k } }"),
     ("Registry.als", "RefusalWins",
      "fun rank[v: Value]: Int { v = Kept => 2 else (v = Trashed => 1 else 0) }",
      "fun rank[v: Value]: Int { v = Purged => 2 else (v = Trashed => 1 else 0) }"),

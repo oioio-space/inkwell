@@ -1,0 +1,21 @@
+package trust
+
+import "testing"
+
+func TestZZBaseExitPuppet(t *testing.T) {
+	a, c, d, x := newSigner(1), newSigner(3), newSigner(4), newSigner(5)
+	l := project(t, a)
+	mustIssue(t, l, a, OpAdd, c, RoleAdmin)
+	mustIssue(t, l, a, OpAdd, d, RoleAdmin)
+	base := l.Frontier()
+	mustIssue(t, l, c, OpRemove, c, 0) // C leaves; everyone sees it
+	mustIssue(t, l, a, OpAdd, newSigner(6), RoleReader)
+	t.Log("C after leaving:", l.Role(c.Public()))
+	g := craft(t, l, c, OpAdd, x, RoleAdmin, "", base)
+	cut := craft(t, l, c, OpRemove, d, 0, "", base)
+	mustApply(t, l, g)
+	mustApply(t, l, cut)
+	t.Log("X, D after C's two antedated ops:", l.Role(x.Public()), l.Role(d.Public()))
+	mustApply(t, l, craft(t, l, x, OpSuspend, newSigner(7), 0, "", sortedHashes([]Hash{g.Hash(), cut.Hash()})))
+	t.Log("X, D after one op signed by X:", l.Role(x.Public()), l.Role(d.Public()))
+}

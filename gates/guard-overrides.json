@@ -5724,6 +5724,16 @@
       "id": "be1351035f1ace17d0a1f32939cd2313bafccbcb4cbf04ebd1d2a6dbdc231d23",
       "reason": "scripts/tla-check.sh: one configuration and one mutant of FM1b-4m1 added; none removed (FM1b-4m1)",
       "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "e73967ae20082763499e487822da1ae10a18b359a8620d6018474cd139387399",
+      "reason": "protocol/trust/fm1c4a_seen_test.go: rapid discards a generated case that has no admin left or whose draw is not allowed; no test is skipped, and rapid fails when it discards too many (FM1c-4a)",
+      "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "489a717aae04bbe6556cfbc18093c211e79f5275f95b89b3de142e0c8452306c",
+      "reason": "scripts/alloy_check.py: one assertion, runs and mutants of Decisions.als added; none removed (FM1c-4a)",
+      "decision": "docs/autonomous-decisions.md"
     }
   ]
 }

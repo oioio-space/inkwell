@@ -1,0 +1,215 @@
+# FM1c-4a Go mutants: each replacement is one realistic compiling defect of the questions a journal of decisions asks
+# the member list, or of the frontier a list puts in Seen (gates/FM1c-4a.toml, criterion "go-mutants").
+#
+# The code step copies this file byte for byte to protocol/trust/fm1c4a.mutants.toml (pregate refuses a catalogue whose
+# anchors do not exist yet), and writes exactly the lines it anchors on. A line shown to be equivalent is fixed here,
+# never in the gate, and each id keeps its killing test.
+#
+#   protocol/trust/authority.go (new): DecisionHeads, Option, WithDecisions, (*List).withSeen, Cut, view.past, and the
+#       four queries InPast, EverAdmin, AdminAt, CutsOn
+#   protocol/trust/list.go: IssueWith and IssueBatch ask withSeen before they lock the list
+#   protocol/trust/fold.go: the sweep keeps what it decided on each key; adminIn and suspendedIn read a past, and
+#       adminAt and suspendedAt call them, so that an op and a decision are judged by the same lines
+
+[[mutant]]
+id = "G1"
+rule = "SV-1: an op issued carries the journal's frontier (SeenEmpty)"
+file = "protocol/trust/list.go"
+anchor = "tmpl = l.withSeen(tmpl)"
+replacement = "_ = l.withSeen(tmpl)"
+
+[[mutant]]
+id = "G2"
+rule = "SV-1: each op of a batch carries it"
+file = "protocol/trust/list.go"
+anchor = "seen[i] = l.withSeen(t)"
+replacement = "seen[i] = t"
+
+[[mutant]]
+id = "G3"
+rule = "SV-1: the source is asked about the op's subject, not about its issuer"
+file = "protocol/trust/authority.go"
+anchor = "heads := l.decisions(tmpl.Subject)"
+replacement = "heads := l.decisions(tmpl.Author)"
+
+[[mutant]]
+id = "G4"
+rule = "SV-1: the source is asked before the list locks itself"
+file = "protocol/trust/list.go"
+anchor = """	tmpl = l.withSeen(tmpl)
+	l.mu.Lock()
+"""
+replacement = """	l.mu.Lock()
+	tmpl = l.withSeen(tmpl)
+"""
+
+[[mutant]]
+id = "G5"
+rule = "SV-2: past 64 heads, the first ones are kept (SubjectLast)"
+file = "protocol/trust/authority.go"
+anchor = "slices.Values(heads[:min(len(heads), MaxSeen)])"
+replacement = "slices.Values(heads[max(0, len(heads)-MaxSeen):])"
+
+[[mutant]]
+id = "G6"
+rule = "SV-3: the ops of a frontier are in its past"
+file = "protocol/trust/authority.go"
+anchor = "		p.set(i)\n"
+replacement = ""
+
+[[mutant]]
+id = "G7"
+rule = "SV-3: a frontier that names an op not stored is not judged, not judged on the rest"
+file = "protocol/trust/authority.go"
+anchor = "			return nil, false\n"
+replacement = "			continue\n"
+
+[[mutant]]
+id = "G8"
+rule = "SV-4: a grant counts whether it took effect or not"
+file = "protocol/trust/authority.go"
+anchor = "if x == string(key) && v.nodes[i].grant() && p.has(i) {"
+replacement = "if x == string(key) && v.stands[i] && v.nodes[i].grant() && p.has(i) {"
+
+[[mutant]]
+id = "G9"
+rule = "SV-5: the standing of the grants is judged on the whole list, not on the frontier alone (FrontierAlone)"
+file = "protocol/trust/authority.go"
+anchor = "s := v.decided[string(key)]"
+replacement = "s := v.sweep(p.positions()).decided[string(key)]"
+
+[[mutant]]
+id = "G10"
+rule = "SV-5: a suspended admin is not one"
+file = "protocol/trust/authority.go"
+anchor = "return ok && v.adminIn(p, s.roles, s.self) && !v.suspendedIn(p, s.roles, s.susp)"
+replacement = "return ok && v.adminIn(p, s.roles, s.self)"
+
+[[mutant]]
+id = "G11"
+rule = "SV-5: a key's own step down counts"
+file = "protocol/trust/authority.go"
+anchor = "v.adminIn(p, s.roles, s.self)"
+replacement = "v.adminIn(p, s.roles, nil)"
+
+[[mutant]]
+id = "G12"
+rule = "SV-6: a voided cut is not one (VoidedCuts)"
+file = "protocol/trust/authority.go"
+anchor = "!v.stands[i] || v.exc[i] ||"
+replacement = "v.exc[i] ||"
+
+[[mutant]]
+id = "G13"
+rule = "SV-6: a junior's cut on a senior that left undoes nothing of what the senior did"
+file = "protocol/trust/authority.go"
+anchor = "!v.stands[i] || v.exc[i] ||"
+replacement = "!v.stands[i] ||"
+
+[[mutant]]
+id = "G14"
+rule = "SV-6: a suspension counts, lifted or not"
+file = "protocol/trust/authority.go"
+anchor = "nd.op.Kind != OpResume && !nd.grant()"
+replacement = "!nd.op.suspension() && !nd.grant()"
+
+[[mutant]]
+id = "G15"
+rule = "SV-6: a resumption is not a cut"
+file = "protocol/trust/authority.go"
+anchor = "nd.op.Kind != OpResume && !nd.grant()"
+replacement = "!nd.grant()"
+
+[[mutant]]
+id = "G16"
+rule = "SV-6: a subject's own departure is a cut"
+file = "protocol/trust/authority.go"
+anchor = "nd.op.Kind != OpResume && !nd.grant()"
+replacement = "nd.op.Kind != OpResume && !nd.grant() && !nd.op.Author.Equal(nd.op.Subject)"
+
+[[mutant]]
+id = "G17"
+rule = "SV-6: a cut the frontier has seen is left out; a frontier without a past has seen none"
+file = "protocol/trust/authority.go"
+anchor = "|| ok && p.has(i) {"
+replacement = "|| !ok || p.has(i) {"
+
+[[mutant]]
+id = "G18"
+rule = "S2, read once: a resumption that does not see every suspension is dropped"
+file = "protocol/trust/fold.go"
+anchor = "if suspends.has(i) || v.anc[i].covers(suspends) {"
+replacement = "if suspends.has(i) || v.nodes[i].op.Kind == OpResume {"
+
+[[mutant]]
+id = "G19"
+rule = "S2: a suspension that does not see a removal does not outlive it"
+file = "protocol/trust/fold.go"
+anchor = "return past != nil && !past.has(j) || !v.anc[j].covers(removes)"
+replacement = "return past != nil && !past.has(j)"
+
+[[mutant]]
+id = "G20"
+rule = "S2 at a frontier: a removal that the frontier has not seen does not lift a suspension it has"
+file = "protocol/trust/fold.go"
+anchor = "k := v.lastLive(v.following(past, roles, susp))"
+replacement = """k := v.lastLive(slices.DeleteFunc(v.following(nil, roles, susp),
+		func(j int) bool { return past != nil && !past.has(j) }))"""
+
+[[mutant]]
+id = "G21"
+rule = "SV-1: when the journal is empty, the caller's Seen goes all the same"
+file = "protocol/trust/authority.go"
+anchor = "	heads := l.decisions(tmpl.Subject)\n"
+replacement = """	heads := l.decisions(tmpl.Subject)
+	if len(heads) == 0 {
+		return tmpl
+	}
+"""
+
+[[mutant]]
+id = "G22"
+rule = "SV-2: the source's slice stays in its own order: it is the journal's"
+file = "protocol/trust/authority.go"
+anchor = "tmpl.Seen = slices.SortedFunc(slices.Values(heads[:min(len(heads), MaxSeen)]), cmpHash)"
+replacement = """tmpl.Seen = nil
+	if len(heads) > 0 {
+		tmpl.Seen = heads[:min(len(heads), MaxSeen)]
+		slices.SortFunc(tmpl.Seen, cmpHash)
+	}"""
+
+[[mutant]]
+id = "G23"
+rule = "SV-6: every standing self-cut counts, not only an admin's (the « sortie » of spec §4.9)"
+file = "protocol/trust/authority.go"
+anchor = "if x != string(key) || !v.stands[i]"
+replacement = "if x != string(key) || v.isSelfCut(i) && !v.selfCut(i).exit || !v.stands[i]"
+
+[[mutant]]
+id = "G24"
+rule = "SV-5: the ≺-latest op seen counts, whether the key or another signed it"
+file = "protocol/trust/fold.go"
+anchor = """last = max(last, j)
+			break"""
+replacement = """last = j
+			break"""
+
+[[mutant]]
+id = "G25"
+rule = "SV-1: IssueBatch does not write into the caller's templates"
+file = "protocol/trust/list.go"
+anchor = "seen[i] = l.withSeen(t)"
+replacement = """seen[i] = l.withSeen(t)
+		tmpls[i] = seen[i]"""
+
+[[mutant]]
+id = "G26"
+rule = "SV-7: a question leaves the fold as it was: the past of a frontier is a set of its own"
+file = "protocol/trust/authority.go"
+anchor = "p := newBitset(len(v.nodes))"
+replacement = """p := newBitset(len(v.nodes))
+	if len(frontier) == 1 {
+		if i, ok := v.index[frontier[0]]; ok {
+			p = v.anc[i]
+		}
+	}"""
