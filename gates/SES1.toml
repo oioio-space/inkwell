@@ -1,0 +1,394 @@
+# SES1 (standard): the five defects of the owner's first session (docs/plans/2027-01-01-ses1-session-defects.md): a
+# picture written, moved or removed by Inkwell reaches the preview (a), a proposal of the writing help replaces what it
+# should (b), a word of the invitation read as another is named (c), a touchpad pinch does not magnify the window (d),
+# no test file is in the application (e).
+# Red on the base for the right reason: see red_because. plan, spec and native-verdict pass on the base; inventory,
+# github and simplify-report run after the candidate. Nothing below drives a real pinch: the native criterion reads the
+# phase of the gesture GTK would feed, and the owner checks the pinch itself in her second session.
+# The Go tests are frozen behind two build tags that the implementation removes: ses1spec (the base compiles them) and
+# ses1rule (they need PreviewOptions.Text, Project.SetOnWrite and WatchOptions.OnDisk, which the base lacks; the
+# criterion go compiles them with both tags once its tests pass, so on the base its red stays that of a behaviour).
+# Existing tests the block can break, each run by a criterion below: internal/app and internal/project (files, preview,
+# displaced, blob arrival), src/language/extension.test.ts, src/extensions/loader.wk1b.test.ts,
+# packages/protocol/entry.test.ts, src/ui/askJoin.test.ts, src/i18n/i18n1a.test.ts, e2e preview, problems, ask, fm1b,
+# fm1b5 and ux/l3. internal/app is a hot path; the one benchmarked path that changes, SetTree, loses a call, so the
+# CI's regression check judges it and no benchstat table is asked.
+# Caps (G-1): 20 + 20 + 20 + 60 + (900 + 20 + 60) + (120 + 20) + (240 + 300 + 20) + 480 + (300 + 900 + 20)
+# + (400 + 20) + 1200 + 60 + 180 + 20 = 5380 s <= 5400 s (max_minutes 90). Times measured: plan, « Measured ».
+raw_results = ["gates/SES1/*", "docs/plans/2027-01-01-ses1-session-defects.md", "docs/objectif-en-cours.md"]
+max_minutes = 90
+
+[[criteria]]
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2027-01-01-ses1-session-defects.md")
+t = p.read_text() if p.is_file() else ""
+need = ["## Decisions", "## Measured", "## What the tests corrected", "## Mutants", "## Overlaps", "## Not proved here"]
+miss = [h for h in need if h not in t]
+if "| SES1 |" not in pathlib.Path("docs/objectif-en-cours.md").read_text():
+    miss.append("the SES1 row of docs/objectif-en-cours.md")
+sys.exit(f"SES1 plan: {p} lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+id = "spec"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+s = pathlib.Path("docs/design/spec.md").read_text()
+part = s[s.find("### 4.18 "):s.find("### 4.19 ")]
+miss = [f"AP-{n}" for n in range(1, 4) if f"**AP-{n}.**" not in part]
+sys.exit(f"SES1 spec: design spec §4.18 lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# The freeze tags gone, one notice at the writer, the listing wired to the preview, the message in both languages, the
+# native test in the run the CI plays.
+id = "structure"
+expect = "red"
+red_because = "SES1 structure: .*ses1spec"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import json, pathlib, re, sys
+read = lambda p: pathlib.Path(p).read_text()
+bad = []
+for p, tag in (("internal/app/ses1_writes_test.go", "ses1spec"), ("internal/app/ses1_schedule_test.go", "ses1rule"),
+               ("internal/project/ses1_putback_test.go", "ses1rule"),
+               ("internal/project/ses1_watch_test.go", "ses1rule")):
+    if re.search(r"^//go:build .*" + tag, read(p), re.M):
+        bad.append(f"{p} still has the freeze tag {tag}")
+if re.search(r"\.wrote\(|\) wrote\(", read("internal/app/files.go")):
+    bad.append("internal/app/files.go still tells the preview itself (Files.wrote)")
+if not re.search(r"OnListed = func\(\) \{[^}]*Preview\.Changed\(", read("cmd/inkwell/main.go"), re.S):
+    bad.append("cmd/inkwell/main.go: OnListed does not tell the preview")
+if not re.search(r"^\s*opts\.OnDisk = rt\.Preview\.Changed$", read("cmd/inkwell/main.go"), re.M):
+    bad.append("cmd/inkwell/main.go: OnDisk does not tell the preview")
+for lang, want in (("fr", "Lu « {$read} » pour « {$typed} ». Vérifiez ce mot."),
+                   ("en", "Read “{$read}” for “{$typed}”. Check this word.")):
+    if json.loads(read(f"frontend/src/i18n/{lang}.json")).get("join.verify.altered") != want:
+        bad.append(f"{lang}.json join.verify.altered is not « {want} »")
+run = re.findall(r'^ *-run "([^"]+)"', read("scripts/wc1-webkit.sh"), re.M)
+if len(run) != 1 or not re.search(run[0], "TestWC1NativeZoomGesture"):
+    bad.append(f"scripts/wc1-webkit.sh: its -run {run} does not play TestWC1NativeZoomGesture")
+sys.path.insert(0, "scripts")
+import wc1_native_check
+if "TestWC1NativeZoomGesture" not in wc1_native_check.REQUIRED:
+    bad.append("scripts/wc1_native_check.py: REQUIRED lacks TestWC1NativeZoomGesture")
+sys.exit(f"SES1 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The verdict on the native walk, whose required cases the block extends, is still right.
+id = "native-verdict"
+expect = "pass"
+command = '''timeout -k 5 60 python3 -I scripts/wc1_native_check_test.py'''
+
+[[criteria]]
+# (a), and the answers of the pinned tinymist (b): by name, over the packages of the diff (rule G-3).
+id = "go"
+expect = "red"
+red_because = "SES1 go: .*TestSES1PreviewReadsTheReceivedImage"
+command = '''set -eu
+mkdir -p .task/ses1
+rm -f .task/ses1/go.json
+python3 -I scripts/gate_pkgs.py --module . > .task/ses1/pkgs.txt
+rc=0
+xargs -r -a .task/ses1/pkgs.txt ./scripts/heavy.sh --timeout -k 10 900 go test -count=1 -tags=ses1spec -json \
+  > .task/ses1/go.json || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+status = {}
+for line in pathlib.Path(".task/ses1/go.json").read_text().splitlines():
+    e = json.loads(line) if line.startswith("{") else {}
+    if e.get("Test") and e.get("Action") in ("pass", "fail", "skip"):
+        status[e["Test"]] = e["Action"]
+want = ["TestSES1EveryChangeIsTold", "TestSES1NoChangeIsSilent", "TestSES1PreviewReadsTheReceivedImage",
+        "TestSES1WiredImageLetsTheCompilationFinish", "TestSES1SteadyArrivalIsShown", "TestSES1OneMoreIsPending",
+        "TestSES1TextStillCancels", "TestSES1ImagesNeverPostpone", "TestSES1OneMoreFollowsAFailure",
+        "TestSES1FirstChangeCompiles", "TestSES1PutBackIsTold", "TestSES1SwapFolderIsNotTold",
+        "TestSES1EachStateOnTheDiskIsTold", "TestCompletionEditsOfPinnedTinymist"]
+missing = [n for n in want if status.get(n) != "pass"]
+bad = sorted(k for k, v in status.items() if v == "fail")
+if missing or bad or sys.argv[1] != "0":
+    sys.exit(f"SES1 go: exit {sys.argv[1]}, missing {missing}, failed {bad}")
+PY
+./scripts/heavy.sh --timeout -k 10 50 go vet -tags=ses1spec,ses1rule ./internal/app ./internal/project'''
+
+[[criteria]]
+# (e) e1 the loader's globs, e2-e4 what the build refuses, e5 and e6 the application's and its workers' builds; (b) the
+# table shared with Go, one undo, what someone else writes meanwhile, snippets CodeMirror cannot read; (c) the reading
+# and the card.
+id = "vitest"
+expect = "red"
+red_because = "SES1 vitest: exit 1, wrong \\[.*e1.*'b'.*'c'"
+command = '''set -eu
+mkdir -p .task/ses1
+rm -f .task/ses1/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 120 pnpm --config.verifyDepsBeforeRun=false exec vitest run \
+  --configLoader runner src/extensions/testEntries.test.ts src/build/noTestModules.test.ts \
+  src/language/completion.test.ts src/language/extension.test.ts src/extensions/loader.wk1b.test.ts \
+  packages/protocol/entry.ses1.test.ts packages/protocol/entry.test.ts src/ui/askJoin.ses1.test.ts \
+  src/ui/askJoin.test.ts src/i18n/i18n1a.test.ts \
+  --reporter=json --outputFile=../.task/ses1/vitest.json > /dev/null) || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+p = pathlib.Path(".task/ses1/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+seen = {}
+for f in r["testResults"]:
+    for a in f["assertionResults"]:
+        m = re.match(r"SES1-(\w+) ", a["title"])
+        if m:
+            seen.setdefault(m[1], []).append(a["status"])
+want = {"e1": 1, "e2": 12, "e3": 1, "e4": 1, "e5": 1, "e6": 1, "b": 44, "c": 10}
+wrong = [k for k, n in want.items() if seen.get(k, []) != ["passed"] * n]
+if wrong or sys.argv[1] != "0":
+    sys.exit(f"SES1 vitest: exit {sys.argv[1]}, wrong {wrong}")
+PY'''
+
+[[criteria]]
+# (d) Both windows, in a real WebKitGTK: 2.54 on this machine, then the version of the CI image.
+id = "native"
+expect = "red"
+red_because = "SES1 native: .*GtkGestureZoom phases \\[2\\], want 0"
+exclusive = true
+command = '''set -eu
+rm -rf .task/ses1/native .task/ses1/native-ci
+mkdir -p .task/ses1/native .task/ses1/native-ci
+rc=0
+WC1_NATIVE_RUN='^TestWC1NativeZoomGesture$' ./scripts/heavy.sh --exclusive --timeout -k 10 240 \
+  scripts/wc1-webkit.sh --native-only "$PWD/.task/ses1/native" > .task/ses1/native.log 2>&1 || rc=$?
+WC1_NATIVE_RUN='^TestWC1NativeZoomGesture$' ./scripts/heavy.sh --exclusive --timeout -k 10 300 \
+  scripts/wc1-ci-image.sh "$PWD/.task/ses1/native-ci" > .task/ses1/native-ci.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+bad = []
+for d in ("native", "native-ci"):
+    p = pathlib.Path(f".task/ses1/{d}/native.jsonl")
+    lines = [x for x in (p.read_text().splitlines() if p.is_file() else []) if x.startswith("{")]
+    events = [json.loads(x) for x in lines]
+    end = [e["Action"] for e in events if e.get("Test") == "TestWC1NativeZoomGesture"
+           and e["Action"] in ("pass", "fail", "skip")]
+    if end != ["pass"]:
+        bad.append((d, end, [e["Output"].strip() for e in events if "SES1-d" in e.get("Output", "")]))
+if bad or sys.argv[1] != "0":
+    sys.exit(f"SES1 native: exit {sys.argv[1]}, {bad}")
+PY'''
+
+[[criteria]]
+# Code mutants, two catalogues the implementation writes (anchors exist only then), ids and killers fixed here.
+# frontend/src/ses1.mutants.toml, one Vitest run each on a copy of frontend/:
+#   GlobHoldsTests the loader's globs take test files; AppBuildUnchecked, WorkersUnchecked the plugin is not in the
+#   application's or in its workers' builds; AnyTestInName a name that merely holds « test » is refused,
+#   HarnessAllowed a harness is not; RangeIgnored, EndIgnored the item's start or end is not obeyed; RangeNotMoved nor
+#   moved by what changed since; RequestNotRestarted or by what changed since the
+#   editor's first list; StartByDistance, EndByDistance it is counted back from the caret or the start;
+#   EndUnchecked, SpacesAfter, StartUnchecked what is not one name is replaced; QuoteDoubled, OwnLineForgotten an open
+#   quote stays, or stays when it is alone on its line; ProseQuoteTaken a quote of the prose is replaced; FieldsRaw a
+#   snippet CodeMirror cannot read is inserted as it is; FieldsNever no snippet is read; WholeLabel the whole label
+#   stands for its bare name; AlteredNever no word is named; AlteredWhileTyping a word being typed is; AlteredByCase
+#   capitals are; AlteredWhenWholeOnly the word is no longer named once the device is accused; ParenDoubled the `)`
+#   tinymist adds after a name stays where the text already closes the call.
+# internal/app/ses1.mutants.toml, through scripts/go_mutants.py:
+#   untold* a method does not deliver what it changed (writeEntry, SettleClaim, AdoptInPlace, UndoAside, ApplyTree,
+#   SetAside); unnoted* a change is not noted (a write, the file put back by a swap, a removal, a rename, a move
+#   aside); treetells a tree that changes nothing tells; imagecancels an image cancels the compilation that runs;
+#   onemoreforgotten nothing follows it; textwaits a text no longer cancels; imagepostpones an image postpones a
+#   compilation that waits; onemorekept the one more survives a text's compilation; unwired the preview is not told
+#   what a text is; imageistext an image counts as a text; movehalftold a rename tells the old path alone;
+#   firstonlytold only the first change of a tree is told; swaptold so is the swap folder; failureforgets nothing
+#   follows a compilation that failed; firstforgotten nor starts before the first; newsonly only what is news for the
+#   document is told of an owned file; unreadsilent one that cannot be read is not; ownwritetwice the
+#   watcher tells again what Inkwell wrote or moved; recordedonly a state is compared with the record, not with the
+#   last one read; emptyunseen a file left empty is not told once its short hold is over.
+id = "code-mutants"
+expect = "red"
+red_because = "SES1 code-mutants: .*ses1\\.mutants\\.toml absent"
+command = '''set -eu
+mkdir -p .task/ses1
+timeout -k 10 480 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+TS = {"GlobHoldsTests": "e1", "AnyTestInName": "e4", "HarnessAllowed": "e2", "AppBuildUnchecked": "e5",
+      "WorkersUnchecked": "e6",
+      "RangeIgnored": "b a folder in the path", "EndIgnored": "b caret inside the name",
+      "RangeNotMoved": "b someone else removes the end", "RequestNotRestarted": "b a second list in the same editor",
+      "StartByDistance": "b someone else adds to the start",
+      "EndByDistance": "b someone else removes the end", "EndUnchecked": "b a caption after an open string",
+      "SpacesAfter": "b prose with quotes on the line", "StartUnchecked": "b an argument after an open string",
+      "OwnLineForgotten": "b open string on its own line", "QuoteDoubled": "b open string",
+      "ProseQuoteTaken": "b a quote of the prose", "FieldsRaw": "b a snippet with",
+      "FieldsNever": "b function with arguments", "WholeLabel": "b a snippet with a label of several words",
+      "AlteredNever": "c names the word typed", "AlteredWhileTyping": "c says nothing of",
+      "AlteredByCase": "c says nothing of its capitals", "AlteredWhenWholeOnly": "c comes before the accusation",
+      "ParenDoubled": "b open string before"}
+A = "./internal/app"
+TOLD, SILENT = "TestSES1EveryChangeIsTold", "TestSES1NoChangeIsSilent"
+WIRED = "TestSES1WiredImageLetsTheCompilationFinish"
+GO = {"untoldwrite": TOLD, "untoldclaim": TOLD, "untoldadopt": TOLD, "untoldundo": TOLD, "untoldtree": TOLD,
+      "untoldaside": TOLD, "unnotedwrite": TOLD, "unnoteddrop": TOLD, "unnotedmove": TOLD,
+      "unnotedaside": TOLD, "treetells": SILENT, "imagecancels": "TestSES1SteadyArrivalIsShown",
+      "onemoreforgotten": "TestSES1OneMoreIsPending", "textwaits": "TestSES1TextStillCancels",
+      "imagepostpones": "TestSES1ImagesNeverPostpone", "onemorekept": "TestSES1TextStillCancels",
+      "unwired": WIRED, "imageistext": WIRED, "movehalftold": TOLD, "firstonlytold": TOLD,
+      "failureforgets": "TestSES1OneMoreFollowsAFailure", "firstforgotten": "TestSES1FirstChangeCompiles"}
+DISK = "TestSES1EachStateOnTheDiskIsTold"
+GO_PROJECT = {"unnotedputback": "TestSES1PutBackIsTold", "swaptold": "TestSES1SwapFolderIsNotTold", "newsonly": DISK,
+              "unreadsilent": DISK, "ownwritetwice": DISK, "recordedonly": DISK, "emptyunseen": DISK}
+tsp, gop = pathlib.Path("frontend/src/ses1.mutants.toml"), pathlib.Path("internal/app/ses1.mutants.toml")
+bad = [f"{p} absent" for p in (tsp, gop) if not p.is_file()]
+if bad:
+    sys.exit(f"SES1 code-mutants: {bad}")
+cat = tomllib.loads(tsp.read_text()).get("mutant", [])
+if sorted(m.get("id", "") for m in cat) != sorted(TS):
+    sys.exit(f"SES1 code-mutants: catalogue ids {sorted(m.get('id', '') for m in cat)}, want {sorted(TS)}")
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+TESTS = ["src/extensions/testEntries.test.ts", "src/build/noTestModules.test.ts", "src/language/completion.test.ts",
+         "packages/protocol/entry.ses1.test.ts", "src/ui/askJoin.ses1.test.ts"]
+with tempfile.TemporaryDirectory(dir=".task/ses1") as d:
+    base = pathlib.Path(d).resolve()
+    root = base / "frontend"
+    shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns(
+        "node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+    for x in ("node_modules", "packages/protocol/node_modules"):
+        (root / x).symlink_to(pathlib.Path("frontend", x).resolve())
+    for x in ("protocol", "internal", "docs"):
+        (base / x).symlink_to(pathlib.Path(x).resolve())
+    def vitest(names):
+        out = base / "v.json"
+        out.unlink(missing_ok=True)
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "90", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *TESTS, "-t", f"SES1-({names})",
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        return rc, [a["status"] for t in r["testResults"] for a in t["assertionResults"]
+                    if a["status"] in ("passed", "failed")]
+    for k in sorted(set(TS.values())):
+        rc, got = vitest(k)
+        if rc != 0 or not got or "failed" in got:
+            sys.exit(f"SES1 code-mutants: the control run of « {k} » is not green (exit {rc}, {got})")
+    for m in cat:
+        f = pathlib.Path(str(m.get("file", "")))
+        text = f.read_text() if f.is_file() and f.parts[0] == "frontend" else ""
+        if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m.get("anchor")):
+            bad.append(f"{m['id']}: anchor not found once in {f}, or no real replacement")
+            continue
+        copy = base / f
+        copy.write_text(text.replace(m["anchor"], m["replacement"]))
+        rc, got = vitest(TS[m["id"]])
+        copy.write_text(text)
+        if "failed" not in got:
+            bad.append(f"{m['id']} survived « {TS[m['id']]} » (exit {rc}, {got})")
+        else:
+            print(f"{m['id']} killed by « {TS[m['id']]} »", flush=True)
+want = {k: [{"pkg": A, "tests": [t], "cap": 90}] for k, t in GO.items()}
+want |= {k: [{"pkg": "./internal/project", "tests": [t], "cap": 90}] for k, t in GO_PROJECT.items()}
+bad += go_mutants.run(gop, want)
+sys.exit(f"SES1 code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The owner's three gestures in the application, Chromium: a name taken from the list and one undo, a private picture
+# changed by another program, « Garder celui reçu » on two devices, then that picture changed and put back outside;
+# with the files that compile, complete, ask and arbitrate. The last two are red on the base unless a text or a tree
+# written for another reason tells the preview just then, so the reason awaited is the first. The production build runs
+# with the plugin, and no test module is in it. No skip, timeout of its own nor fixed wait.
+id = "e2e"
+expect = "red"
+red_because = "SES1 e2e: .*SES1-E2E-1 \\['failed'\\]"
+exclusive = true
+command = '''set -eu
+mkdir -p .task/ses1
+rm -f .task/ses1/chromium.json
+./scripts/heavy.sh --timeout -k 10 300 mise run e2e:build > .task/ses1/build.log 2>&1
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=../.task/ses1/chromium.json INKWELL_E2E_BROWSER=chromium \
+  ../scripts/heavy.sh --exclusive --timeout -k 10 900 ./node_modules/.bin/playwright test \
+  e2e/ses1.spec.ts e2e/preview.spec.ts e2e/problems.spec.ts e2e/ask.spec.ts e2e/fm1b.spec.ts e2e/fm1b5.spec.ts \
+  e2e/ux/l3.spec.ts --workers=1 --retries=0 --reporter=line,json) > .task/ses1/chromium.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+code = re.sub(r"/\*.*?\*/|//[^\n]*", "", pathlib.Path("frontend/e2e/ses1.spec.ts").read_text(), flags=re.S)
+bad = []
+if re.search(r"\btest\.(?:skip|only|fixme|fail)\b|setTimeout\s*\(|waitForTimeout|timeout:", code):
+    bad.append("ses1.spec.ts uses a skip, a timeout of its own or a fixed wait")
+bad += [f"{p} is in the build" for p in pathlib.Path("frontend/dist").rglob("*.js")
+        if re.search(r"\.(?:test|spec)[-.]", p.name)]
+p = pathlib.Path(".task/ses1/chromium.json")
+seen = {}
+def walk(s):
+    for sp in s.get("specs", []):
+        for t in sp["tests"]:
+            seen.setdefault(sp["title"].split(" ")[0], []).extend(r["status"] for r in t["results"])
+    for c in s.get("suites", []):
+        walk(c)
+for s in (json.loads(p.read_text()) if p.is_file() else {}).get("suites", []):
+    walk(s)
+bad += [f"SES1-E2E-{n} {seen.get(f'SES1-E2E-{n}', 'absent')}" for n in range(1, 4)
+        if seen.get(f"SES1-E2E-{n}") != ["passed"]]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"SES1 e2e: exit {sys.argv[1]}, {bad}")
+PY'''
+
+[[criteria]]
+# The same file in WebKit, the engine CI runs.
+id = "e2e-webkit"
+expect = "red"
+red_because = "SES1 e2e-webkit: .*SES1-E2E-1 \\['failed'\\]"
+command = '''set -eu
+mkdir -p .task/ses1
+rm -f .task/ses1/webkit.json
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.task/ses1/webkit.json" ./scripts/heavy.sh --timeout -k 10 400 \
+  mise run e2e:webkit -- ses1.spec.ts --workers=1 --retries=0 --reporter=line,json \
+  > .task/ses1/webkit.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/ses1/webkit.json")
+seen = {}
+def walk(s):
+    for sp in s.get("specs", []):
+        for t in sp["tests"]:
+            seen.setdefault(sp["title"].split(" ")[0], []).extend(r["status"] for r in t["results"])
+    for c in s.get("suites", []):
+        walk(c)
+for s in (json.loads(p.read_text()) if p.is_file() else {}).get("suites", []):
+    walk(s)
+bad = [f"SES1-E2E-{n} {seen.get(f'SES1-E2E-{n}', 'absent')}" for n in range(1, 4)
+       if seen.get(f"SES1-E2E-{n}") != ["passed"]]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"SES1 e2e-webkit: exit {sys.argv[1]}, {bad}")
+PY'''
+
+[[criteria]]
+# Biome, svelte-check, the element inventory and the whole Vitest suite, the I18N1a tests included.
+id = "fe-check"
+expect = "red"
+red_because = "Cannot find module '\\./noTestModules'"
+command = '''timeout -k 10 1200 mise run fe:check'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py SES1'''
+
+[[criteria]]
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/SES1/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Applied", "## Set aside", "## Verified") if h not in t]
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in t.splitlines()):
+    miss.append("Reviewer: line")
+sys.exit(f"SES1 simplify-report: {p} lacks {miss}" if miss else 0)
+PY'''

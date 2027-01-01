@@ -5699,6 +5699,26 @@
       "id": "bb444a53478aa3a9d63d81336f83c2156c47f4cd9ba89ce6fe4098c511240d67",
       "reason": "scripts/tla-check.sh: three configurations and four mutants or witnesses of FM1b-4k added; none removed (FM1b-4k)",
       "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "1a3c153bce5ed30d5f02076ff1f447942b6ddbdb8033eedb5e3996d1d64f5b88",
+      "reason": "frontend/vite.config.ts: the build plugin that refuses a test file is added, workers included; none removed (SES1)",
+      "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "1f5f5aecce75ad5c04e16d1bb18c35efae59dbef36ea10900b39d7c5637b4619",
+      "reason": "scripts/wc1-webkit.sh: the native walk also runs TestWC1NativeZoomGesture; none removed (SES1)",
+      "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "ed631d0205df0f36d4c775acaf12d6fb6f5e53b843357f8f4cbb40b77cdbfc71",
+      "reason": "scripts/wc1_native_check.py: one more required case, the zoom gesture; none removed (SES1)",
+      "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "36a1b25093e56306e6f3a401500232030b33c64fcf9f2e971d88ade5b6dbd6b0",
+      "reason": "scripts/wc1_native_check_test.py: its complete walk gains the new required case; no test removed (SES1)",
+      "decision": "docs/autonomous-decisions.md"
     }
   ]
 }

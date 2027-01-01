@@ -2227,3 +2227,19 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
 - A waiting loop that looked for a process by a pattern found in its own command line would never have ended. Kept:
   such a loop lives in a script file, with the first letter of the pattern in brackets.
 - An interface agent printed the local file that holds API keys. Every brief now forbids reading it; the owner was told.
+
+## 2027-01-01 — SES1: choices made for the five defects of the first owner session
+
+- Decision: a picture that changes never cancels a compilation in progress; one more runs after it. The first result of an
+  arrival comes much sooner (20 images: 1.2 s instead of 5 s), the last up to 0.9 s later when a compilation lasts 1 s.
+- Decision: accepting a proposal replaces only the rest of one name on the same line, never further, even when the answer of
+  the language server covers more. A name with a space after the caret may stay doubled in part: visible, one undo.
+- Decision: a mistyped word read as another is named (« Lu « start » pour « startegy » »), no other word is ever proposed (AV-2).
+- Decision: the pinch no longer zooms the whole window, on Linux. To be checked by hand in the second session.
+- Two blind reviews (REJECT with three must-fix, then ACCEPT).
+- Decision: the `)` the language server adds after a name is dropped only when a real one of the paragraph already closes the
+  call. Two reviews of the code (ACCEPT twice); the first walkthrough found this last parenthesis, no test had it.
+- Seven other defects of the writing help, two of them severe (Enter that inserts an argument, Tab that leaves the editor),
+  are filed first in WH1 instead of widening this block (W131).
+- Overrides: four findings, this change: the build gains a plugin, the native walk, its judge and the judge's test gain one
+  required case. Nothing is removed from any of them.

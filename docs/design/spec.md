@@ -1176,6 +1176,20 @@ l'aperçu de tinymist, SyncTeX d'Overleaf [S33].
 - **Lecteur d'écran :** chaque page est une image « Page n sur N ». Le PDF exporté est la
   version accessible.
 
+**Mise à jour** (SES1, 2027-01-01 ; `docs/plans/2027-01-01-ses1-session-defects.md`) :
+- **AP-1.** Toute modification qu'Inkwell fait à un fichier visible du projet (écriture, fichier remis, déplacement,
+  retrait) est signalée à l'aperçu, avec son chemin, par celui qui l'écrit, hors de ses verrous. Rien d'écrit, rien de
+  signalé.
+- **AP-2.** Une modification du dossier faite par un autre programme, fichier privé ou hors limite compris, est signalée
+  aussi : l'aperçu suit le disque sans qu'on tape. Pour un fichier d'Inkwell, c'est chaque **nouvel état** lu : modifié,
+  remis comme il était, supprimé, restauré, illisible ; la nouvelle pour le document (WR-4) reste à part. Ce
+  qu'Inkwell vient d'écrire n'est pas signalé une seconde fois.
+- **AP-3.** Un **texte** modifié annule la compilation en cours ; la suivante part après 150ms de calme. Toute autre
+  modification (une image reçue, un texte qui quitte son chemin) laisse finir la compilation en cours et en marque **une
+  seule** à faire après elle, même si elle échoue ; si une compilation attend déjà, elle ne la retarde pas. Ainsi des
+  images qui arrivent l'une après l'autre se voient au fur et à mesure, et la dernière compilation part toujours après
+  la dernière modification.
+
 ### 4.19 Tableur (`ui/sheet/*`)
 
 - Grille APG *Grid* (en place) : flèches, Ctrl+flèches, Page, F2 ou Entrée pour éditer, Échap,
