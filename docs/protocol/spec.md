@@ -603,12 +603,13 @@ d'un fichier à venir).
 - **Genèse d'un document de fichier (ED-1).** C'est une seule modification Automerge :
   - acteur `aF = BLAKE3("inkwell/file-actor/v1" ‖ ProjectID)[:16]`, `seq = 1`, `startOp = 1`, `time = 0`,
     `deps = []` ;
-  - ops : à la racine, `text` (un texte, contenu UTF-8 avec fins de ligne LF) et `origin` (le chemin d'adoption,
-    une chaîne).
+  - ops : à la racine, dans cet ordre, `text` (un texte, contenu UTF-8 avec fins de ligne LF), `origin` (le chemin
+    d'adoption, une chaîne) et, seulement s'il y en a un, `salt` (une chaîne : le sel, FO-1, §4.10.3). Sans `salt`,
+    les octets sont ceux d'avant le bloc FM1c-2a1.
   - `documentId = BLAKE3("inkwell/file/v1" ‖ ProjectID ‖ empreinte)[:16]`, où l'empreinte est le hachage de cette
     modification.
   - Nœud : `BLAKE3("inkwell/file-node/v1" ‖ documentId)[:16]` ; dossier :
-    `BLAKE3("inkwell/dir-node/v1" ‖ ProjectID ‖ chemin)[:16]`.
+    `BLAKE3("inkwell/dir-node/v1" ‖ ProjectID ‖ chemin)[:16]` au rang 1, la forme `…/v2` aux rangs suivants (FO-1).
   - Les préfixes `…/v1` sont les identifiants versionnés de cette partie : un changement de forme **DOIT** en changer
     la version.
   - Aucune autre modification **NE DOIT** porter l'acteur `aF`.
@@ -661,7 +662,9 @@ d'un fichier à venir).
        texte ou blob (BN-4 : bien formé, faute de taille comprise) du G de `d`, qu'il soit admis, au-delà du plafond ou
        refusé (`materialize`), et sa genèse (ED-1, ses octets) n'est celle d'aucun nœud que G a retiré (son
        historique) : un fichier qu'un retrait laisse aux octets de la genèse n'est jamais redécouvert, des octets
-       différents en font un nouveau fichier (FD-4, « Retrait »). Pour un blob, la genèse est son contenu (BN-1).
+       différents en font un nouveau fichier (FD-4, « Retrait »). Pour un blob, la genèse est son contenu (BN-1). La
+       genèse jugée est celle du **rang** que FO-2 donne au fichier (§4.10.3), et un fichier à la corbeille compte
+       comme FO-2 le dit : ni partagé ni redécouvert.
   - **FD-2 Qui.** Un appareil **NE DOIT** découvrir que s'il peut écrire (`locked()` faux, ED-11) : jamais dans l'un
     des états qui verrouillent tout le projet (`frontend/src/workspace/readOnly.ts`, `LOCKING`) : `rightsUnknown`,
     `removed`, `notNamed`, `suspended`, `reader`, `sealed`. Aucun appareil n'est élu : deux appareils qui
@@ -700,7 +703,48 @@ d'un fichier à venir).
       soit rouverte ou non. Si le fichier est à elle, non possédé et non exclu, sa publication repart comme une
       première modification (ED-3 : la revendication fusionne une modification extérieure et recommence) ; sinon le
       retour au fichier s'applique. La passe ne découvre pas un fichier derrière lequel un tel document attend
-      (mutant `NoRecover`).
+      (mutant `NoRecover`). Si le chemin a un nœud, ou si l'identifiant de ce document n'est plus le rang du fichier
+      selon G (FO-2), le retour au fichier s'applique aussi. Si le document est entre-temps celui d'un nœud d'un autre
+      chemin, les frappes y restent et la page le dit (FO-9, §4.10.3).
+    - **Copie de sûreté** (FM1c-2a1). Rien ne distingue une page qui part d'une page seulement masquée, et une page qui
+      part ne peut plus rien attendre.
+      - **Quand :** elle est masquée ou part, et des frappes attendent encore leur document (OP1). Elles **DOIVENT**
+        être copiées dans le même appel.
+      - **Quoi :** l'enregistrement d'un retour au fichier : le chemin, le texte lu, le texte tapé, sous un nom tiré au
+        hasard à l'ouverture. La page ne cherche aucun rang, ne construit et ne choisit aucun document ; la copie n'est
+        jamais la vue ni un document du dépôt, et n'est donc jamais publiée.
+      - **Où :** dans le stockage et, jusqu'à la réponse de Go, dans la session de l'onglet, car un rechargement coupe
+        les requêtes en route. Le journal des documents (SAV-03b) s'y écrit d'abord ; la copie prend la place qui reste.
+      - **Page seulement masquée :** la vue continue comme si de rien n'était. Quand les frappes entrent dans leur
+        document, la copie **DOIT** d'abord le nommer, avec ses têtes ; le document est stocké, puis la copie part. Si
+        elles retournent au fichier, elle part avec ce retour, même si ce document n'avait pas pu être stocké.
+      - **Démarrage suivant :** une copie dont le document nommé est stocké avec ces têtes part sans rien écrire. Toute
+        autre retourne au fichier, une fois, avant la première passe, sauf si ce retour doit attendre (ci-dessous).
+    - **Un retour n'écrit jamais sous un document partagé.** Le retour d'un fichier partagé vise son **document**,
+      jamais un chemin ; le chemin ne sert qu'à un fichier qui n'est pas partagé. Ce qu'un retour écrit, Go le tient en
+      effet pour l'œuvre d'Inkwell : la projection d'un document le remplacerait.
+      - **Attente.** Si cet appareil ne peut pas écrire dans ce document à ce moment (ED-11 : droits pas encore connus
+        au démarrage, lecteur, suspendu, retiré, liste scellée), le retour **DOIT** attendre dans son enregistrement,
+        sans rien écrire au fichier, jusqu'à la première passe où l'appareil le peut. L'enregistrement **DOIT** alors
+        nommer ce document : le retour va à lui, même si son fichier a été renommé entre-temps, jamais à un autre
+        fichier qui a pris son chemin, et il ne retient pas celui-ci (FO-4). Le droit est jugé au moment d'écrire. Une
+        copie de sûreté qui nomme déjà un document de G vise ce document de même. Pour qui reste lecteur, la copie
+        attend et rien ne le lui dit encore : bloc FM1b-4k.
+      - **Fichier retiré du projet pendant l'attente.** Le retour vise toujours ce document. Si la page le tient encore,
+        les frappes y vont, et une restauration les montre. Sinon l'enregistrement reste, rien n'est écrit ailleurs, et
+        le retour reprend si G place de nouveau ce document.
+      - **Revendication de texte en attente à ce chemin :** elle est réglée d'abord. Un nœud de ce fichier est ici : le
+        retour attend son document, et le nomme. Sinon elle finit « pris », même là où FO-10 l'attesterait (nœud de cet
+        appareil, ailleurs) ou la dirait retirée : le fichier est à elle, avec ses frappes. Tant qu'elle est en attente,
+        le chemin est à elle : aucun autre nœud ne s'y projette.
+    - **Une fois, pas deux.** Le texte fusionné est consigné avant que Go l'écrive : un enregistrement dont le fichier
+      porte déjà le texte part sans rien écrire, et ceux-là partent avant tout autre retour. Un retour qui va dans un
+      document partagé le nomme d'abord dans son enregistrement, avec ses têtes, comme une copie de sûreté. Une copie
+      que le journal de l'onglet a remise dans le dépôt est jugée à ce démarrage, comme les autres. Si la construction
+      d'un document échoue, les frappes retournent au fichier ; sans frappe, elle est retentée à la première.
+    - **G stocké d'abord.** La revendication n'est dite « attestée », et la marque d'une copie que G nomme n'est
+      retirée, qu'une fois G stocké. Sinon un plantage laisse un fichier que Go possède et dont le nœud n'est nulle part
+      (un autre nœud à ce chemin l'écraserait), ou un document que rien ne désigne, avec les frappes qu'il contient.
     - Go **DOIT** garder **toute** revendication de la séquence (première modification ou découverte) « en attente »
       dans l'enregistrement de propriété du chemin, écrit avec elle, jusqu'à ce que la webview lui dise l'attestation
       de l'étape 3 faite (opération `SettleClaim` du Stream `store`) ; il la marque alors réglée. Aujourd'hui Go ne
@@ -716,10 +760,12 @@ d'un fichier à venir).
     - **Seule une publication interrompue est reprise** : une revendication encore en attente est reprise par la
       passe suivante, **par `claimedDoc`**, jamais par le chemin, et **sans lire l'historique de G** (ses sauvegardes
       sont différées : un plantage peut perdre un nœud écrit, puis retiré par un pair). Si son nœud est dans G, la
-      passe atteste seulement ; si la revendication n'est pas marquée, le nœud n'a jamais été écrit : la passe l'écrit,
-      puis atteste ; si elle est marquée et que le nœud est absent, la passe ne le réécrit **jamais** : la
-      revendication se règle sans nœud. (Reprendre « si aucun nœud de G ne nomme le chemin » réécrirait un nœud effacé
-      pendant l'interruption : modèle `FileDocs`, mutant `ResumeByPresence`.)
+      passe atteste seulement, à moins que ce nœud soit celui d'un autre fichier (FO-10, §4.10.3) ; si la revendication
+      n'est pas marquée, le nœud n'a jamais été écrit : la passe l'écrit, puis atteste ; si elle est marquée et que le
+      nœud est absent, la passe ne le réécrit **jamais** : la revendication se règle sans nœud. (Reprendre « si aucun
+      nœud de G ne nomme le chemin » réécrirait un nœud effacé pendant l'interruption : modèle `FileDocs`, mutant
+      `ResumeByPresence`.) Le document que nomme `claimedDoc` se retrouve en recalculant les rangs du fichier, et une
+      reprise à court de temps laisse la revendication en attente (FO-7, §4.10.3).
     - **Règlement sans nœud.** Si cet appareil a écrit le nœud (la webview l'a écrit, puis le voit retiré de G), Go
       libère le chemin comme un retrait (ci-dessous). Sinon (l'écriture refusée parce que G montre le nœud retiré, un
       plantage après la marque, ou un retrait que G a oublié), Go **retire** le chemin : il cesse de le posséder et
@@ -916,7 +962,9 @@ existe déjà (`internal/blob`, §8.1).
   L'identifiant sert la **convergence** de créations concurrentes, pas l'authenticité : un lecteur **NE DOIT PAS** le
   recalculer ni refuser un nœud dont l'identifiant ne correspond pas à son `content` ou à son chemin, car un
   remplacement ou un déplacement les change sans changer l'identifiant, et un nœud créé autrement (ADR 0023 : 128 bits
-  aléatoires) est valide. L'autorité vient de l'écrivain qui l'a écrit (T10), comme pour tout nœud.
+  aléatoires) est valide. L'autorité vient de l'écrivain qui l'a écrit (T10), comme pour tout nœud. Cette forme est
+  celle du rang 1 ; quand son identifiant est celui d'un nœud qui est maintenant ailleurs, le fichier prend un rang
+  suivant et la forme `…/v2` (FO-1, FO-2, §4.10.3).
 - **BN-3 Qui écrit, et comment.** Seul un appareil qui peut écrire (`locked()` faux, ED-11 ; T10) écrit un nœud
   blob ; un lecteur ne publie jamais. Deux écritures seulement :
   - **création** : **une** modification de G pose ensemble `type`, `name`, `parent` et `content` du nouveau nœud
@@ -924,10 +972,12 @@ existe déjà (`internal/blob`, §8.1).
   - **remplacement** (« une image remplacée garde son nœud », ADR 0023) : une modification qui récrit `content`, et
     rien d'autre ; `type` n'est jamais récrit.
 
-  La séquence de publication (**FM1b-1**) suit FD-4, dans cet ordre : (1) `PutBlob` (Stream `store`) range le fichier
-  dans le magasin, le revendique et le rend servable aussitôt (référencé pendant 1 h, `recentFor`) ; (2) le nœud est
-  écrit dans G ; (3) la webview envoie à Go les empreintes que G référence (`SetReferenced`, dérivé de G : nœuds blob,
-  corbeille, paquets). Un `PutBlob` qui échoue (trop gros, quota, fichier changé pendant la lecture) ne publie rien.
+  La séquence de publication (**FM1b-1**, **FM1c-2a1**) suit FD-4, dans cet ordre : (1) deux requêtes du Stream
+  `store` : `StoreBlob` range le fichier dans le magasin et le rend servable aussitôt (référencé pendant 1 h,
+  `recentFor`), puis `ClaimBlob` le revendique sous l'identifiant que la webview a choisi (FO-6, §4.10.3) ; un
+  remplacement garde une seule requête, `PutBlob` avec l'identifiant de son nœud ; (2) le nœud est écrit dans G ;
+  (3) la webview envoie à Go les empreintes que G référence (`SetReferenced`, dérivé de G : nœuds blob, corbeille,
+  paquets). Une requête qui échoue (trop gros, quota, fichier changé pendant la lecture) ne publie rien.
   La revendication de l'étape (1) est la **revendication libre** de FD-4, pour un fichier ajouté par la personne comme
   pour un fichier trouvé (BN-6). Elle reste en attente jusqu'à ce que la webview la règle (`SettleClaim`, après
   `SetReferenced`).
@@ -937,9 +987,10 @@ existe déjà (`internal/blob`, §8.1).
   cet identifiant dans G, jamais le chemin, qu'un déplacement change, ni un identifiant recalculé du `content`, qu'un
   remplacement change ; le `content` ne sert qu'à vérifier les octets. Un `claimedDoc` qui contient `|` et n'est pas de
   la forme `<32 chiffres hexadécimaux minuscules>|<content de BN-1>` n'est jamais écrit par Go : un enregistrement qui
-  en porte un est refusé. Un nœud de cet identifiant présent dans G règle la revendication (attestée) quel que soit son
-  `content` : un pair qui l'a remplacé l'a publié, et le fichier de la personne, revendiqué, n'est jamais écrasé
-  (BN-5, BN-10).
+  en porte un est refusé. Un nœud de cet identifiant présent dans G règle la revendication quel que soit son `content` :
+  attestée si c'est un nœud blob bien formé, au chemin du fichier ou créé par cet appareil, sinon « prise » (FO-10,
+  §4.10.3 ; une revendication de remplacement est toujours attestée). Un pair qui l'a remplacé l'a publié, et le
+  fichier de la personne, revendiqué, n'est jamais écrasé (BN-5, BN-10).
 - **BN-4 Décodage strict.** Tout lecteur de G décode le `content` d'un nœud de type `blob` par cette seule
   grammaire, octet pour octet. Est **mal formé** : une valeur absente, `null`, un nombre, des octets, un texte
   Automerge (objet `Text`) au lieu d'un scalaire ; un autre préfixe (`BLAKE3:`, `sha256:`) ; des chiffres
@@ -1179,6 +1230,283 @@ existe déjà (`internal/blob`, §8.1).
   - vecteurs [`blobnode.json`](../../protocol/vectors/blobnode.json) (décodeurs `blob_content`, `blob_node_id`),
     exécutés en Go (`protocol/blob`, `protocol/conformance`) et en TypeScript (`@inkwell/protocol`) ; vecteurs de fil
     existants `bulk.json` (§8.1).
+
+#### 4.10.3 Identité d'un fichier et ouverture par nœud (bloc FM1c-2a1, *proposé*, [ADR 0023])
+
+Un nœud garde son identifiant quand son fichier est renommé ou déplacé. Or l'identifiant d'un fichier trouvé est une
+fonction de son chemin et de son contenu (ED-1, BN-2) : un fichier remis au chemin d'origine d'un nœud parti ailleurs,
+avec ses octets d'origine, dériverait l'identifiant de ce nœud. Il ne serait pas partagé, ou serait pris pour lui. Un
+**sel** les distingue. Plan : [2026-12-31-fm1c-files-split.md](../plans/2026-12-31-fm1c-files-split.md), décision D4.
+
+Vocabulaire. Le **chemin nominal** d'un nœud est celui que lui donne `materialize(G)` avant tout suffixe d'homonyme.
+Un nœud est **ici** pour un fichier si son chemin nominal est, octet pour octet, le chemin du fichier ; sinon il est
+**ailleurs**. `id(r)` est l'identifiant de nœud dérivé au rang `r` du chemin et du contenu du fichier.
+
+- **FO-1 Sel et formes.** Le sel d'une genèse (ED-1) est absent, un rang ou un nombre tiré au hasard :
+
+  ```
+  salt    = rang / hasard
+  rang    = %x32-39 / (%x31-39 1*4CHIFFRE)   ; décimal ASCII, de 2 à 99999, sans zéro de tête
+  hasard  = 32HEXMIN                         ; 128 bits tirés au hasard, hexadécimal minuscule
+  ```
+
+  La longueur distingue les deux. `salt` est un scalaire chaîne (`ImmutableString`), comme `origin`. Au rang 1, la clé
+  est absente : un appareil **NE DOIT PAS** écrire « 1 ». Un sel tiré au hasard n'est jamais celui d'un fichier trouvé.
+
+  | Comment l'entrée est faite | Texte : `salt` de la genèse | Dossier, blob : identifiant du nœud |
+  |---|---|---|
+  | Trouvée dans le dossier, `id(1)` libre | absent | forme `…/v1` (ED-1, BN-2) |
+  | Trouvée, `id(1)` pris par un autre nœud | le rang : « 2 », « 3 »… | forme `…/v2`, avec le rang |
+  | Trouvée, mêmes chemin et octets qu'un fichier à la corbeille | non partagée, et dit | blob : de même ; dossier : rang suivant |
+  | La même, ajoutée exprès (FM1c-9b) | le rang suivant | blob : le rang suivant |
+  | Créée dans l'interface (FM1c-2a2) | un nombre tiré au hasard | dossier : comme trouvé ; blob : jamais créé, seulement ajouté |
+
+  Les formes `…/v2` portent le rang en entier de 32 bits gros-boutiste, avant le chemin :
+  - dossier : `BLAKE3("inkwell/dir-node/v2" ‖ ProjectID ‖ rang (u32) ‖ chemin (UTF-8))[:16]` ;
+  - blob : `BLAKE3("inkwell/blob-node/v2" ‖ ProjectID ‖ empreinte (32 octets) ‖ taille (u64) ‖ rang (u32) ‖ chemin
+    (UTF-8))[:16]`.
+
+  Chaque partie avant le chemin a une longueur fixe : deux entrées différentes donnent deux suites d'octets
+  différentes. Un rang de 0 ou de 1 **NE DOIT PAS** être mis dans une forme `…/v2`. Un lecteur **NE DOIT** ni recalculer
+  un rang, ni refuser un nœud ou une genèse à cause du sien : `isFileGenesis` (ED-5) juge l'en-tête et l'empreinte, pas
+  les clés, et un `salt` d'une autre forme est ignoré. La genèse garde donc sa version.
+- **FO-2 Rang d'un fichier trouvé.** Un fichier trouvé à un chemin qui n'est, à la casse près (`CollisionKey`), le
+  chemin nominal d'aucun nœud (FD-1, condition 9) prend le premier rang `r = 1, 2, 3…` que cette table arrête :
+
+  | `id(r)` dans G | Suite |
+  |---|---|
+  | clé d'un nœud hors de la corbeille, bien formé ou non | rang suivant |
+  | pour un texte : son document est nommé par un nœud de G sous une autre clé | rang suivant |
+  | clé d'un nœud à la corbeille dont le chemin nominal, corbeille ignorée, est ailleurs | rang suivant |
+  | clé d'un nœud à la corbeille dont ce chemin est ici | texte ou blob : arrêt, **non partagé** (raison « corbeille ») ; dossier : rang suivant |
+  | absent, mais l'historique de G montre ce nœud retiré | texte ou blob : arrêt, **non partagé** (raison « retiré ») ; dossier : le rang est retenu |
+  | absent, jamais vu | le rang est retenu |
+
+  Une seule fonction, le **rang selon G**, applique cette table. La découverte (FD-1), l'ouverture d'un fichier non
+  partagé, celle d'un fichier ouvert à côté d'un homonyme (FO-4), le contrôle des bornes d'ED-13 et la recherche refaite
+  après un identifiant pris (FO-10) **DOIVENT** toutes l'appeler. La reprise d'une revendication ne l'appelle pas : elle
+  cherche ce qui a été revendiqué, sans lire G (FO-7, le **rang selon la revendication**). Deux appareils au même G
+  trouvent donc le même identifiant pour le même fichier, sans se parler. Deux appareils à des G différents peuvent en
+  trouver deux : ce sont deux nœuds homonymes, comme deux créations concurrentes (ED-14), et rien n'est perdu. Rien
+  n'écrit `trashed` avant le bloc FM1c-6a : d'ici là, les lignes de la corbeille, ici et dans la table de FO-10, ne
+  s'appliquent jamais.
+
+  Écart voulu entre deux lignes : un nœud renommé puis **retiré** de G ne dit plus où il était, donc le fichier remis à
+  son premier chemin est « retiré » ; le même nœud **à la corbeille** dit encore qu'il est ailleurs, donc le fichier
+  prend le rang suivant.
+
+  Un nœud d'un autre identifiant peut arriver à ce chemin après ce jugement et avant l'écriture du nœud : ce sont deux
+  nœuds homonymes, comme ci-dessus. L'identifiant retenu, lui, est jugé de nouveau (FO-10).
+- **FO-3 Bornes d'une recherche.** Un écrivain hostile peut occuper d'avance tous les rangs d'un fichier.
+  - Un texte essaie au plus **257** rangs, un de plus que les nœuds texte d'ED-13 : des fichiers ordinaires ne peuvent
+    pas les occuper tous. Un dossier, un blob ou un nœud mal formé peut tenir un rang, donc la borne arrête aussi un
+    écrivain hostile bien avant ED-13. Un dossier ou un blob en essaie au plus **10 000**, le plafond des nœuds de G
+    (ADR 0023).
+  - Les recherches d'une même passe (FD-3) ont ensemble **10 s** ; l'ouverture d'un fichier a les siennes, 10 s. Le
+    temps se lit avant chaque rang, sur l'horloge injectée ; la page reprend la main entre deux rangs. Un rang
+    commencé se finit : la recherche dépasse son temps d'un rang au plus. Dans une passe, la reprise (FO-7) passe
+    avant la découverte.
+  - Le rang 1 ne consomme pas ce temps et s'essaie toujours : un fichier dont `id(1)` est libre n'attend jamais.
+  - Au-delà d'une borne, le fichier n'est pas partagé par cette passe, sans aucune revendication, et le bandeau de FD-8
+    le liste (raison « trop de fichiers de ce nom »). Un fichier ouvert reste alors en lecture seule, comme à une borne
+    d'ED-13. Ce qu'elle a tapé pendant la recherche retourne au fichier (FD-4) : la vue passe en lecture seule sans
+    rendre la main, puis le fichier se rouvre sur ses nouveaux octets, qui ont leurs propres rangs.
+  - L'appareil garde en mémoire, par fichier (chemin, empreinte du contenu), le premier rang pas encore jugé : la passe
+    suivante repart de là, si bien qu'une longue recherche finit en plusieurs passes. Le rang selon G et le rang selon
+    la revendication (FO-7) ont chacun **leur** mémoire, celle de la reprise étant tenue par revendication : « ce n'est
+    pas le rang revendiqué » ne dit pas qu'il est pris. Un rang jugé pris ne redevient jamais libre : un nœud ne quitte
+    pas G sans y laisser son historique. Aucune minuterie ne lance une passe (FD-3).
+  - Une page qui part ne cherche aucun rang : elle ne peut plus attendre. Ses frappes sans document vont dans une copie
+    de sûreté (FD-4), et le démarrage suivant les remet au fichier.
+- **FO-4 Adoption par le chemin.** Un fichier **NE DOIT** être pris pour un nœud, à l'ouverture comme à la découverte,
+  que si ce nœud est **ici** et que le texte du fichier est celui de la genèse du nœud. L'égalité des genèses ne suffit
+  jamais : ouvrir un fichier aux octets et à l'ancien chemin d'un nœud renommé l'aurait pris pour ce nœud, et la copie
+  du nœud à son nouveau nom aurait été supprimée. Si plusieurs nœuds conviennent, celui qui garde le nom est pris, sinon
+  le plus petit identifiant.
+  - Document du nœud **chargé** : le texte de la genèse s'y lit, quel que soit son sel.
+  - Document **pas chargé** : le rang se recalcule. Le premier rang du fichier dont l'identifiant n'est pas pris par un
+    nœud ailleurs (FO-2, bornes de FO-3) donne un `documentId` ; si c'est celui du nœud d'ici, le fichier **est** ce
+    nœud. Il est adopté sans attendre : même identifiant, donc même chemin, même texte et même genèse.
+  - Sinon (document pas chargé, sel tiré au hasard ou texte différent), c'est un **homonyme** dès maintenant (ED-14) :
+    le bandeau le dit et le fichier s'ouvre, modifiable, dans un document à lui (rang selon G). L'attente n'a pas de
+    borne, puisque le seul détenteur du document peut ne jamais revenir ; elle ne doit donc pas être silencieuse.
+  - Un fichier **ouvert** dans un document à lui **NE DOIT** jamais être adopté sous sa vue par le nœud d'un autre
+    document : tant qu'elle est ouverte, il reste l'homonyme qu'il est, bandeau compris, même si le document du nœud
+    arrive. (Si le nœud nomme le document même de la vue, il n'y a rien à échanger : FD-5, FO-9.) Une fois la vue
+    fermée, il est jugé de nouveau : le bandeau est retiré et le fichier est adopté sur place (ED-15) s'il a le texte de
+    la genèse, s'il n'est pas partagé et si aucune de ses frappes n'attend dans un document à lui (FD-4). Sinon il reste
+    l'homonyme qu'il est ; rouvert, il montre ses frappes, jamais le document du nœud.
+  - Fermer une vue **NE DOIT** jamais effacer la copie stockée d'un document non partagé qui porte des frappes, tant
+    qu'elles ne sont pas dans le fichier (FD-4).
+  - Un renommage du nœud reçu entre ce jugement et la fin de l'adoption vaut un renommage reçu juste après : le fichier
+    suit le nœud. Go refuse de revendiquer le fichier si ses octets ont changé depuis ce jugement (ED-3) : le fichier
+    n'est plus ce document, il est relu, et les frappes en attente y retournent (FD-4). S'il refuse pour une autre
+    raison, le fichier reste à elle à côté du nœud (ED-14), dans un document à lui, jamais celui du nœud.
+  - Un fichier n'a jamais deux documents. L'ouverture attend la fin de la passe en cours avant de choisir le sien, le
+    juge de nouveau si un nœud l'a nommé entre-temps, et l'adoption passe par la même file que les réconciliations. Si
+    le fichier est partagé quand le document est prêt, les frappes vont à celui qui l'est déjà. L'adoption reprend aussi
+    la copie que Go garde encore du nœud sous un nom suffixé (ED-15), même si cette page ne la suit pas (un démarrage,
+    un chemin que Go a refusé au nœud) : elle ne reste pas à côté du fichier. Ce refus tombe alors, puisque le fichier
+    qui tenait le chemin est celui du nœud.
+- **FO-5 Dossiers cherchés par leur chemin.** Le dossier d'un nouveau nœud se cherche dans G par son chemin nominal,
+  octet pour octet, un composant après l'autre depuis la racine ; si plusieurs dossiers ont ce chemin, le plus petit
+  identifiant est pris. S'il n'y en a aucun, le dossier est créé au rang de FO-2, dérivé de son chemin entier tel que le
+  disque le donne. Un fichier trouvé est donc montré à son propre chemin, sauf si l'un de ses dossiers ne diffère d'un
+  dossier de G que par la casse (`Docs` et `docs`) : le fichier est alors publié, puis son chemin est refusé sur chaque
+  appareil et le bandeau le dit, comme avant ce bloc. Le bloc FM1c-2a2 traite ce cas.
+  - Exception voulue : un appareil qui n'a pas encore reçu le renommage d'un dossier dérive l'identifiant de ce dossier.
+    Le fichier qu'il y publie se retrouve, pour tous, dans le dossier renommé. Rien n'est perdu ni doublé.
+- **FO-6 Publier un blob en deux requêtes** (amende BN-3, étape 1). Go calcule l'empreinte, mais seule la webview
+  connaît G, donc le rang.
+  1. **`StoreBlob`** (Stream `store`, opération 32 ; clé : le chemin ; aucune donnée). Go juge l'exclusion et le chemin
+     retiré comme `PutBlob`, lit le fichier, range ses octets et répond empreinte (32 octets) et taille (u64), la
+     réponse de `PutBlob`. Il **NE DOIT** rien revendiquer. Le blob est servable pendant 1 h.
+  2. La webview juge la condition 9 et choisit le rang (FO-2). Un fichier non partagé s'arrête là.
+  3. **`ClaimBlob`** (opération 33 ; clé : le chemin ; données, 56 octets : identifiant du nœud (16) ‖ empreinte (32) ‖
+     taille (u64)). Sous `p.mu`, Go revendique le chemin sous l'identité `<identifiant>|<content>` de BN-3, avec les
+     refus de FD-4. Si le magasin n'a pas ces octets, il répond « absent » (statut 1) et ne revendique rien : la webview
+     renvoie `StoreBlob`, une seule fois. Si le fichier ne porte plus ces octets, il répond « changé » (statut 7) et ne
+     revendique rien ; la passe suivante repart des octets du disque. Une donnée d'une autre longueur, ou d'une
+     taille au-delà de `2^53 − 1`, est une trame mal formée, refusée.
+
+  Go garde en mémoire, par chemin, ce que la dernière `StoreBlob` a lu (empreintes, taille, état du fichier) ; si cet
+  état est encore digne de confiance (`readStatTrusted`), `ClaimBlob` ne relit rien. Sinon, ou après un redémarrage, il
+  relit le fichier sous le verrou et compare son empreinte à celle reçue. Une revendication à corriger ensuite serait
+  fausse : revendiquer au rang 1 puis changer de rang laisserait, après un plantage, une revendication qui nomme le
+  nœud d'un autre fichier (mutant `RankAfterClaim`). `PutBlob` sans donnée, qui
+  rangeait et revendiquait à la fois, est retiré : c'est une trame mal formée. Ces opérations sont internes à
+  l'appareil ; rien ne change entre pairs.
+- **FO-7 Reprise d'une revendication** (amende FD-4, « Seule une publication interrompue est reprise »). Une
+  revendication en attente est d'abord jugée contre G (FO-10). Non marquée, son nœud ni dans G ni retiré, elle se
+  reprend selon sa forme :
+  - **texte, fichier changé :** avant tout calcul de rang, la webview demande à Go si le fichier porte encore les octets
+    revendiqués : elle relit le point de synchronisation enregistré par la revendication (`ReadSyncPoint`, opération 17)
+    et le renvoie tel quel (`SetSyncPoint`, 18), que Go refuse (« modifié », statut `EditedOutside`) si l'empreinte du
+    fichier n'est plus celle du registre. Refusé : la revendication est retirée aussitôt, sans essayer aucun rang. Sans
+    point enregistré, il n'y a rien à comparer : les rangs sont essayés ;
+  - **texte :** les genèses des rangs 1, 2, 3… du chemin et du texte du fichier sont recalculées, dans les bornes de
+    FO-3, jusqu'à celle dont le `documentId` est `claimedDoc`. G ne sert pas ici : un rang pris entre-temps par un
+    autre nœud ne change pas ce qui a été revendiqué ;
+  - **blob :** `ClaimBlob` est renvoyée avec l'identifiant, l'empreinte et la taille que la revendication porte déjà,
+    jamais un identifiant recalculé ; si le magasin n'a plus les octets, `StoreBlob` la précède. Go accepte la même
+    identité comme une reprise (FD-4) ;
+  - **temps ou place manquants** (borne de temps de FO-3, quota) : la revendication **DOIT** rester en attente, sans
+    bandeau « retiré du projet », et la passe suivante reprend au rang où celle-ci s'est arrêtée. Le bandeau de FD-8
+    liste le fichier tant qu'il attend (raison « trop de fichiers de ce nom » pour le temps, « quota » pour la place) ;
+  - **aucun rang ne convient** (les 257 essayés), ou Go répond « changé » : le fichier a changé depuis. La revendication
+    est retirée comme aujourd'hui, rien n'est supprimé, et les nouveaux octets sont un nouveau fichier.
+- **FO-8 Cycle de dossiers.** `materialize(G)` **DOIT** couper un cycle de dossiers à un seul endroit, le même pour tous
+  ses nœuds : le dossier de plus petit identifiant du cycle est rattaché à la racine, et les autres gardent leur parent
+  (ADR 0023 ; `Tree.als`, `breakers`). Le coût reste linéaire en nœuds : un cycle ou une chaîne de 10 000 dossiers est
+  matérialisé dans le temps d'un arbre ordinaire. Couper là où le parcours commence donnait un arbre par nœud : pour A
+  dans B et B dans A, un fichier de A se montrait sous `B/A` et un fichier de B sous `A/B`.
+- **FO-9 Ouvrir par nœud** (MF-5). Dans la webview, ouvrir un fichier qui a un nœud dans G, c'est `open(nodeId)`.
+  - Un chemin (clic dans la liste, lien, recherche) est traduit en nœud **une fois**, au geste ; un fichier sans nœud
+    s'ouvre par son chemin, et sa vue prend son nœud dès qu'il est publié.
+  - La vue, sa position, ses bandeaux et son historique suivent le nœud quand il est renommé ou déplacé : rien n'est
+    rechargé, aucune frappe n'est perdue, seul le nom affiché change. Un renommage reçu pendant le chargement ne
+    l'annule pas (FM-OPEN-5).
+  - Un fichier absent du disque dont le nœud a changé de chemin dans G est en route vers ce chemin : la vue l'attend.
+    Si le nœud n'a pas bougé, le fichier a été effacé ou renommé hors d'Inkwell : c'est dit et le document principal
+    revient, comme avant.
+  - De deux ouvertures, la dernière demandée gagne, même si la première finit après elle (FM-OPEN-4 : A, B, A).
+  - Si le nouveau chemin est refusé ou exclu sur cet appareil, le fichier n'y a pas de copie : la vue garde son document
+    et montre le nom que G lui donne ; le bandeau existant (nom refusé, ou FD-8, « dossier exclu ») dit pourquoi le
+    fichier n'est pas dans le dossier. Elle n'est jamais dite « effacée ».
+  - Un nœud absent de G donne une erreur dite à la personne, jamais un autre fichier du même nom.
+  - Un fichier fermé reçoit et écrit les changements des autres comme un fichier ouvert (ED-7 ; FM-OPEN-6).
+  - **Fichier ouvert, pas encore partagé, dont le document devient celui d'un nœud ailleurs.** Un autre appareil a
+    publié le même fichier (mêmes chemin, octets et rang), puis l'a renommé ; les deux changements arrivent ensemble. La
+    vue suit ce nœud, comme toute vue ; si plusieurs nœuds nomment ce document, celui que FO-4 prendrait (il garde son
+    nom, puis le plus petit identifiant), et la copie du document sur le disque est à son chemin. Ce qu'elle a tapé
+    reste dans ce document, avant comme après l'arrivée ; ses frappes ne sont jamais déplacées dans un autre. Le fichier
+    resté à l'ancien chemin garde les octets du disque et se retrouve, à la passe suivante, au rang suivant (FO-2). La
+    page **DOIT** dire où est son texte : un bandeau nomme les deux fichiers, « Votre texte est dans « plan.md », et non
+    plus dans « notes.md ». », jusqu'à ce que la personne le ferme.
+  - Si son fichier n'est pas ce nœud d'ici (octets changés, refus de Go), il reste à côté (ED-14) : sans frappe, la vue
+    revient au fichier ; avec des frappes, elles restent dans le document du nœud, et un renommage qui l'emporte
+    ailleurs est dit comme ci-dessus.
+  - **Frappes laissées par un plantage** (FD-4) dans un tel document : au redémarrage, elles restent dans ce document,
+    qui est celui du nœud, et ne sont ni remises dans le fichier de l'ancien chemin ni perdues ; le même bandeau le dit.
+    La marque de la copie n'est retirée qu'à la fermeture du bandeau : un second plantage le montre encore. Une copie
+    sans frappe ne dit rien.
+- **FO-10 Identifiant pris entre le choix et le nœud.** Le rang est retenu, puis Go revendique et la page rend la main :
+  entre-temps, G peut recevoir un nœud à `id(r)`. L'appareil **DOIT** donc juger `id(r)` de nouveau, contre le G du
+  moment, **juste avant d'écrire le nœud**, sans rendre la main entre ce jugement et l'écriture, et **à chaque reprise**
+  d'une revendication, marquée ou non. Le jugement est le même pour un texte et pour un blob :
+
+  | `id(r)` dans G (pour un texte : aussi tout nœud qui nomme son document) | Suite |
+  |---|---|
+  | absent, jamais vu | le nœud est écrit, ou la reprise continue (FO-7, FD-4) |
+  | absent, mais l'historique de G montre ce nœud retiré | aucun nœud n'est écrit, la revendication finit comme FD-4 le dit |
+  | nœud **de ce fichier**, et **ici** hors de la corbeille, ou créé par **cet appareil** où qu'il soit | attestée, comme avant (FD-4) |
+  | tout autre nœud, bien formé ou non, **ici** compris | **pris** |
+
+  Un nœud est **de ce fichier** : pour un texte, s'il est un nœud texte qui nomme le document revendiqué ; pour une
+  image ou un autre blob, s'il est un nœud blob bien formé (BN-4), quel que soit son `content`, qu'un pair a pu
+  remplacer. Un nœud au même chemin qui n'est pas de ce fichier est un homonyme (ED-14) : l'attester remplacerait ses
+  octets.
+
+  Pris, l'appareil n'écrit aucun nœud, n'atteste rien et termine la revendication par l'issue **« pris »** :
+  `SettleClaim` (Stream `store`, opération 22), octet d'issue **4**, puis l'identité revendiquée, comme les trois autres
+  issues. Go cesse de posséder le chemin, **sans** enregistrer « retiré » (cet enregistrement refuserait pour toujours
+  les mêmes octets), ne touche ni le fichier ni une copie, puis envoie `Listed` : la passe suivante cherche à partir de
+  `r + 1`, puisque `id(r)` est maintenant dans G. L'issue vaut que la marque « nœud écrit » soit posée ou non. Go la
+  refuse pour une revendication de remplacement (« Garder le mien », BN-3), qui vise un nœud existant. Un octet d'issue
+  hors de 1 à 4 est une trame mal formée. Un plantage avant cette issue laisse la revendication en attente : la reprise
+  la juge de nouveau.
+
+  « Créé par cet appareil » se lit dans l'historique de G : l'acteur du changement qui a créé le nœud est l'un des
+  siens. Si plusieurs appareils ont créé ce nœud en même temps, c'est la création que G retient ; les autres jugent
+  alors « pris » un nœud renommé, et leur fichier prend le rang suivant : un doublon, jamais une perte. Un nœud qu'il a
+  créé puis qu'un autre a renommé reste donc le sien, et sa revendication est attestée. Pour un texte pris alors qu'il
+  est ouvert, la vue suit le nœud (FO-9). Si aucun nœud ne nomme son document (seule la clé est prise), personne ne le
+  partagerait : ses frappes retournent au fichier (FD-4), qui se rouvre et prend le rang suivant. Ce qu'elle tape
+  pendant ce retour, avant que la vue se rouvre, n'est pas encore gardé : bloc FM1b-4k, qui corrige `#abandon` pour tous
+  ses cas.
+- **Interopérabilité.** Aucun message entre pairs ne change et rien ne se négocie. Un appareil d'avant ce bloc admet,
+  matérialise et projette un document ou un nœud salé comme un autre : il ne recalcule jamais un identifiant. S'il
+  trouve lui-même un fichier dont `id(1)` est pris, il ne le partage pas, comme avant. FO-8 change l'arbre d'un G qui
+  contient un cycle : deux appareils de versions différentes le montrent alors autrement ; aucun geste n'en crée avant
+  le bloc FM1c-3.
+- **Sécurité** (écrivains pleinement byzantins). Les identifiants dérivés sont prévisibles : un écrivain peut créer un
+  nœud à `id(1)`, à `id(2)`, etc. Il retarde ainsi le partage d'un fichier, ou l'empêche au-delà de FO-3, ce qui est
+  dit ; il pouvait déjà l'empêcher en remplissant G (ED-13). Il ne peut pas faire prendre un fichier pour un autre, ni à
+  l'ouverture ni à la découverte (FO-4 exige le chemin et le texte), ni pendant une publication ou sa reprise (FO-10
+  juge de nouveau, et un nœud au même chemin ne suffit pas : il doit être de ce fichier) ; il ne peut ni faire supprimer
+  un fichier, ni bloquer la page (FO-3). Il peut nommer, sous un autre nœud, le document prévisible d'un fichier pas
+  encore partagé : le fichier prend alors le rang suivant ; s'il est ouvert, sa vue change de nom, ce qui est dit, et
+  aucune frappe n'est perdue (FO-9). S'il ne prend que la clé, il force un retour au fichier, et ce qui est tapé pendant
+  ce retour peut être perdu jusqu'au bloc FM1b-4k (FO-10). Il peut aussi nommer un document **déjà** partagé sous un
+  second nœud : ce pouvoir existait et ce bloc ne le change pas. Un nœud qu'il aurait effacé à `id(1)` rend le fichier
+  « retiré » : c'est l'effet existant de la condition 9, dit par FD-8. Un membre qui connaît le chemin et le contenu
+  d'un fichier peut dériver son identifiant, comme avant ; un tiers ne le voit pas.
+- **Preuves :**
+  - vecteurs `protocol/vectors/filegenesis.json` (FILE-GENESIS-4 à 6, DIR-NODE-1), `blobnode.json` (BLOB-NODE-ID du rang
+    2) et `internal/bridge/testdata/storestream_fm1c2a1.json` (les deux requêtes, la réponse « changé » et l'issue
+    « pris »), rejoués et fuzzés ;
+  - Alloy [alloy/Tree.als](alloy/Tree.als) : `FoundFileAtItsPath` et `FolderReused` (FO-2, FO-5), `Acyclic` et
+    `NoNeedlessMove` (FO-8) ; mutants `LookupByDerivedId`, `RankIgnored`, `FolderDoubled` ;
+  - modèle [tla/FileDocs.tla](tla/FileDocs.tla), configurations `FileDocsRanked` et `FileDocsRankedCrash` :
+    `MovedStays` (FO-4), `PendingNeverRetired` (FO-3, FO-7) ; mutants `AdoptByGenesis`, `RankedClaimRetired`,
+    `TimedOutClaimRetired`. Configurations `FileDocsRankedLate` et `FileDocsRankedLateCrash`, où un nœud est renommé
+    pendant l'exécution : `NeverTakenFor` (FO-10), `TypedStays` et `RenamedApart` (FO-9) ; mutants `AttestsMoved`,
+    `ClaimsMoved`, `TypingLeaves` ;
+  - modèle [tla/BlobArrival.tla](tla/BlobArrival.tla), configuration `BlobArrivalRanked` : `NewFileOwnNode`,
+    `ClaimedIsStored`, `RankedClaimKept`, `NewFileShared` (FO-6, FO-7, FO-10 : un autre écrivain prend le rang à tout
+    moment, ailleurs ou au chemin même du fichier par un nœud qui n'est pas un blob, action `OccupyNew`) ; mutants
+    `RankAfterClaim`, `RankedBlobRetired`, `ChangedClaimed`, `NewNotResumed`, `AnyNodeAtWrite`, `AnyNodeAtResume`,
+    `KeyHereEnough`, `TakenRetired` ;
+  - tests Vitest seuls : un nœud au chemin d'un texte qui nomme un autre document (FM1c2a1-K6 : dans `FileDocs`, un nœud
+    est son document), l'adoption après fermeture (O5, O7, O8), la page qui part (O6, O9 à O13), les retours au fichier
+    (O14 à O16, R7 à R15) et l'attestation après le stockage de G (R6, M8 : `FileDocs` suppose qu'un plantage garde le
+    nœud) ;
+  - test à modèle FM1c2a1-M1 (`files.fm1c2a1.model.test.ts`), sur le vrai code et un faux Go. Des ordres tirés au hasard
+    (taper, masquer, revenir, fermer, rouvrir, une passe, un plantage, un démarrage aux droits connus tard, son fichier
+    renommé par un pair pendant qu'un retour les attend, l'arrivée d'un nœud ou de son document, un refus de Go) ; deux
+    démarrages plus tard, chaque frappe est une fois et une seule dans un fichier à elle. Seule exclusion : une frappe
+    tapée après un refus et avant que la vue change (FM1b-4k). M2 à M11 rejouent des ordres trouvés ainsi ;
+  - tests nommés FM1c2a1-*, porte `gates/FM1c-2a1.toml`.
 
 ### 4.11 Liste des membres hybride, version 3 (*proposé*, bloc PQ1c, [ADR 0048])
 

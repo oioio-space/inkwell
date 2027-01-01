@@ -109,6 +109,10 @@ export class FakeDisk implements FileDisk {
   onPut: ((path: string) => void) | undefined;
   /** Called once PutBlob stored and claimed the file, before Go answers: throw to stop there (a crash). */
   afterPut: ((path: string) => void) | undefined;
+  /** Called once ClaimBlob recorded the claim, before Go answers (FO-6): throw to stop there (a crash). */
+  afterClaimBlob: ((path: string) => void) | undefined;
+  /** Called when ClaimBlob arrives, before Go judges it (FO-6): a file changed between the two requests. */
+  onClaimBlob: ((path: string) => void) | undefined;
   /** Called when ReviveBlob arrives, before Go answers (a version that comes in meanwhile, BN-13). */
   onRevive: ((hash: string) => void) | undefined;
   /** Go's store besides {@link stored}: the blobs a tree named, which the arrival fetched (BN-10), with their size. */
@@ -222,6 +226,8 @@ export class FakeDisk implements FileDisk {
     this.log.push([`settle:${outcome}`, path]);
     const c = this.claims.get(path);
     if (!c || c.doc !== doc) throw new RefusedError("noClaim");
+    // FO-10: a replacement names a node that is there, it is never « taken ».
+    if (outcome === "taken" && c.replace) throw new RefusedError("noClaim");
     this.claims.delete(path);
     if (outcome === "attested") {
       // BN-11: the base of a published path is consigned with the settlement, never at the write of G.
@@ -234,7 +240,8 @@ export class FakeDisk implements FileDisk {
     if (c.replace && this.blobTree.has(path) && (outcome === "retired" || !c.written)) return;
     const own = this.records.get(path);
     if (outcome === "retired") this.retired.set(path, own?.recorded ?? "");
-    else if (own && this.files.get(path) === own.recorded) this.files.delete(path);
+    else if (outcome !== "taken" && own && this.files.get(path) === own.recorded)
+      this.files.delete(path);
     this.records.delete(path);
     this.tree.delete(path);
     this.emitListed();
@@ -343,6 +350,59 @@ export class FakeDisk implements FileDisk {
     return { ok: true, hash, size: bytes.length };
   }
   /**
+   * StoreBlob (spec §4.10.3, FO-6, request 1): the file's bytes stored, recent for an hour, its hash and size
+   * answered; nothing is claimed. An opted-out file is never stored, a retired one is not read.
+   */
+  async storeBlob(path: string): Promise<PutBlobResult> {
+    this.log.push(["storeBlob", path]);
+    if (this.excluded(path)) return { ok: false, reason: "optedOut" };
+    const bytes = this.#bytes(path);
+    if (bytes === undefined) return { ok: false, reason: "absent" };
+    if (this.#retiredUnchanged(path)) return { ok: false, reason: "retired" };
+    if (bytes.length > this.blobLimit)
+      return { ok: false, reason: "tooBig", limit: this.blobLimit };
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)));
+    const key = toHex(hash);
+    if (!this.stored.has(key)) {
+      const used = [...this.stored.values()].reduce((n, b) => n + b.length, 0);
+      if (used + bytes.length > this.quota) return { ok: false, reason: "quota" };
+      this.stored.set(key, bytes.slice());
+    }
+    this.#recent.set(key, this.now() + RECENT_MS);
+    return { ok: true, hash, size: bytes.length };
+  }
+  /**
+   * ClaimBlob (spec §4.10.3, FO-6, request 2): the path claimed under the node id given, with the free claim's
+   * refusals (FD-4); « absent » when the store lacks the bytes, « changed » when the file no longer holds them.
+   */
+  async claimBlob(
+    path: string,
+    nodeId: string,
+    hash: string,
+    size: number,
+  ): Promise<{ ok: true } | Extract<PutBlobResult, { ok: false }>> {
+    this.log.push(["claimBlob", path]);
+    this.onClaimBlob?.(path);
+    if (this.excluded(path)) return { ok: false, reason: "optedOut" };
+    const identity = blobClaimIdentity(nodeId, blobContentString({ hash, size }));
+    const pending = this.claims.get(path);
+    if (pending && pending.doc !== identity) return { ok: false, reason: "inFlight" };
+    if (!pending && this.records.has(path)) return { ok: false, reason: "owned" };
+    const bytes = this.#bytes(path);
+    if (bytes === undefined || !this.stored.has(hash)) return { ok: false, reason: "absent" };
+    const now = toHex(new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes))));
+    if (now !== hash) return { ok: false, reason: "changed" };
+    if (this.retired.get(path) === `blob:${hash}`) {
+      this.retiredSeen.set(path, bytes.slice());
+      return { ok: false, reason: "retired" };
+    }
+    this.retired.delete(path);
+    if (!pending) this.claims.set(path, { doc: identity, written: false });
+    this.records.set(path, { recorded: `blob:${hash}`, point: undefined });
+    this.afterClaimBlob?.(path);
+    return { ok: true };
+  }
+  /**
    * ReviveBlob (BN-13): the stored size of blob `hash` if Go's store holds it (a blob PutBlob took, or one a tree named,
    * which the arrival fetched, BN-10, and no collection pass took since, {@link collect}), marked recent as Go does.
    */
@@ -388,8 +448,8 @@ export class FakeDisk implements FileDisk {
     } else if (zero || (await sumOf(here)) !== hex(readSum.slice().buffer))
       throw new ExternalEditError();
     this.files.set(path, text);
-    const own = this.records.get(path);
-    if (own) own.recorded = text;
+    // As Go: the record of a file it owns takes the new bytes, with no sync point.
+    if (this.records.has(path)) this.records.set(path, { recorded: text, point: undefined });
   }
   /** Go's `coveringLines`: whether a lift of `path` removes the rule `r`, its own or a folder's above it. */
   #covers(r: FakeDisk["rules"][number], path: string, folder: boolean): boolean {

@@ -34,11 +34,13 @@ function genesis(actor, build) {
   return { change, info: A.decodeChange(change) };
 }
 
-function file(path, text) {
+/** FO-1 (spec §4.10.3): `salt` is absent at rank 1, a rank in decimal, or 32 random lower-case hex digits. */
+function file(path, text, salt) {
   const actor = hex(derive("inkwell/file-actor/v1", PROJECT));
   const { change, info } = genesis(actor, (d) => {
     d.text = text;
     d.origin = new A.ImmutableString(path);
+    if (salt !== undefined) d.salt = new A.ImmutableString(salt);
   });
   const id = derive("inkwell/file/v1", PROJECT, Buffer.from(info.hash, "hex"));
   return {
@@ -48,6 +50,14 @@ function file(path, text) {
     document_id: interpretAsDocumentId(id),
     node_id: hex(derive("inkwell/file-node/v1", id)),
   };
+}
+
+/** FO-1: a folder's node id, `…/v1` at rank 1, then `…/v2` with the rank (u32 big-endian) before the path. */
+function dirNode(path, rank) {
+  if (rank === 1) return hex(derive("inkwell/dir-node/v1", PROJECT, utf8.encode(path)));
+  const r = new Uint8Array(4);
+  new DataView(r.buffer).setUint32(0, rank);
+  return hex(derive("inkwell/dir-node/v2", PROJECT, r, utf8.encode(path)));
 }
 
 const ctx = (extra) => ({ project_id_hex: hex(PROJECT), ...extra });
@@ -87,6 +97,68 @@ const vectors = [
     context: ctx({ path: "b.md", text: "x\n", other_path: "a.md" }),
     verdict: "accept",
     expect: { ...file("b.md", "x\n"), other: file("a.md", "x\n") },
+  },
+  {
+    id: "FILE-GENESIS-4",
+    status: "proposed",
+    enforce: "step-8",
+    description:
+      "FO-1 : le fichier de FILE-GENESIS-1 au rang 2, puis au rang 257 (la borne de FO-3) : salt après origin, en décimal ; un autre document et un autre nœud à chaque rang.",
+    decoder: "file_genesis",
+    context: ctx({ path: "data.csv", text: "a,b\n1,2\n", salt: "2", other_salt: "257" }),
+    verdict: "accept",
+    expect: {
+      ...file("data.csv", "a,b\n1,2\n", "2"),
+      other: file("data.csv", "a,b\n1,2\n", "257"),
+    },
+  },
+  {
+    id: "FILE-GENESIS-5",
+    status: "proposed",
+    enforce: "step-8",
+    description:
+      "FO-1 : un fichier créé, salé par 128 bits tirés au hasard (ici fixés) : salt de 32 chiffres hexadécimaux minuscules ; deux tirages, deux documents.",
+    decoder: "file_genesis",
+    context: ctx({
+      path: "notes.typ",
+      text: "",
+      salt: "00112233445566778899aabbccddeeff",
+      other_salt: "ffeeddccbbaa99887766554433221100",
+    }),
+    verdict: "accept",
+    expect: {
+      ...file("notes.typ", "", "00112233445566778899aabbccddeeff"),
+      other: file("notes.typ", "", "ffeeddccbbaa99887766554433221100"),
+    },
+  },
+  {
+    id: "FILE-GENESIS-6",
+    status: "proposed",
+    enforce: "step-8",
+    description:
+      "FO-1 : au rang 1, la clé salt est absente : les octets de FILE-GENESIS-2. Une genèse qui écrirait « 1 » (other) est un autre document, que personne n'écrit et que tout lecteur admet (ED-5).",
+    decoder: "file_genesis",
+    context: ctx({ path: "empty.txt", text: "", rank: 1, other_salt: "1" }),
+    verdict: "accept",
+    expect: { ...file("empty.txt", ""), other: file("empty.txt", "", "1") },
+  },
+  {
+    id: "DIR-NODE-1",
+    status: "proposed",
+    enforce: "step-8",
+    description:
+      "FO-1 : identifiant d'un dossier par rang : 1 donne la forme …/v1, les suivants la forme …/v2 avec le rang en u32 gros-boutiste avant le chemin (UTF-8, sans normalisation).",
+    decoder: "dir_node_id",
+    context: ctx({ paths: ["tables", "données/été"], ranks: [1, 2, 3, 256, 10000] }),
+    verdict: "accept",
+    expect: {
+      node_ids: Object.fromEntries(
+        ["tables", "données/été"].map((path) => [
+          path,
+          [1, 2, 3, 256, 10000].map((rank) => dirNode(path, rank)),
+        ]),
+      ),
+    },
   },
   (() => {
     const actor = hex(derive("inkwell/index-actor/v1", PROJECT));

@@ -5674,6 +5674,26 @@
       "id": "4f2a0de7d614af9a6c9e720e3727e7faf05a3a9e6c2457eab490303d144076a9",
       "reason": "scripts/metrics_hooks_test.py: asserts the real candidate call and the refused --help of qpush.sh (FM1c-1)",
       "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "9149bfadc5f238721803dd4cc0f6c0e505590066a6a1b9a2952a6d3319603f4f",
+      "reason": "internal/app/fm1c2a1_code_test.go: a new test counts the bytes a process reads through /proc/self/io, which only Linux has (FM1c-2a1)",
+      "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "034ccdbc56c7e76d63ddbe7dd9530603802a74419bf5ae306b19c80aa9258d5e",
+      "reason": "internal/app/fm1c2a1_test.go: a new test counts the bytes a process reads through /proc/self/io, which only Linux has (FM1c-2a1)",
+      "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "83f7c8ce678ccc78f12a8ec152b4a708f80ba1303f03fc1f28707c448b67ff59",
+      "reason": "scripts/alloy_check.py: three mutants of FM1c-2a1 added, two old ones follow the amended Tree.als; none removed (FM1c-2a1)",
+      "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "0b6fb66a7b8c289de1218f82efac349030fb93444c780184907122e14b9d2989",
+      "reason": "scripts/tla-check.sh: the configurations and mutants of FM1c-2a1 added; none removed (FM1c-2a1)",
+      "decision": "docs/autonomous-decisions.md"
     }
   ]
 }

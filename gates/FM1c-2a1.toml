@@ -1,0 +1,534 @@
+# FM1c-2a1 (complete): a file's identity survives a rename, and the webview opens by node
+# (docs/plans/2026-12-31-fm1c-files-split.md D4; rules FO-1..FO-10 of docs/protocol/spec.md §4.10.3).
+# Red on the base for the right reason: a found file has one id, its rank 1, so a file put back at the old path of a
+# renamed one is no file of its own; Go stores and claims a blob in one request; a cycle of folders is cut where each
+# walk begins; the webview has no openNode. plan, spec, formal, protocol and mutation pass on the base (the models are
+# in the freeze set, protocol/blob is unchanged); inventory, github and simplify-report run after the candidate.
+# No nested gate. internal/app is a hot path, but no path a benchmark covers changes (relay, status, tree): the CI's
+# regression check judges them, so no benchstat table is asked.
+# The Go tests are frozen behind the build tag fm1c2a1spec, which the implementation removes.
+# docs/plans/drafts/fm1c2a1/blobnode.json is the full replacement of protocol/vectors/blobnode.json: the code step
+# copies it byte for byte, with the two runners that read the context « rank » (criterion vectors).
+# Caps (G-1): 20 + 20 + 20 + (20 + 120 + 60) + (600 + 200 + 20) + (900 + 20) + (180 + 20) + (600 + 90)
+# + (300 + 900 + 20) + (600 + 20) + 300 + 600 + 1000 + 60 + 180 + 20 = 6890 s <= 6900 s (max_minutes 115).
+# Durations measured: plan, « FM1c-2a1, decisions the spec needed ».
+raw_results = ["gates/FM1c-2a1/*", "docs/plans/2026-12-31-fm1c-files-split.md", "docs/objectif-en-cours.md"]
+max_minutes = 115
+
+[[criteria]]
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2026-12-31-fm1c-files-split.md")
+t = p.read_text() if p.is_file() else ""
+need = ["### FM1c-2a1 Identity, `open(nodeId)`", "#### FM1c-2a1, decisions the spec needed", "**Bytes:**",
+        "**Bounds of a search:**", "**One rank, measured:**", "**Surface of the code:**",
+        "**Existing tests the block changes:**",
+        "**Clock bounds:**", "**Durations measured:**"]
+miss = [h for h in need if h not in t]
+if "| FM1c-2a1 |" not in pathlib.Path("docs/objectif-en-cours.md").read_text():
+    miss.append("the FM1c-2a1 row of docs/objectif-en-cours.md")
+sys.exit(f"FM1C2A1 plan: {p} lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# The ten rules, the amended parts that point at them, the change log, ADR 0023 and the two model READMEs.
+id = "spec"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+flat = lambda p: re.sub(r"\s+", " ", pathlib.Path(p).read_text())
+s = flat("docs/protocol/spec.md")
+bad = [f"protocol spec lacks FO-{n}" for n in range(1, 11) if f"**FO-{n} " not in s]
+at = s.find("#### 4.10.3 ")
+if at < 0 or "FO-1" not in s[:at] or "FO-6" not in s[:at] or "FO-7" not in s[:at]:
+    bad.append("ED-1, BN-3 or FD-4 does not point at FO-1, FO-6, FO-7")
+for part in ("**Interopérabilité.**", "**Sécurité**", "**Preuves :**"):
+    if part not in s[at:]:
+        bad.append(f"§4.10.3 lacks {part}")
+if "Bloc FM1c-2a1" not in flat("docs/protocol/CHANGES.md"):
+    bad.append("CHANGES.md has no FM1c-2a1 entry")
+if "FM1c-2a1" not in flat("docs/adr/0023-projet-multi-fichiers-blobs.md"):
+    bad.append("ADR 0023 is not amended")
+for p, names in (("docs/protocol/tla/README.md",
+                  ("MovedStays", "PendingNeverRetired", "NeverTakenFor", "TypedStays", "NewFileOwnNode",
+                   "RankedClaimKept", "OccupyNew")),
+                 ("docs/protocol/alloy/README.md", ("FoundFileAtItsPath", "FolderReused"))):
+    bad += [f"{p} lacks {n}" for n in names if n not in flat(p)]
+sys.exit(f"FM1C2A1 spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The freeze tag gone, the messages in both languages, the rename hook in instrumented builds alone, no blob claimed
+# by its store request.
+id = "structure"
+expect = "red"
+red_because = "FM1C2A1 structure: .*fm1c2a1spec"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import json, pathlib, re, sys
+bad = []
+for p in ("internal/app/fm1c2a1_test.go", "internal/bridge/fm1c2a1_test.go", "protocol/blob/fm1c2a1_test.go"):
+    if "fm1c2a1spec" in pathlib.Path(p).read_text():
+        bad.append(f"{p} still has the freeze tag fm1c2a1spec")
+exact = {"file.absent": "Ce fichier n'est plus dans le projet",
+         "files.notShared.ranks": "{$name} (trop de fichiers de ce nom)",
+         "files.bound.ranks": "Trop de fichiers portent déjà ce nom : {$name} s'ouvre en lecture seule",
+         "files.elsewhere": "Votre texte est dans « {$at} », et non plus dans « {$name} »."}
+for lang in ("fr", "en"):
+    catalog = json.loads(pathlib.Path(f"frontend/src/i18n/{lang}.json").read_text())
+    bad += [f"{lang}.json lacks {k}" for k in exact if k not in catalog]
+    if lang == "fr":
+        bad += [f"fr {k} is not the rule's text" for k, v in exact.items() if catalog.get(k) != v]
+for p in pathlib.Path("frontend/src").rglob("*"):
+    if p.suffix not in (".ts", ".svelte") or p.name.endswith(".test.ts"):
+        continue
+    t = p.read_text()
+    at = t.find("__inkwellRename")
+    if at >= 0 and "import.meta.env.VITE_E2E_OBSERVE" not in t[:at]:
+        bad.append(f"{p} sets __inkwellRename outside the instrumented builds")
+ws = pathlib.Path("frontend/src/workspace/workspace.svelte.ts").read_text()
+if not re.search(r"\bopenNode\(", ws):
+    bad.append("workspace.svelte.ts has no openNode")
+sys.exit(f"FM1C2A1 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# FO-1, FO-6: the frozen bytes. blobnode.json is the draft byte for byte; the ranked cases are there; both languages
+# replay them (the TypeScript runner reads the context « rank » of each case).
+id = "vectors"
+expect = "red"
+red_because = "FM1C2A1 vectors: .*blobnode\\.json is not the draft"
+command = '''set -eu
+timeout -k 5 20 python3 -I - <<'PY'
+import json, pathlib, sys
+bad = []
+draft, real = pathlib.Path("docs/plans/drafts/fm1c2a1/blobnode.json"), pathlib.Path("protocol/vectors/blobnode.json")
+if draft.read_bytes() != real.read_bytes():
+    bad.append(f"{real} is not the draft {draft}")
+fg = pathlib.Path("protocol/vectors/filegenesis.json").read_text()
+bad += [f"filegenesis.json lacks {n}"
+        for n in ("FILE-GENESIS-4", "FILE-GENESIS-5", "FILE-GENESIS-6", "DIR-NODE-1") if n not in fg]
+wire = json.loads(pathlib.Path("internal/bridge/testdata/storestream_fm1c2a1.json").read_text())
+if len(wire if isinstance(wire, list) else wire["vectors"]) != 22:
+    bad.append("storestream_fm1c2a1.json does not hold its 22 vectors")
+sys.exit(f"FM1C2A1 vectors: {bad}" if bad else 0)
+PY
+(cd protocol && ../scripts/heavy.sh --timeout -k 10 120 go test -count=1 -tags=fm1c2a1spec \
+  -run 'FM1c2a1|TestCorpus/(blobnode|filegenesis)' ./blob ./conformance)
+cd frontend && ../scripts/heavy.sh --timeout -k 10 60 pnpm --config.verifyDepsBeforeRun=false exec vitest run \
+  --configLoader runner src/store/identity.fm1c2a1.test.ts src/store/genesis.test.ts \
+  packages/protocol/blobnode.test.ts'''
+
+[[criteria]]
+# The new configurations, mutants and witnesses of FileDocs and BlobArrival, by verdict, and Tree.als with its mutants.
+# CI and « done » run every model.
+id = "formal"
+expect = "pass"
+command = '''set -eu
+mkdir -p .task/fm1c2a1
+rc=0
+INKWELL_FORMAL_NO_CACHE=1 \
+  INKWELL_TLA_ONLY='^(FileDocs(Ranked.*|TimedOut.*|AdoptByGenesis|AttestsMoved|ClaimsMoved|TypingLeaves|Witness(Ranked.*|Followed|TakenEnd))|BlobArrival(Ranked.*|RankAfterClaim|ChangedClaimed|NewNotResumed|AnyNodeAt.*|KeyHereEnough|TakenRetired|WitnessRanked.*))$' \
+  ./scripts/heavy.sh --timeout -k 10 600 ./scripts/tla-check.sh > .task/fm1c2a1/tla.log 2>&1 || rc=$?
+arc=0
+./scripts/heavy.sh --timeout -k 10 200 python3 scripts/alloy_check.py > .task/fm1c2a1/alloy.log 2>&1 || arc=$?
+timeout -k 5 20 python3 -I - "$rc" "$arc" <<'PY'
+import pathlib, sys
+tla, alloy = (pathlib.Path(f".task/fm1c2a1/{n}.log").read_text() for n in ("tla", "alloy"))
+need = [f"✓ {c}: no error (exhaustive, liveness checked)"
+        for c in ("FileDocsRanked", "FileDocsRankedCrash", "FileDocsRankedLate", "FileDocsRankedLateCrash",
+                  "BlobArrivalRanked")]
+need += [f"✓ {m}: violation detected ({p})" for m, p in (
+    ("FileDocsAdoptByGenesis", "MovedStays"), ("FileDocsRankedClaimRetired", "PendingNeverRetired"),
+    ("FileDocsTimedOutClaimRetired", "PendingNeverRetired"), ("FileDocsWitnessRanked", "NoRankedPublished"),
+    ("FileDocsWitnessRankedResumed", "NoRankedResumed"), ("FileDocsAttestsMoved", "NeverTakenFor"),
+    ("FileDocsClaimsMoved", "NeverTakenFor"), ("FileDocsTypingLeaves", "TypedStays"),
+    ("FileDocsWitnessFollowed", "NoFollowedTyped"), ("FileDocsWitnessTakenEnd", "NoTakenEnd"),
+    ("BlobArrivalAnyNodeAtResume", "NewFileOwnNode"), ("BlobArrivalAnyNodeAtWrite", "NewFileOwnNode"),
+    ("BlobArrivalKeyHereEnough", "NewFileOwnNode"),
+    ("BlobArrivalTakenRetired", "RankedClaimKept"), ("BlobArrivalRankAfterClaim", "NewFileOwnNode"),
+    ("BlobArrivalRankedBlobRetired", "RankedClaimKept"), ("BlobArrivalChangedClaimed", "ClaimedIsStored"),
+    ("BlobArrivalNewNotResumed", "NewFileShared"), ("BlobArrivalWitnessRankedNode", "NoRankedNode"),
+    ("BlobArrivalWitnessRankedResume", "NoRankedResume"))]
+bad = [n for n in need if n not in tla]
+for c in ("OneParent", "Acyclic", "Rooted", "UniqueVisibleNames", "NoNeedlessMove", "DistinctFilesDistinctPaths",
+          "OneNodePerFile", "FoundFileAtItsPath", "FolderReused"):
+    if f"Tree.als check {c}: ok" not in alloy:
+        bad.append(f"Tree.als check {c}")
+bad += [f"Tree.als run {r}" for r in ("TwoSuffixed", "FoundWhereRenamed", "MissedRename", "TwoCyclesAndHomonyms")
+        if f"Tree.als run {r}: ok" not in alloy]
+for a, n in (("FoundFileAtItsPath", 2), ("FolderReused", 1), ("DistinctFilesDistinctPaths", 2)):
+    if alloy.count(f"mutant Tree.als -> {a}: caught") != n:
+        bad.append(f"{n} mutants of Tree.als caught by {a}")
+if bad or sys.argv[1:] != ["0", "0"]:
+    sys.exit(f"FM1C2A1 formal: tla exit {sys.argv[1]}, alloy exit {sys.argv[2]}, missing {bad}")
+PY'''
+
+[[criteria]]
+# FO-6, FO-7 and FO-10 in Go: the two requests and the « taken » end on real folders, and their wire vectors; by name,
+# over the packages of the diff (rule G-3). On the base the symbols do not exist, so the packages of
+# the tagged files do not build.
+id = "go"
+expect = "red"
+red_because = "FM1C2A1 go: .*TestFM1c2a1ClaimTakesTheIDGiven"
+command = '''set -eu
+mkdir -p .task/fm1c2a1
+rm -f .task/fm1c2a1/go.json
+python3 -I scripts/gate_pkgs.py --module . > .task/fm1c2a1/pkgs.txt
+rc=0
+xargs -r -a .task/fm1c2a1/pkgs.txt ./scripts/heavy.sh --timeout -k 10 900 go test -count=1 -tags=fm1c2a1spec -json \
+  > .task/fm1c2a1/go.json || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+status = {}
+for line in pathlib.Path(".task/fm1c2a1/go.json").read_text().splitlines():
+    e = json.loads(line) if line.startswith("{") else {}
+    if e.get("Test") and e.get("Action") in ("pass", "fail", "skip"):
+        status[e["Test"]] = e["Action"]
+want = ["TestFM1c2a1StoreClaimsNothing", "TestFM1c2a1ClaimTakesTheIDGiven", "TestFM1c2a1ChangedBetweenTheRequests",
+        "TestFM1c2a1ClaimAfterARestart", "TestFM1c2a1RefusalsOfTheRequests", "TestFM1c2a1TrustedStatReadsNothing",
+        "TestFM1c2a1TakenClaimLeavesTheFile", "TestFM1c2a1TakenTextIsClaimedAgain",
+        "TestFM1c2a1ReplacementIsNeverTaken", "TestFM1c2a1ClaimTellsAChangedFile", "TestFM1c2a1WireVectors",
+        "FuzzFM1c2a1DecodeClaimBlob"]
+missing = [n for n in want if status.get(n) != "pass"]
+bad = sorted(k for k, v in status.items() if v == "fail")
+if missing or bad or sys.argv[1] != "0":
+    sys.exit(f"FM1C2A1 go: exit {sys.argv[1]}, missing {missing}, failed {bad}")
+PY'''
+
+[[criteria]]
+# V1-V4 bytes (FO-1, FO-6, FO-10), C1-C3 cycles (FO-8), D1-D4 the rank of a found file (FO-2), O1-O16 adoption by path,
+# a document that never arrives, the page that goes and her copies (FO-3, FO-4, FD-4), R1-R15 and I1-I3 a cut
+# publication (FO-6, FO-7, FD-4), K1-K7 an id taken before the node (FO-10), W1-W8 where her text is (FO-9), B1-B5 the
+# bounds (FO-3), F1-F3 folders (FO-5), P2-P3 two and three replicas in any order, N1-N4 opening and following a node
+# (FO-9). M1: 60 fixed seeds of 5 orders of events drawn at random, each keystroke once in a file of hers two starts
+# later; M2-M11 orders such a search found. The other suites are fe-check's.
+id = "vitest"
+expect = "red"
+red_because = "FM1C2A1 vitest: exit 1, missing \\[.*FM1c2a1-D1'"
+command = '''set -eu
+mkdir -p .task/fm1c2a1
+rm -f .task/fm1c2a1/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 180 pnpm --config.verifyDepsBeforeRun=false exec vitest run \
+  --configLoader runner src/store/identity.fm1c2a1.test.ts src/workspace/files.fm1c2a1.test.ts \
+  src/workspace/files.fm1c2a1.model.test.ts src/workspace/open.fm1c2a1.test.ts \
+  src/ui/FileBanners.fm1c2a1.test.ts \
+  --reporter=json --outputFile=../.task/fm1c2a1/vitest.json > /dev/null) || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/fm1c2a1/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+seen = {}
+for f in r["testResults"]:
+    for a in f["assertionResults"]:
+        seen.setdefault(a["title"].split(" ")[0], []).append(a["status"])
+want = {f"FM1c2a1-{k}{n}": 1 for k, m in (("V", 4), ("C", 3), ("D", 4), ("O", 16), ("R", 15), ("I", 3), ("K", 7),
+                                         ("W", 8), ("B", 5), ("F", 3), ("N", 4), ("M", 11)) for n in range(1, m + 1)}
+want |= {"FM1c2a1-I2": 2, "FM1c2a1-O11": 2, "FM1c2a1-R10": 3, "FM1c2a1-R14": 4, "FM1c2a1-W7": 2, "FM1c2a1-P2": 16, "FM1c2a1-P3": 10, "FM1c2a1-M1": 60}
+missing = [k for k, n in want.items() if seen.get(k, []) != ["passed"] * n]
+if missing or sys.argv[1] != "0":
+    sys.exit(f"FM1C2A1 vitest: exit {sys.argv[1]}, missing {missing}")
+PY'''
+
+[[criteria]]
+# Code mutants, two catalogues the implementation writes (anchors exist only then), ids and killers fixed here.
+# frontend/src/workspace/fm1c2a1.mutants.toml, one Vitest run each on a copy of frontend/:
+#   CycleCutAtStart       materialize cuts a cycle where each walk begins (pathOf before the block)          C1
+#   RankIgnored           a found text takes rank 1 even when a node now elsewhere has its id                D1
+#   LookupByDerivedId     a new node's folder is looked up by the id its path derives                       F1
+#   AdoptByGenesis        opening adopts a file whose genesis is a node's, wherever the node is              O1
+#   RetiredTaken          the search does not stop at an id G shows removed                                  D3
+#   RankedClaimRetired    a resumption computes rank 1 alone                                                 R1
+#   TimedOutClaimRetired  a resumption out of time settles the claim                                         R2
+#   RankedBlobRetired     an image is resumed under the id of rank 1                                         I2
+#   ChangedClaimed        the page takes « changed » for a claim                                             I3
+#   NoTimeBound           a search never runs out of time                                                    B2
+#   NoCountBound          a text's search has no count bound                                                 B1
+#   RankOneTimed          rank 1 waits for time too                                                          B2
+#   WaitingNotListed      a claim left pending is not listed                                                 R2
+#   ChangedNotAsked       the ranks of a changed claimed file are computed                                   R4
+#   KeyOnly               a text's rank is judged by the node key alone                                      D4
+#   WaitForDocument       a node whose document is not here is never recognized by the file's rank           O3
+#   KeyHereEnough         a node at the text's path is its node, whatever document it names                  K6
+#   KeyHereEnoughBlob     a node at the image's path is its node, whatever its type                          K7
+#   AdoptsWhileOpen       a file is adopted under its open view                                              O5
+#   AdoptsOverTyped       a file closed with keystrokes waiting is adopted                                   O7
+#   OpensOverTyped        a file with keystrokes waiting opens on the node's document                        O7
+#   ClosingErasesTyped    closing unloads a document that holds keystrokes                                   O7
+#   OneMemory             a resumption and a discovery share their memory of ranks                           R5
+#   NoRankDropsTyped      a view with no free rank closes without what was typed in it                       B5
+#   PicksTheLast          of two nodes of one document the largest id gives the path                         W6
+#   AnyNodeAtWrite        the id is not judged again before the node is written                              K2
+#   AnyNodeAtResume       a resumed blob claim attests whatever node has the id                              K1
+#   AnyTextAtResume       a resumed text claim attests whatever node has the id                              K3
+#   OwnPathTaken          a node at the file's own path, made by another device, is « taken »                K4
+#   KeepsUnnamed          her keystrokes stay in a document no node names                                    K5
+#   MovedNotSaid          the page does not say where her text is                                            W1
+#   CrashNotSaid          it does not say it after a crash                                                   W3
+#   NoCopy                the page that goes copies none of her waiting keystrokes                         O6
+#   CopyNotInSession      their copy is not in the tab's session                                           O9
+#   CopyStays             the copy stays once her keystrokes are stored                                    O10
+#   LandedNotSaid         the copy does not name the document they landed in                               O13
+#   LandedNotJudged       the start does not look whether they landed                                      O13
+#   CopyNotSeen           a file is judged without the copies that wait for it                             O14
+#   RefusedDropsTyped     Go refuses her file to the node: what she typed there is dropped                 O15
+#   NameRefused           a refusal of the node's name takes her own file's                                O15
+#   PointOnStored         a copy opened again agrees with the file at its stored heads                     O16
+#   ReturnOverShared      a return writes the file under a shared document                                 R8
+#   AttestedBeforeStored  « attested » is told before G is stored                                          R6
+#   ReturnLeavesClaim     a return leaves the pending claim of that path                                   R7
+#   ReturnBeforeDocument  it does not wait for the document of the node here                               R8
+#   MergedNotAhead        the merged text is not recorded before Go writes it                              R9
+#   LockNotLooked         a return writes under a shared document while her page may not write in it       R10
+#   ReturnsInOrder        a record whose text the file holds does not leave before the others              R11
+#   SharedNotNamed        a return into a shared document does not name it in its record                   R12
+#   RemovedLeavesCopy     a copy outlives the document it names, removed after a return                    R13
+#   ReturnsByPath         a return that names its document goes to the file at the old path                R14
+#   GoneByPath            the same once that document is no longer here                                    R14
+#   WaitingHoldsPath      a record that waits for a renamed file holds the new file at its old path        R14
+#   LandedForgotten       a copy that names the shared document it reached goes back by the path           R15
+#   MarkGoneEarly         a copy of the node here is no longer told                                        W7
+#   ViewLeftOnNode        the view stays on a node her file is not                                         W8
+#   AsideForgotten        a start forgets the copy Go kept beside her file                                 M2
+#   PublishesNamed        a document a node names is published again                                       M3
+#   FailedBuildSilent     a document that cannot be built drops what waits                                 M4
+#   ClaimedPathGiven      a path under claim is given to another node                                      M5
+#   JournalCopySkipped    a copy the journal brought back waits for a later start                          M6
+#   AsideAtStartOnly      an adoption forgets the copy of a node Go refused a path meanwhile               M9
+#   RefusalKept           Go's refusal of a path outlives the adoption of the file that held it            M10
+#   UnmarkedBeforeStored  the mark of a copy leaves before the G that names it is stored                   M8
+#   ReopensOnRename       a renamed file is opened again                                                     N3
+#   NoFollow              the view keeps the old name                                                        N3
+#   NameOnly              a file not shared is not followed by its document                                  N4
+# internal/app/fm1c2a1.mutants.toml, through scripts/go_mutants.py:
+#   storeclaims StoreBlob claims the path; nomark it does not keep the blob for an hour; nooptout it stores an opted-out
+#   file; rank1 ClaimBlob names the id Go derives; reread it reads the file again under a trusted stat; nocompare after
+#   a restart it does not compare the bytes; nohas it claims bytes the store lacks; badsize a size over 2^53 - 1
+#   decodes; freeput PutBlob without data is still accepted; takenretired « taken » records the bytes as retired;
+#   takenreplace a replacement claim ends « taken ».
+id = "code-mutants"
+expect = "red"
+red_because = "FM1C2A1 code-mutants: .*fm1c2a1\\.mutants\\.toml absent"
+command = '''set -eu
+mkdir -p .task/fm1c2a1
+timeout -k 10 600 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+sys.path.insert(0, "scripts")
+import go_mutants
+TS = {"CycleCutAtStart": "C1", "RankIgnored": "D1", "LookupByDerivedId": "F1", "AdoptByGenesis": "O1",
+      "RetiredTaken": "D3", "RankedClaimRetired": "R1", "TimedOutClaimRetired": "R2", "WaitingNotListed": "R2",
+      "ChangedNotAsked": "R4", "RankedBlobRetired": "I2", "ChangedClaimed": "I3", "NoTimeBound": "B2",
+      "NoCountBound": "B1", "RankOneTimed": "B2", "KeyOnly": "D4", "WaitForDocument": "O3", "KeyHereEnough": "K6",
+      "KeyHereEnoughBlob": "K7", "AdoptsWhileOpen": "O5", "AdoptsOverTyped": "O7", "OpensOverTyped": "O7",
+      "ClosingErasesTyped": "O7", "OneMemory": "R5", "NoRankDropsTyped": "B5", "PicksTheLast": "W6",
+      "AnyNodeAtWrite": "K2", "AnyNodeAtResume": "K1", "AnyTextAtResume": "K3", "OwnPathTaken": "K4",
+      "KeepsUnnamed": "K5", "MovedNotSaid": "W1", "CrashNotSaid": "W3", "ReopensOnRename": "N3", "NoFollow": "N3",
+      "NameOnly": "N4", "NoCopy": "O6", "CopyNotInSession": "O9", "CopyStays": "O10", "LandedNotSaid": "O13",
+      "LandedNotJudged": "O13", "CopyNotSeen": "O14", "RefusedDropsTyped": "O15", "NameRefused": "O15",
+      "PointOnStored": "O16", "ReturnOverShared": "R8", "AttestedBeforeStored": "R6", "ReturnLeavesClaim": "R7",
+      "ReturnBeforeDocument": "R8", "MergedNotAhead": "R9", "LockNotLooked": "R10",
+      "ReturnsInOrder": "R11", "SharedNotNamed": "R12", "RemovedLeavesCopy": "R13",
+      "ReturnsByPath": "R14", "GoneByPath": "R14", "WaitingHoldsPath": "R14", "LandedForgotten": "R15",
+      "MarkGoneEarly": "W7", "ViewLeftOnNode": "W8",
+      "AsideForgotten": "M2", "PublishesNamed": "M3", "FailedBuildSilent": "M4", "ClaimedPathGiven": "M5",
+      "JournalCopySkipped": "M6",
+      "UnmarkedBeforeStored": "M8", "AsideAtStartOnly": "M9", "RefusalKept": "M10",
+      "RemovedReadEachAsk": "X1", "DirsEachFile": "X1", "MovedByName": "X2", "MovedIsGone": "X8",
+      "WriteAfterATask": "X4", "LargestFolder": "X5", "MarkedTakenAttested": "X6", "AbsentAskedAgain": "X7",
+      "WrittenBackUnkept": "L2"}
+A, B = "./internal/app", "./internal/bridge"
+GO = {"storeclaims": (A, "TestFM1c2a1StoreClaimsNothing"), "nomark": (A, "TestFM1c2a1StoreClaimsNothing"),
+      "nooptout": (A, "TestFM1c2a1RefusalsOfTheRequests"), "rank1": (A, "TestFM1c2a1ClaimTakesTheIDGiven"),
+      "reread": (A, "TestFM1c2a1TrustedStatReadsNothing"), "nocompare": (A, "TestFM1c2a1ClaimAfterARestart"),
+      "nohas": (A, "TestFM1c2a1ClaimAfterARestart"), "badsize": (B, "TestFM1c2a1WireVectors"),
+      "freeput": (B, "TestFM1c2a1WireVectors"), "takenretired": (A, "TestFM1c2a1TakenClaimLeavesTheFile"),
+      "takenreplace": (A, "TestFM1c2a1ReplacementIsNeverTaken"),
+      "servesrefused": (A, "TestFM1c2a1RefusedReplacementServesNothing"),
+      "olderclaimed": (A, "TestFM1c2a1OlderContentIsNotClaimed"),
+      "storedreread": (A, "TestFM1c2a1StoreAgainReadsNothing"),
+      "storedremarked": (A, "TestFM1c2a1StoreAgainRenewsNothing"),
+      "claimunmarked": (A, "TestFM1c2a1ClaimServesItsBytes")}
+tsp = pathlib.Path("frontend/src/workspace/fm1c2a1.mutants.toml")
+gop = pathlib.Path("internal/app/fm1c2a1.mutants.toml")
+bad = [f"{p} absent" for p in (tsp, gop) if not p.is_file()]
+if bad:
+    sys.exit(f"FM1C2A1 code-mutants: {bad}")
+cat = tomllib.loads(tsp.read_text()).get("mutant", [])
+if sorted(m.get("id", "") for m in cat) != sorted(TS):
+    sys.exit(f"FM1C2A1 code-mutants: catalogue ids {sorted(m.get('id', '') for m in cat)}, want {sorted(TS)}")
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+TESTS = ["src/store/identity.fm1c2a1.test.ts", "src/workspace/files.fm1c2a1.test.ts",
+         "src/workspace/files.fm1c2a1.model.test.ts", "src/workspace/open.fm1c2a1.test.ts",
+         "src/workspace/files.fm1c2a1.code.test.ts", "src/workspace/open.fm1c2a1.code.test.ts"]
+with tempfile.TemporaryDirectory(dir=".task/fm1c2a1") as d:
+    base = pathlib.Path(d).resolve()
+    root = base / "frontend"
+    shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns(
+        "node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+    for x in ("node_modules", "packages/protocol/node_modules"):
+        (root / x).symlink_to(pathlib.Path("frontend", x).resolve())
+    for x in ("protocol", "internal", "docs"):
+        (base / x).symlink_to(pathlib.Path(x).resolve())
+    def vitest(names):
+        out = base / "v.json"
+        out.unlink(missing_ok=True)
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "90", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *TESTS, "-t", f"FM1c2a1-({names}) ",
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        ran = sorted((a["status"], a["title"].split(" ")[0]) for t in r["testResults"] for a in t["assertionResults"])
+        return rc, {n: s for s, n in reversed(ran) if s in ("passed", "failed")}  # of one name, a failure wins
+    rc, got = vitest("|".join(sorted(set(TS.values()))))
+    if rc != 0 or any(got.get(f"FM1c2a1-{k}") != "passed" for k in TS.values()):
+        sys.exit(f"FM1C2A1 code-mutants: the control run is not green (exit {rc}, {got})")
+    for m in cat:
+        f = pathlib.Path(str(m.get("file", "")))
+        text = f.read_text() if f.is_file() and f.parts[:2] == ("frontend", "src") else ""
+        if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m.get("anchor")):
+            bad.append(f"{m['id']}: anchor not found once in {f}, or no real replacement")
+            continue
+        copy = base / f
+        copy.write_text(text.replace(m["anchor"], m["replacement"]))
+        rc, got = vitest(TS[m["id"]])
+        copy.write_text(text)
+        if got.get(f"FM1c2a1-{TS[m['id']]}") != "failed":
+            bad.append(f"{m['id']} survived {TS[m['id']]} (exit {rc})")
+        else:
+            print(f"{m['id']} killed by {TS[m['id']]}", flush=True)
+bad += go_mutants.run(gop, {k: [{"pkg": p, "tests": [t], "cap": 90}] for k, (p, t) in GO.items()})
+sys.exit(f"FM1C2A1 code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The person's path, Chromium, two instances: FM-OPEN-4 to 6, a rename under an open file, a file put back; with the
+# existing files that open, publish, adopt or place a file, which the block can break. The new file has no skip, no
+# timeout of its own nor fixed wait, and one test hook, the rename.
+id = "e2e"
+expect = "red"
+red_because = "FM1C2A1 e2e: .*FM1c2a1-E2E-2"
+exclusive = true
+command = '''set -eu
+mkdir -p .task/fm1c2a1
+rm -f .task/fm1c2a1/chromium.json
+./scripts/heavy.sh --timeout -k 10 300 mise run e2e:build > .task/fm1c2a1/build.log 2>&1
+rc=0
+(cd frontend && PLAYWRIGHT_JSON_OUTPUT_NAME=../.task/fm1c2a1/chromium.json INKWELL_E2E_BROWSER=chromium \
+  ../scripts/heavy.sh --exclusive --timeout -k 10 900 ./node_modules/.bin/playwright test \
+  e2e/fm1c2a1.spec.ts e2e/files.spec.ts e2e/ed1.spec.ts e2e/problems.spec.ts e2e/fm1a.spec.ts e2e/fm1a5.spec.ts \
+  e2e/fm1b.spec.ts e2e/fm1b4j2-place.spec.ts e2e/fm1b5.spec.ts e2e/fm1c1.spec.ts --workers=1 --retries=0 \
+  --reporter=line,json) > .task/fm1c2a1/chromium.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, re, sys
+spec = pathlib.Path("frontend/e2e/fm1c2a1.spec.ts").read_text()
+code = re.sub(r"/\*.*?\*/|//[^\n]*", "", spec, flags=re.S)
+bad = []
+if re.search(r"\btest\.(?:skip|only|fixme|fail)\b|setTimeout\s*\(|waitForTimeout|timeout:", code):
+    bad.append("fm1c2a1.spec.ts uses a skip, a timeout of its own or a fixed wait")
+if set(re.findall(r"__inkwell\w+", code)) != {"__inkwellRename"}:
+    bad.append("fm1c2a1.spec.ts uses another test hook than the rename")
+p = pathlib.Path(".task/fm1c2a1/chromium.json")
+seen = {}
+def walk(s):
+    for sp in s.get("specs", []):
+        for t in sp["tests"]:
+            seen.setdefault(sp["title"].split(" ")[0], []).extend(r["status"] for r in t["results"])
+    for c in s.get("suites", []):
+        walk(c)
+for s in (json.loads(p.read_text()) if p.is_file() else {}).get("suites", []):
+    walk(s)
+bad += [f"FM1c2a1-E2E-{n} {seen.get(f'FM1c2a1-E2E-{n}', 'absent')}" for n in range(1, 6)
+        if seen.get(f"FM1c2a1-E2E-{n}") != ["passed"]]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"FM1C2A1 e2e: exit {sys.argv[1]}, {bad}")
+PY'''
+
+[[criteria]]
+# The same file in WebKit, the engine CI runs.
+id = "e2e-webkit"
+expect = "red"
+red_because = "FM1C2A1 e2e-webkit: .*FM1c2a1-E2E-2"
+command = '''set -eu
+mkdir -p .task/fm1c2a1
+rm -f .task/fm1c2a1/webkit.json
+rc=0
+PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/.task/fm1c2a1/webkit.json" ./scripts/heavy.sh --timeout -k 10 600 \
+  mise run e2e:webkit -- fm1c2a1.spec.ts --workers=1 --retries=0 --reporter=line,json \
+  > .task/fm1c2a1/webkit.log 2>&1 || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/fm1c2a1/webkit.json")
+seen = {}
+def walk(s):
+    for sp in s.get("specs", []):
+        for t in sp["tests"]:
+            seen.setdefault(sp["title"].split(" ")[0], []).extend(r["status"] for r in t["results"])
+    for c in s.get("suites", []):
+        walk(c)
+for s in (json.loads(p.read_text()) if p.is_file() else {}).get("suites", []):
+    walk(s)
+bad = [f"FM1c2a1-E2E-{n} {seen.get(f'FM1c2a1-E2E-{n}', 'absent')}" for n in range(1, 6)
+       if seen.get(f"FM1c2a1-E2E-{n}") != ["passed"]]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"FM1C2A1 e2e-webkit: exit {sys.argv[1]}, {bad}")
+PY'''
+
+[[criteria]]
+# Rule G-2: the block changes spec.md and two vector files.
+id = "protocol"
+expect = "pass"
+command = '''cd protocol && ../scripts/heavy.sh --timeout -k 10 300 go test -count=1 ./...'''
+
+[[criteria]]
+# Definition of done step 5: gremlins on protocol/blob, the touched protocol package, as scripts/block_done.py runs it:
+# a valid measurement and an efficacy >= 95 %, or survivors justified in a « mutation protocol/blob » section of
+# gates/FM1c-2a1/SIMPLIFY.md.
+id = "mutation"
+expect = "pass"
+command = '''timeout -k 10 600 python3 -I - <<'PY'
+import pathlib, sys
+sys.path.insert(0, "scripts")
+import block_done as bd
+cmd = f"../scripts/heavy.sh {bd.gremlins()} unleash --workers 4 --timeout-coefficient 10 ./blob"
+rc, out = bd.stream(cmd, bd.ROOT / "protocol", bd.MUTATION_ENV)
+if rc != 0:
+    sys.exit(f"FM1C2A1 mutation: gremlins exited {rc}")
+if why := bd.void_measurement(out):
+    sys.exit(f"FM1C2A1 mutation: void measurement: {why}")
+eff = bd.parse_efficacy(out)
+rep = pathlib.Path("gates/FM1c-2a1/SIMPLIFY.md")
+justified = rep.exists() and "mutation protocol/blob" in rep.read_text()
+print(f"FM1C2A1 mutation protocol/blob: {eff:.1f}%{' (survivors justified)' if justified else ''}")
+low = f"FM1C2A1 mutation: efficacy {eff:.1f}% < {bd.MIN_EFFICACY}% and no justification"
+sys.exit(0 if eff >= bd.MIN_EFFICACY or justified else low)
+PY'''
+
+[[criteria]]
+id = "fe-check"
+expect = "red"
+red_because = "Property 'openNode' does not exist on type 'Workspace'"
+command = '''timeout -k 10 1000 mise run fe:check'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py FM1c-2a1'''
+
+[[criteria]]
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1c-2a1/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Applied", "## Set aside", "## Verified") if h not in t]
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in t.splitlines()):
+    miss.append("Reviewer: line")
+sys.exit(f"FM1C2A1 simplify-report: {p} lacks {miss}" if miss else 0)
+PY'''

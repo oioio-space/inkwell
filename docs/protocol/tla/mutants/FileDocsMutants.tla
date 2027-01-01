@@ -203,4 +203,26 @@ SwapInFlight(d) == TRUE
 \* M-NoRecover (FD-4, review round 2): after a crash, an unpublished document
 \* holding her keystrokes (no claim of it reached Go) is left in the repo.
 NoRecover == FALSE
+\* ---------------------------------------------------------------------------
+\* Block FM1c-2a1 (spec §4.10.3; plan 2026-12-31-fm1c-files-split.md D4).
+
+\* M-RankedClaimRetired (FO-7): a resumption computes rank 1 alone, as FD-4 did.
+FirstRankOnly == {1}
+
+\* M-TimedOutClaimRetired (FO-3, FO-7): a resumption out of time ends the claim.
+EndsOnTimeout == TRUE
+
+\* M-AdoptByGenesis (FO-4, finding 8): a file with the bytes and the first path of a renamed node is taken for
+\* it: opened as its document, adopted in place, the copy at the new name deleted.
+ByGenesis(d, t) == GenAt(d, t, 1)
+
+\* M-AttestsMoved (FO-10): neither the node write nor a resumption judges the claimed document again: G has its node
+\* at another path, written by another device, and her file is attested for it.
+NotJudged(d, f) == FALSE
+
+\* M-ClaimsMoved (FO-4, FO-9): the file open as a document whose node is now elsewhere is claimed for that node.
+ClaimsAnywhere(d, f) == TRUE
+
+\* M-TypingLeaves (FO-9): what she typed leaves the document her view follows, back to the file at the old path.
+TypingLeaves == FALSE
 ==============================================================================

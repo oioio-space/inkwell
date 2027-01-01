@@ -18,6 +18,18 @@
 (* node is written (write-ahead): a marked claim is never written again (FD-4); *)
 (* a removed node is never published again, by any trigger (FD-1 condition 9). *)
 (*                                                                           *)
+(* Block FM1c-2a1 (plan docs/plans/2026-12-31-fm1c-files-split.md D4, spec     *)
+(* §4.10.3 rules FO-1 to FO-10): ids survive a rename. A genesis carries a     *)
+(* rank k; a file found with the bytes and the first path of a node now        *)
+(* elsewhere takes the next rank (RankOf), its own node; it is adopted in      *)
+(* place only when the node is at its path; a ranked claim cut by a crash is   *)
+(* resumed by computing the ranks again (RanksTried), and a search out of      *)
+(* time leaves it pending. A node may be renamed before the run (MovedAtStart) *)
+(* or during it (MoveNode): then a file opened or claimed as that node is no    *)
+(* longer it, the view follows the node with what she typed, and the file is    *)
+(* found again at the next rank (FO-9, FO-10). Only the FileDocsRanked          *)
+(* configurations have either: the others keep their state spaces.             *)
+(*                                                                           *)
 (* The trap it closes (ED-6): a receiver whose admitted set is already known   *)
 (* (root and G read) drops a sync for a file document whose node it has not   *)
 (* read yet (AH-2, #not-admitted, spec §9.4). The sender's first message for a *)
@@ -62,7 +74,20 @@ CONSTANTS A, B, C,      \* the devices (B always; C in the three-device configur
 ASSUME A \in Devs /\ B \in Devs /\ Devs \subseteq {A, B, C}
 ASSUME DiscDevs \cup OptOutDevs \cup ResyncDevs \cup CrashDevs \cup RemoveDevs \cup FolderDevs \subseteq Devs
 Links == {l \in Devs \X Devs : l[1] # l[2] /\ (LinkAB \/ {l[1], l[2]} # {A, B})}   \* <<sender, receiver>>
-Paths == {P, P2, P3}
+\* FM1c-2a1. Definitions, not constants, so that the configurations written before stay as they are:
+\* FileDocsRanked.cfg sets them (OneRename, AtMoved, RanksTwo). MaxRank: the ranks the model has; MovedPaths:
+\* the path a node was renamed to; Moved: whether the node of I1 was renamed there, every device knowing it.
+MaxRank == 1
+MovedPaths == {}
+Moved == FALSE
+RanksTwo == 2
+AtMoved == {"q"}
+OneRename == TRUE
+\* A rename during the run: who may rename the node at P (once), and the path it goes to.
+RenameDevs == {}
+LatePaths == {}
+OnlyB == {B}
+Paths == {P, P2, P3} \cup MovedPaths \cup LatePaths
 
 \* Atoms: <<kind, owner, n>>, one shape so that TLC compares them.
 I1x == <<"i", AF, 1>>
@@ -85,7 +110,8 @@ GenTexts == InitTexts \cup {InitText(d) \cup {OutAtom(d, 1)} : d \in OutDevs \ca
 
 \* A change: actor, seq, the atoms it adds, and whether its deps are [] (a root).
 MaxSeq == MaxEdits + MaxOut + 2
-Changes == [a : Devs \cup {AF, Z}, s : 1..MaxSeq, x : SUBSET Atoms, root : BOOLEAN]
+\* k is the genesis's rank (FO-1: the key `salt`, absent for 1); 0 on every other change.
+Changes == [a : Devs \cup {AF, Z}, s : 1..MaxSeq, x : SUBSET Atoms, root : BOOLEAN, k : 0..MaxRank]
 
 \* ED-1: the genesis of the file whose text is t, as device d builds it. Its
 \* documentId is the hash of this change: the record itself stands for it.
@@ -93,12 +119,17 @@ Changes == [a : Devs \cup {AF, Z}, s : 1..MaxSeq, x : SUBSET Atoms, root : BOOLE
 \* configuration a text lives at one path only, so it would never tell two
 \* documents apart (README, FileDocs, « Abstracted »).
 GenActor(d) == AF
-Gen(d, t) == [a |-> GenActor(d), s |-> 1, x |-> t, root |-> TRUE]
-Files == {Gen(d, t) : d \in Devs, t \in GenTexts}
+GenAt(d, t, r) == [a |-> GenActor(d), s |-> 1, x |-> t, root |-> TRUE, k |-> r]
+Files == {GenAt(d, t, r) : d \in Devs, t \in GenTexts, r \in 1..MaxRank}
+\* FM1c-2a1: the nodes renamed before the run, first found at P with the text I1.
+MovedAtStart == IF Moved THEN {GenAt(A, {I1x}, 1)} ELSE {}
+MovedText == UNION {f.x : f \in MovedAtStart}
+MovedAt == CHOOSE q \in MovedPaths : TRUE
+LateAt == CHOOSE q \in LatePaths : TRUE
 \* A documentId no node names (Z fabricates it), and a rival genesis of a real file.
-Y == [a |-> Z, s |-> 1, x |-> {YAtom}, root |-> TRUE]
-Rival == [a |-> Z, s |-> 1, x |-> {RivalAtom}, root |-> TRUE]
-Victim == Gen(A, {I1x})
+Y == [a |-> Z, s |-> 1, x |-> {YAtom}, root |-> TRUE, k |-> 1]
+Rival == [a |-> Z, s |-> 1, x |-> {RivalAtom}, root |-> TRUE, k |-> 1]
+Victim == GenAt(A, {I1x}, 1)
 DocIds == Files \cup {Y}
 \* ED-13 scope: every run stays within the bounds (256 published text nodes; 8 Mi
 \* characters, sizes being abstract here: an atom is any amount of text). Past a
@@ -121,7 +152,8 @@ ClaimStates == {"none", "pending", "written", "settled", "retired"}
 InFlight == {"pending", "written"}
 \* Ghost events, for the invariants and witnesses below.
 Events == {"atnode", "refowned", "refopt", "resurrect", "resumed", "rmsettle", "resynced", "resyncaside",
-           "readopted", "optrace", "released", "rmnew"}
+           "readopted", "optrace", "released", "rmnew", "lostclaim", "rankresumed",
+           "takenfor", "taken", "followed"}
 
 VARIABLES
   disk,    \* disk[d][q]: the person's file at q on device d
@@ -141,6 +173,7 @@ VARIABLES
   lk,      \* lk[l][f]: l[1]'s sync session for f with l[2]: "idle", "wait" (sent, not heard), "open"
   hh,      \* hh[l][f]: the heads l[1] sent l[2] in its last message for f
   nEd, nOut, forges,                     \* bounded, unfair events
+  mv,      \* mv[d]: the nodes d's G shows renamed during the run (FM1c-2a1)
   got,     \* ghost: got[d] = documents d accepted from a peer
   wrote,   \* ghost: wrote[d] = nodes d wrote in G
   drop, ren, cfail, rival,               \* ghosts for the witnesses
@@ -169,7 +202,7 @@ VARIABLES
 pv == <<disk, own, rec, at, mine, told>>
 dv == <<doc, G, sync, opened, read, stage>>
 syncState == <<lk, hh>>
-cnt == <<nEd, nOut, forges>>
+cnt == <<nEd, nOut, forges, mv>>
 ghosts == <<got, wrote, drop, ren, cfail, rival>>
 xv == <<rd, div, kept, took, disc, shr, rmade>>
 oo == <<optout, priv>>
@@ -198,6 +231,7 @@ TypeOK ==
   /\ lk \in [Links -> [Files -> {"idle", "wait", "open"}]]
   /\ hh \in [Links -> [Files -> SUBSET Changes]]
   /\ nEd \in [Devs -> 0..MaxEdits] /\ nOut \in [Devs -> 0..MaxOut] /\ forges \in 0..MaxForge
+  /\ mv \in [Devs -> SUBSET Files]
   /\ got \in [Devs -> SUBSET DocIds] /\ wrote \in [Devs -> SUBSET Files]
   /\ {drop, ren, cfail, rival} \subseteq BOOLEAN
   /\ rd \subseteq Devs
@@ -213,15 +247,16 @@ TypeOK ==
 
 Init ==
   /\ disk = [d \in Devs |-> [q \in Paths |->
-               IF q = P /\ InitText(d) # {} THEN File(InitText(d)) ELSE Absent]]
-  /\ own = [d \in Devs |-> [q \in Paths |-> FALSE]]
-  /\ rec = [d \in Devs |-> [q \in Paths |-> Absent]]
-  /\ at = [d \in Devs |-> [f \in Files |-> NoPath]]
+               IF q = P /\ InitText(d) # {} THEN File(InitText(d))
+               ELSE IF q \in MovedPaths THEN File(MovedText) ELSE Absent]]
+  /\ own = [d \in Devs |-> [q \in Paths |-> q \in MovedPaths]]
+  /\ rec = [d \in Devs |-> [q \in Paths |-> IF q \in MovedPaths THEN File(MovedText) ELSE Absent]]
+  /\ at = [d \in Devs |-> [f \in Files |-> IF f \in MovedAtStart THEN MovedAt ELSE NoPath]]
   /\ mine = [d \in Devs |-> {}]
   /\ told = [d \in Devs |-> FALSE]
-  /\ doc = [d \in Devs |-> [f \in DocIds |-> {}]]
-  /\ G = [d \in Devs |-> {}]
-  /\ sync = [d \in Devs |-> {}]
+  /\ doc = [d \in Devs |-> [f \in DocIds |-> IF f \in MovedAtStart THEN {f} ELSE {}]]
+  /\ G = [d \in Devs |-> MovedAtStart]
+  /\ sync = [d \in Devs |-> MovedAtStart]
   /\ opened = [d \in Devs |-> {}]
   /\ read = [d \in Devs |-> {}]
   /\ stage = [d \in Devs |-> "idle"]
@@ -229,6 +264,7 @@ Init ==
   /\ zchan = <<>>
   /\ lk = PerDoc("idle") /\ hh = PerDoc({})
   /\ nEd = [d \in Devs |-> 0] /\ nOut = [d \in Devs |-> 0] /\ forges = 0
+  /\ mv = [d \in Devs |-> {}]
   /\ got = [d \in Devs |-> {}] /\ wrote = [d \in Devs |-> {}]
   /\ drop = FALSE /\ ren = FALSE /\ cfail = FALSE /\ rival = FALSE
   /\ rd = Readers
@@ -254,9 +290,34 @@ Apply(S, cs) == S \cup {c \in cs : ~Clash(S, c)}
 
 \* ED-1: a change after the genesis carries the device's own actor.
 EdActor(d) == d
-NewChange(d, S, xs) == [a |-> EdActor(d), s |-> NextSeq(S, EdActor(d)), x |-> xs, root |-> FALSE]
+NewChange(d, S, xs) == [a |-> EdActor(d), s |-> NextSeq(S, EdActor(d)), x |-> xs, root |-> FALSE, k |-> 0]
 \* B1 (ED-8, ED-15): what the disk holds beyond the document becomes a change of d.
 MergeIn(d, S, t) == IF t \subseteq Text(S) THEN S ELSE S \cup {NewChange(d, S, t \ Text(S))}
+
+\* FO-2 (FM1c-2a1): the rank of the file found at P holding t, the one helper of discovery, opening, the
+\* bounds and resumption: the smallest whose genesis no node of d's G now elsewhere has.
+Away(d) == MovedAtStart \cup mv[d]
+Elsewhere(d, t, r) == GenAt(d, t, r) \in G[d] \cap Away(d)
+RankOf(d, t) == IF \E r \in 1..MaxRank : ~Elsewhere(d, t, r)
+                THEN CHOOSE r \in 1..MaxRank : /\ ~Elsewhere(d, t, r)
+                                               /\ \A j \in 1..(r - 1) : Elsewhere(d, t, j)
+                ELSE MaxRank
+Gen(d, t) == GenAt(d, t, RankOf(d, t))
+\* FO-4: what opening takes a file at P holding t for, and what is adopted in place: the node at this path
+\* (rank by rank, one now elsewhere is another file), never one whose genesis merely has the same bytes.
+AdoptGen(d, t) == Gen(d, t)
+\* FO-7: the ranks a resumption computes again, in order, until one gives the claimed document.
+RanksTried == 1..MaxRank
+\* FO-10: right before the node is written, and at each resumption, the claimed document is judged again: G has its
+\* node elsewhere, and this device did not write it: another file's.
+TakenAway(d, f) == f \in G[d] \cap mv[d] /\ f \notin wrote[d]
+JudgedAgain(d, f) == TakenAway(d, f)
+\* FO-4, FO-9: an open file whose document became the node of another path is never claimed for it.
+ClaimsHere(d, f) == f \notin mv[d]
+\* FO-9: what she typed stays in that document, which her view follows; it never goes back to the file.
+FollowKeeps == TRUE
+\* FO-3, FO-7: a resumption out of time leaves the claim pending, for the next pass; it never ends it.
+TimeoutEnds == FALSE
 
 \* What other devices hold: their disks and every document anywhere.
 AllDocText == UNION {Text(doc[x][f]) : x \in Devs, f \in Files}
@@ -356,7 +417,7 @@ NotRemoved(d, q) == Gen(d, disk[d][q].t) \notin rmk[d] /\ RetiredOK(d, q)
 \* after the pass).
 WriteOK(d, f) == f \notin rmk[d]
 \* FD-1 condition 9: every node's nominal path is P (genesis origin, abstracted).
-NodeAt(d, q) == q = P /\ G[d] # {}
+NodeAt(d, q) == q = P /\ G[d] \ Away(d) # {}
 NoNodeAt(d, q) == ~NodeAt(d, q)
 \* FD-1 condition 2 as the listing shows it: not owned, or projected so recently
 \* that the listing (read without p.mu) may not show the record yet.
@@ -388,16 +449,18 @@ AdoptOK(d, f) == TRUE
 \* the smallest id keeps P.
 TxtRank(t) == IF t = {I1x} THEN 1 ELSE IF t = {I2x} THEN 2 ELSE 3
 ActRank(a) == CASE a = AF -> 0 [] a = A -> 1 [] a = B -> 2 [] OTHER -> 3
-Rank(f) == 10 * TxtRank(f.x) + ActRank(f.a)
+Rank(f) == 100 * f.k + 10 * TxtRank(f.x) + ActRank(f.a)
 Min(S) == CHOOSE f \in S : \A g \in S : Rank(f) <= Rank(g)
 UserFile(d) == disk[d][P].ex /\ ~own[d][P]          \* her own file, not adopted
-OwnHeld(d) == mine[d] # {} \/ UserFile(d)           \* P is her own file
-Keeper(d) == IF mine[d] # {} THEN mine[d] ELSE IF UserFile(d) THEN {} ELSE {Min(G[d])}
+OwnHeld(d) == mine[d] \ mv[d] # {} \/ UserFile(d)           \* P is her own file
+Keeper(d) == IF mine[d] \ mv[d] # {} THEN mine[d] \ mv[d] ELSE IF UserFile(d) THEN {} ELSE {Min(G[d] \ Away(d))}
 \* After « Prendre la leur » her document goes to P3 and the other node to P.
 \* FD-6 (decision 3): never at a path this device's opt-out store covers (her
 \* opted-out file may be gone a moment, or kept elsewhere): the suffixed name.
 Want(d, f) ==
-  IF took[d] THEN (IF f \in mine[d] THEN P3 ELSE P)
+  IF f \in MovedAtStart THEN MovedAt
+  ELSE IF f \in mv[d] THEN LateAt
+  ELSE IF took[d] THEN (IF f \in mine[d] THEN P3 ELSE P)
   ELSE IF f \in Keeper(d) /\ TreeAvoids(d, P) THEN P
   ELSE IF TreeAvoids(d, P2) THEN P2
   ELSE NoPath
@@ -408,7 +471,7 @@ Tell(d, q) == q = P2 /\ OwnHeld(d)
 \* ED-15, plan §3.2: her unadopted file at P whose bytes are f's genesis is f
 \* itself (same path, same bytes): it is adopted in place, never suffixed.
 \* FD-6 (ADR 0050, the one exception): never when this device opted P out.
-InPlace(d, f) == UserFile(d) /\ P \notin optout[d] /\ Gen(d, disk[d][P].t) = f
+InPlace(d, f) == UserFile(d) /\ P \notin optout[d] /\ AdoptGen(d, disk[d][P].t) = f
 
 ------------------------------------------------------------------------------
 \* Automerge sync of file documents, reduced to what ED-6 depends on. The full
@@ -494,7 +557,7 @@ Forge ==
                [d |-> Y, heads |-> {Y}, chg |-> {Y}]} :
        zchan' = Append(zchan, m)
   /\ forges' = forges + 1
-  /\ UNCHANGED <<pv, dv, chan, syncState, nEd, nOut, ghosts, xv, fv>>
+  /\ UNCHANGED <<pv, dv, chan, syncState, nEd, nOut, mv, ghosts, xv, fv>>
 
 \* The index G: always admitted, its own sync converges (AdmissionHold, SyncOrder);
 \* here a node read by s eventually reaches r, in any order with file frames.
@@ -505,10 +568,12 @@ Forge ==
 \* is admitted already, so one step stands for both.
 Pull(r, new) == IF PullOnGrowth THEN sync' = [sync EXCEPT ![r] = @ \cup new] ELSE UNCHANGED sync
 Gossip(s, r) ==
-  /\ ~(G[s] \subseteq G[r])
+  /\ ~(G[s] \subseteq G[r] /\ mv[s] \subseteq mv[r])
   /\ G' = [G EXCEPT ![r] = @ \cup G[s]]
+  /\ mv' = [mv EXCEPT ![r] = @ \cup mv[s]]
   /\ Pull(r, G[s] \ G[r])
-  /\ UNCHANGED <<pv, doc, opened, read, stage, chan, zchan, syncState, cnt, ghosts, xv, oo, fx, ps, pq, stale>>
+  /\ UNCHANGED <<pv, doc, opened, read, stage, chan, zchan, syncState, nEd, nOut, forges, ghosts, xv, oo, fx, ps, pq,
+                 stale>>
 
 ------------------------------------------------------------------------------
 \* The person and her disk.
@@ -527,8 +592,8 @@ OpenFile(d) ==
   /\ opened[d] = {}
   /\ UserFile(d) /\ ViewDoc(d)
   /\ disk[d][P].t \in InitTexts
-  /\ Import(d, Gen(d, disk[d][P].t))
-  /\ OnOpen(d, Gen(d, disk[d][P].t))
+  /\ Import(d, AdoptGen(d, disk[d][P].t))
+  /\ OnOpen(d, AdoptGen(d, disk[d][P].t))
   /\ UNCHANGED <<pv, stage, chan, zchan, syncState, cnt, got, drop, ren, cfail, rival, xv, oo, fx, ps, stale>>
 
 \* ED-15, plan §3.6: a node arrives naming her own unchanged file (same path,
@@ -554,7 +619,7 @@ Edit(d) ==
        /\ priv' = IF opened[d] = {f} /\ pq[d] \in optout[d]
                   THEN [priv EXCEPT ![d] = @ \cup {EditAtom(d, nEd[d] + 1)}] ELSE priv
   /\ nEd' = [nEd EXCEPT ![d] = @ + 1]
-  /\ UNCHANGED <<pv, G, sync, opened, read, chan, zchan, syncState, nOut, forges, ghosts, xv,
+  /\ UNCHANGED <<pv, G, sync, opened, read, chan, zchan, syncState, nOut, forges, mv, ghosts, xv,
                  optout, fx, ps, pq, stale>>
 
 \* The person edits a file outside the app: an owned path, her opened file, or (a
@@ -571,7 +636,7 @@ OutsideEdit(d) ==
        /\ due' = IF d \in DiscDevs /\ ~own[d][q] /\ MetaListed THEN [due EXCEPT ![d] = @ \cup {q}] ELSE due
        /\ priv' = IF q \in optout[d] THEN [priv EXCEPT ![d] = @ \cup {OutAtom(d, nOut[d] + 1)}] ELSE priv
   /\ nOut' = [nOut EXCEPT ![d] = @ + 1]
-  /\ UNCHANGED <<own, rec, at, mine, told, dv, chan, zchan, syncState, nEd, forges, ghosts, xv,
+  /\ UNCHANGED <<own, rec, at, mine, told, dv, chan, zchan, syncState, nEd, forges, mv, ghosts, xv,
                  optout, fx, rmk, rel, pq, stale>>
 
 ------------------------------------------------------------------------------
@@ -609,7 +674,7 @@ Claim(d) ==
          o == at[d][f]     \* where f is bound already: suffixed while P was opted out (FD-6), or nowhere
          moved == o \in Paths /\ o # q IN
      \* a first change, or an adoption in place (never of an opted-out file, FD-6)
-     /\ stage[d] = "claim" \/ (f \in G[d] /\ OptOutSeen(d, q))
+     /\ stage[d] = "claim" \/ (f \in G[d] /\ OptOutSeen(d, q) /\ ClaimsHere(d, f))
      \* the suffixed copy goes only under ED-7's hash check (an outside edit is merged first)
      /\ moved => disk[d][o] = rec[d][o]
      /\ IF ~OptOutOK(d, q) \/ ~disk[d][q].ex \/ (stage[d] = "claim" /\ ~RetiredOK(d, q)) THEN
@@ -621,7 +686,8 @@ Claim(d) ==
           /\ rec' = IF moved THEN [rec EXCEPT ![d][q] = disk[d][q], ![d][o] = Absent]
                   ELSE [rec EXCEPT ![d][q] = disk[d][q]]
           /\ disk' = IF moved THEN [disk EXCEPT ![d][o] = Absent] ELSE disk
-          /\ ev' = IF moved THEN ev \cup {"readopted"} ELSE ev
+          /\ ev' = ev \cup (IF moved THEN {"readopted"} ELSE {})
+                      \cup (IF stage[d] # "claim" /\ TakenAway(d, f) THEN {"takenfor"} ELSE {})
           /\ at' = [at EXCEPT ![d][f] = q]
           /\ mine' = [mine EXCEPT ![d] = {f}]
           /\ stage' = [stage EXCEPT ![d] = IF @ = "claim" THEN "node" ELSE @]
@@ -715,6 +781,22 @@ Settle(d, f) ==
 \* never wrote (refused at the write: a removal it learnt during the claim), or
 \* may not have (a crash after the mark), is retired: her file stays.
 ReleaseOK(w) == w
+\* FO-10, SettleClaim's outcome « pris »: Go stops owning the path and keeps no record of it (nothing « retired »),
+\* touches no file, and the pass looks at the path again (Listed). What she typed stays in the document, the
+\* other node's now, which her view follows.
+EndTaken(d, q, f) ==
+  /\ own' = [own EXCEPT ![d][q] = FALSE]
+  /\ rec' = [rec EXCEPT ![d][q] = Absent]
+  /\ cl' = [cl EXCEPT ![d][q] = "none"]
+  /\ at' = [at EXCEPT ![d][f] = NoPath]
+  /\ mine' = [mine EXCEPT ![d] = @ \ {f}]
+  /\ opened' = [opened EXCEPT ![d] = {}]
+  /\ stage' = [stage EXCEPT ![d] = "idle"]
+  /\ read' = [read EXCEPT ![d] = {}]
+  /\ pq' = [pq EXCEPT ![d] = P]
+  /\ due' = IF d \in DiscDevs THEN [due EXCEPT ![d] = @ \cup {q}] ELSE due
+  /\ ev' = ev \cup {"taken"}
+  /\ UNCHANGED <<disk, doc, rel>>
 EndClaim(d, q, f, w) ==
   /\ own' = [own EXCEPT ![d][q] = FALSE]
   /\ at' = [at EXCEPT ![d][f] = NoPath]
@@ -733,7 +815,8 @@ EndClaim(d, q, f, w) ==
        /\ UNCHANGED doc
      ELSE
        /\ cl' = [cl EXCEPT ![d][q] = "retired"]
-       /\ ev' = ev \cup {"rmsettle"}
+       \* FO-7: a claim whose node was never written nor removed is her unshared file: ending it hides it
+       /\ ev' = ev \cup {"rmsettle"} \cup (IF cl[d][q] = "pending" /\ f \notin rmk[d] THEN {"lostclaim"} ELSE {})
        /\ IF DropsDocs THEN
             LET nd == Flushed(d, q, {f}) IN
             /\ disk' = [disk EXCEPT ![d][q] = nd]
@@ -791,11 +874,14 @@ WriteNode(d) ==
   /\ IF AttestNow THEN NodeDue(d) ELSE stage[d] = "write"
   /\ opened[d] # {}
   /\ LET f == CHOOSE x \in opened[d] : TRUE IN
-     IF WriteOK(d, f) THEN
+     IF at[d][f] # NoPath /\ JudgedAgain(d, f) THEN
+       /\ EndTaken(d, at[d][f], f)
+       /\ UNCHANGED <<told, G, sync, wrote>>
+     ELSE IF WriteOK(d, f) THEN
        /\ G' = [G EXCEPT ![d] = @ \cup {f}]
        /\ wrote' = [wrote EXCEPT ![d] = @ \cup {f}]
        /\ sync' = [sync EXCEPT ![d] = @ \cup {f}]
-       /\ ev' = IF f \in gone THEN ev \cup {"resurrect"} ELSE ev
+       /\ ev' = ev \cup (IF f \in gone THEN {"resurrect"} ELSE {}) \cup (IF TakenAway(d, f) THEN {"takenfor"} ELSE {})
        /\ cl' = IF AttestNow /\ stage[d] = "node" THEN Settle(d, f) ELSE cl
        /\ stage' = [stage EXCEPT ![d] = IF AttestNow THEN (IF @ = "node" THEN "idle" ELSE @) ELSE "attest"]
        /\ UNCHANGED <<pv, doc, opened, read, due, rel, pq>>
@@ -829,17 +915,34 @@ Resume(d) ==
   /\ stage[d] = "idle" /\ opened[d] = {}
   /\ \E q \in Paths, f \in Files :
        /\ ResumeOK(d, q) /\ own[d][q] /\ at[d][f] = q
-       /\ IF f \in G[d] \/ NodeWritable(d, q) THEN
+       /\ IF JudgedAgain(d, f) THEN
+            /\ EndTaken(d, q, f)
+            /\ UNCHANGED told
+          ELSE IF f \in G[d] \/ (NodeWritable(d, q) /\ f.k \in RanksTried) THEN
             /\ opened' = [opened EXCEPT ![d] = {f}]
             /\ read' = [read EXCEPT ![d] = rec[d][q].t]
             /\ pq' = [pq EXCEPT ![d] = q]
             /\ stage' = [stage EXCEPT ![d] = IF f \in G[d] THEN "attest" ELSE "node"]
-            /\ ev' = ev \cup {"resumed"}
+            /\ ev' = ev \cup {"resumed"} \cup (IF f.k > 1 /\ f \notin G[d] THEN {"rankresumed"} ELSE {})
+                       \cup (IF TakenAway(d, f) THEN {"takenfor"} ELSE {})
             /\ UNCHANGED <<pv, doc, cl, due, rel>>
           ELSE
             /\ EndClaim(d, q, f, FALSE)
             /\ UNCHANGED told
   /\ UNCHANGED <<G, sync, chan, zchan, syncState, cnt, ghosts, xv, oo, gone, hg, found, nCr, rmk, stale, exc>>
+
+\* FO-3, FO-7 (FM1c-2a1): the ranks of a claimed text are computed again within the pass's time; out of it, the
+\* claim stays as it is (nothing changes) and the next pass goes on. Resume, weakly fair, stands for that pass.
+ResumeTimeout(d) ==
+  /\ CanWrite(d)
+  /\ stage[d] = "idle" /\ opened[d] = {}
+  /\ \E q \in Paths, f \in Files :
+       /\ f.k > 1 /\ f \notin G[d]
+       /\ ResumeOK(d, q) /\ own[d][q] /\ at[d][f] = q /\ NodeWritable(d, q)
+       /\ IF TimeoutEnds THEN /\ EndClaim(d, q, f, FALSE)
+                               /\ UNCHANGED <<told, G, sync, chan, zchan, syncState, cnt, ghosts, xv, oo, gone, hg,
+                                              found, nCr, rmk, stale, exc>>
+          ELSE UNCHANGED vars
 
 \* FD-4 (review round 2): after a crash, the webview takes up each unpublished
 \* document of her file that holds keystrokes (no claim of it reached Go, so
@@ -1024,6 +1127,49 @@ Rename(d, g) ==
   /\ due' = IF d \in DiscDevs THEN [due EXCEPT ![d] = @ \cup {P2}] ELSE due
   /\ UNCHANGED <<mine, told, dv, chan, zchan, syncState, cnt, got, wrote, drop, cfail, rival, xv, oo, fx, rmk, rel, pq>>
 
+\* FM1c-2a1: a rename during the run (FM1c-3's gesture), once: the node at P goes to LateAt, in d's G first; the
+\* other devices learn it with G (Gossip), together with the node or after it.
+MoveNode(d, f) ==
+  /\ d \in RenameDevs /\ mv[d] = {}
+  /\ f \in G[d] /\ at[d][f] = P /\ cl[d][P] \notin InFlight
+  /\ mv' = [mv EXCEPT ![d] = {f}]
+  /\ UNCHANGED <<pv, dv, chan, zchan, syncState, nEd, nOut, forges, ghosts, xv, fv>>
+\* ... and Go moves the node's file there, with its record, on each device where it holds P. The freed path and the
+\* new one are looked at by a pass (FD-3).
+MoveCopy(d, f) ==
+  /\ f \in mv[d] /\ at[d][f] = P /\ cl[d][P] \notin InFlight
+  /\ stage[d] = "idle" \/ opened[d] # {f}
+  /\ ~disk[d][LateAt].ex /\ ~own[d][LateAt]
+  /\ disk[d][P] = rec[d][P]
+  /\ disk' = [disk EXCEPT ![d][LateAt] = disk[d][P], ![d][P] = Absent]
+  /\ rec' = [rec EXCEPT ![d][LateAt] = rec[d][P], ![d][P] = Absent]
+  /\ own' = [own EXCEPT ![d][LateAt] = TRUE, ![d][P] = FALSE]
+  /\ cl' = [cl EXCEPT ![d][LateAt] = cl[d][P], ![d][P] = "none"]
+  /\ at' = [at EXCEPT ![d][f] = LateAt]
+  /\ mine' = [mine EXCEPT ![d] = @ \ {f}]
+  /\ opened' = [opened EXCEPT ![d] = IF @ = {f} THEN {} ELSE @]
+  /\ stale' = IF d \in DiscDevs THEN [stale EXCEPT ![d] = @ \cup {LateAt}] ELSE stale
+  /\ due' = IF d \in DiscDevs THEN [due EXCEPT ![d] = @ \cup {P, LateAt}] ELSE due
+  /\ UNCHANGED <<told, doc, G, sync, read, stage, chan, zchan, syncState, cnt, ghosts, xv, oo, gone, hg, found, nCr,
+                 ev, exc, rmk, rel, pq>>
+\* FO-9: her view of a file not shared yet, or about to be, whose document became the node of another path: it follows
+\* that node (whose own file is Bind's), what she typed with it; the file at P is hers, unopened, for the next pass.
+Follow(d) ==
+  /\ stage[d] \in {"idle", "claim", "fclaim"}
+  /\ \E f \in opened[d] :
+       /\ f \in G[d] \cap mv[d] /\ at[d][f] = NoPath
+       /\ IF FollowKeeps THEN UNCHANGED <<disk, doc>>
+          ELSE /\ disk' = [disk EXCEPT ![d][pq[d]] = Flushed(d, pq[d], {f})]
+               /\ doc' = [doc EXCEPT ![d][f] = {c \in @ : c.a # d}]
+  /\ opened' = [opened EXCEPT ![d] = {}]
+  /\ stage' = [stage EXCEPT ![d] = "idle"]
+  /\ read' = [read EXCEPT ![d] = {}]
+  /\ pq' = [pq EXCEPT ![d] = P]
+  /\ due' = IF d \in DiscDevs THEN [due EXCEPT ![d] = @ \cup {pq[d]}] ELSE due
+  /\ ev' = ev \cup {"followed"}
+  /\ UNCHANGED <<own, rec, at, mine, told, G, sync, chan, zchan, syncState, cnt, ghosts, xv, oo, cl, gone, hg, found,
+                 nCr, exc, rmk, rel, stale>>
+
 \* ED-7: the projection writes the document's text to its owned path.
 Project(d, f) ==
   /\ at[d][f] # NoPath
@@ -1059,7 +1205,7 @@ ReaderOutside(d) ==
        /\ div' = [div EXCEPT ![d][q] = TRUE]
   /\ nOut' = [nOut EXCEPT ![d] = @ + 1]
   /\ rmade' = [rmade EXCEPT ![d] = @ \cup {OutAtom(d, nOut[d] + 1)}]
-  /\ UNCHANGED <<own, rec, at, mine, told, dv, chan, zchan, syncState, nEd, forges, ghosts,
+  /\ UNCHANGED <<own, rec, at, mine, told, dv, chan, zchan, syncState, nEd, forges, mv, ghosts,
                  rd, kept, took, disc, shr, fv>>
 
 \* « Restaurer la version partagée »: her edit is acknowledged and dropped by her
@@ -1170,10 +1316,12 @@ Next ==
   \/ \E d \in Devs :
        \/ OpenFile(d) \/ Adopt(d) \/ Edit(d) \/ OutsideEdit(d) \/ Claim(d) \/ WriteNode(d)
        \/ ReaderOutside(d) \/ Promote(d) \/ TakeTheirs(d) \/ TakeTheirsLocal(d)
-       \/ ClaimFree(d) \/ Mark(d) \/ Attest(d) \/ Resume(d) \/ Recover(d) \/ Crash(d) \/ Unbind(d) \/ ListRefresh(d)
+       \/ ClaimFree(d) \/ Mark(d) \/ Attest(d) \/ Resume(d) \/ ResumeTimeout(d)
+       \/ Recover(d) \/ Crash(d) \/ Unbind(d) \/ ListRefresh(d) \/ Follow(d)
        \/ \E q \in Paths : Discover(d, q) \/ OptOut(d, q) \/ DeleteOwn(d, q) \/ Resync(d, q)
        \/ \E f \in Files : Bind(d, f) \/ Rename(d, f) \/ Project(d, f) \/ Merge(d, f)
                           \/ Restore(d, f) \/ Keep(d, f) \/ Share(d, f) \/ Remove(d, f)
+                          \/ MoveNode(d, f) \/ MoveCopy(d, f)
 
 \* Opening, edits, outside edits, forgeries, promotion, « Prendre la leur »,
 \* sharing a kept file, opting out, deleting an opted-out file, resyncing,
@@ -1189,10 +1337,10 @@ Fair ==
   /\ \A d \in Devs : WF_vars(Adopt(d)) /\ WF_vars(Claim(d)) /\ WF_vars(WriteNode(d))
                      /\ WF_vars(ClaimFree(d)) /\ WF_vars(Mark(d)) /\ WF_vars(Attest(d)) /\ WF_vars(Resume(d))
                      /\ WF_vars(Recover(d))
-                     /\ WF_vars(Unbind(d)) /\ WF_vars(ListRefresh(d))
+                     /\ WF_vars(Unbind(d)) /\ WF_vars(ListRefresh(d)) /\ WF_vars(Follow(d))
   /\ \A d \in Devs, q \in Paths : WF_vars(Discover(d, q))
   /\ \A d \in Devs, f \in Files :
-       WF_vars(Bind(d, f)) /\ WF_vars(Rename(d, f))
+       WF_vars(Bind(d, f)) /\ WF_vars(Rename(d, f)) /\ WF_vars(MoveCopy(d, f))
        /\ WF_vars(Project(d, f)) /\ WF_vars(Merge(d, f)) /\ WF_vars(Decide(d, f))
 
 Spec == Init /\ [][Next]_vars /\ Fair
@@ -1222,11 +1370,38 @@ AnchorOnly == \A d \in Devs, f \in Files : \A c \in doc[d][f] : c.root => c = f
 \* someone changed or a writer discovered, and no device announces a document
 \* it has not published or admitted (or that was removed after it sent the frame).
 OpenSharesNothing ==
-  /\ \A f \in Published : Edited(f) \/ f \in UNION {found[d] : d \in Devs}
+  /\ \A f \in Published \ MovedAtStart : Edited(f) \/ f \in UNION {found[d] : d \in Devs}
   /\ \A l \in Links : \A i \in 1..Len(chan[l]) : chan[l][i].d \in G[l[1]] \cup gone
 
-\* ED-1, plan §5 « adoption is deterministic »: one document per (path, content).
-OneDocPerFile == \A f, g \in Published : f.x = g.x => f = g
+\* ED-1, plan §5 « adoption is deterministic »: one document per (path, content, rank); the rank is above 1
+\* only for a file found where a renamed one was (FO-2), which every device that knows the rename ranks alike.
+OneDocPerFile ==
+  /\ \A f, g \in Published : (f.x = g.x /\ f.k = g.k) => f = g
+  /\ \A f, g \in Published \ (MovedAtStart \cup UNION {mv[d] : d \in Devs}) : f.x = g.x => f = g
+
+\* FO-2, FO-4 (FM1c-2a1, the exit criterion): a file found with the bytes and the first path of a renamed node
+\* never becomes that node, and the renamed node's own file stays where it is.
+MovedStays ==
+  \A d \in Devs, f \in MovedAtStart \ gone :
+    /\ f \notin mine[d] /\ at[d][f] = MovedAt
+    /\ disk[d][MovedAt].ex
+
+\* FO-7 (FM1c-2a1): a claim whose node was never written, and that no removal ended, is never retired: her
+\* unchanged file would stay unshared for good, said « retiré du projet ».
+PendingNeverRetired == "lostclaim" \notin ev
+
+\* FO-4, FO-10 (FM1c-2a1): a file of hers is never claimed, attested nor resumed for the node of another path that
+\* another device wrote.
+NeverTakenFor == "takenfor" \notin ev
+\* FO-9 (FM1c-2a1): what she types stays in a document, unless a claim ended with no node (« rmsettle », FD-4: it then
+\* goes back to her file, NoClobber). For configurations without an opt-out.
+TypedStays == "rmsettle" \in ev \/ \A d \in Devs : \A k \in 1..nEd[d] : EditAtom(d, k) \in InDocs(d)
+\* FO-9, FO-10: at rest, a renamed node is at its new path on every device, and no file is left at P unshared
+\* (as in Settled, one whose bytes are out of the model's reach, GenTexts, or that FD-4 retired is not asked for).
+RenamedApart ==
+  <>[](\A d \in Devs : \A f \in mv[d] :
+         /\ at[d][f] = LateAt /\ f \notin mine[d]
+         /\ (disk[d][P].t \in GenTexts /\ cl[d][P] # "retired") => \E g \in G[d] \ mv[d] : at[d][g] = P)
 
 \* ED-1: the genesis actor never writes again, so no two changes of a document
 \* share an (actor, seq): Automerge would refuse one of them, its bytes lost.
@@ -1235,7 +1410,7 @@ UniqueSeq ==
 
 \* ED-3: a node in G was written only by a device that claimed the file (a
 \* removal ends that claim).
-PublishedIsClaimed == \A d \in Devs : wrote[d] \subseteq mine[d] \cup gone
+PublishedIsClaimed == \A d \in Devs : wrote[d] \subseteq mine[d] \cup mv[d] \cup gone
 
 \* ED-7, ED-8, ED-15 (plan §5 « no write clobbers an unacknowledged outside
 \* edit », « no content is lost »): what d's person wrote is on her disk or in
@@ -1383,6 +1558,12 @@ NoOptOutRefused == "refopt" \notin ev
 NoOwnedRefused == "refowned" \notin ev
 \* FD-4: a crash between the steps, and the pending claim resumed.
 NoResumed == "resumed" \notin ev
+\* FO-2 (FM1c-2a1): a file found where a renamed one was, published at rank 2; its claim cut before the node, resumed.
+NoRankedPublished == ~\E d \in Devs : \E f \in G[d] : f.k > 1
+NoRankedResumed == "rankresumed" \notin ev
+\* FO-9, FO-10: her view followed a node renamed during the run, with what she had typed; a claim ended « pris ».
+NoFollowedTyped == ~("followed" \in ev /\ \E d \in EditDevs : nEd[d] > 0)
+NoTakenEnd == "taken" \notin ev
 \* FD-6, FD-8 (round 2, item 2): a node her folder rule leaves with no name on d.
 NoHidden == ~\E d \in Devs, f \in Files : f \in G[d] /\ at[d][f] = NoPath /\ Want(d, f) = NoPath
 \* FD-4, G4: a removal released a path Go owned.

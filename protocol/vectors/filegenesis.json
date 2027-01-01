@@ -74,6 +74,133 @@
       }
     },
     {
+      "id": "FILE-GENESIS-4",
+      "status": "proposed",
+      "enforce": "step-8",
+      "description": "FO-1 : le fichier de FILE-GENESIS-1 au rang 2, puis au rang 257 (la borne de FO-3) : salt après origin, en décimal ; un autre document et un autre nœud à chaque rang.",
+      "decoder": "file_genesis",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "path": "data.csv",
+        "text": "a,b\n1,2\n",
+        "salt": "2",
+        "other_salt": "257"
+      },
+      "verdict": "accept",
+      "expect": {
+        "actor_hex": "090bd6ee04a50690d1c3de031c92712c",
+        "change_hex": "856f4a83d11098d9017e0010090bd6ee04a50690d1c3de031c92712c01010000000a010602061106130915153403420456085711700200010800000200010801000200020700000200017e0002060100027f047465787400087e066f726967696e0473616c740108027f040a017f0008167e860116612c620a312c320a646174612e637376320b00",
+        "change_hash": "d11098d9b4728eb6391438877502480925054cb3d48a32ae188b25dc94f3f4bf",
+        "document_id": "3ggQEgT6Y83WdxUvrCTkv2Gkj4Dx",
+        "node_id": "6bba4698ae14332c2b7768c3ef15e4fb",
+        "other": {
+          "actor_hex": "090bd6ee04a50690d1c3de031c92712c",
+          "change_hex": "856f4a83455de9fb0180010010090bd6ee04a50690d1c3de031c92712c01010000000a010602061106130915153403420456085713700200010800000200010801000200020700000200017e0002060100027f047465787400087e066f726967696e0473616c740108027f040a017f0008167e860136612c620a312c320a646174612e6373763235370b00",
+          "change_hash": "455de9fb831ae18b22f0bf4b16ce86f077922a1d9740fc91ff34e8eeedea3547",
+          "document_id": "29eaFszi45Vcphv7h5b4rhHkBuLT",
+          "node_id": "ce7439d242891984db79b31e793eb470"
+        }
+      }
+    },
+    {
+      "id": "FILE-GENESIS-5",
+      "status": "proposed",
+      "enforce": "step-8",
+      "description": "FO-1 : un fichier créé, salé par 128 bits tirés au hasard (ici fixés) : salt de 32 chiffres hexadécimaux minuscules ; deux tirages, deux documents.",
+      "decoder": "file_genesis",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "path": "notes.typ",
+        "text": "",
+        "salt": "00112233445566778899aabbccddeeff",
+        "other_salt": "ffeeddccbbaa99887766554433221100"
+      },
+      "verdict": "accept",
+      "expect": {
+        "actor_hex": "090bd6ee04a50690d1c3de031c92712c",
+        "change_hex": "856f4a83a848870a016c0010090bd6ee04a50690d1c3de031c92712c0101000000061512340142045606572970027d0474657874066f726967696e0473616c74037f0402017d00960186046e6f7465732e74797030303131323233333434353536363737383839396161626263636464656566660300",
+        "change_hash": "a848870a6016da58935b81d8c9a5f4b9856741fbd40189c8adb559831aa52d76",
+        "document_id": "3VmSpWNnQd1Gnfpgdw8FXHfkCvwc",
+        "node_id": "74b6b01d45305d1f934875d39f878cf8",
+        "other": {
+          "actor_hex": "090bd6ee04a50690d1c3de031c92712c",
+          "change_hex": "856f4a83d4976994016c0010090bd6ee04a50690d1c3de031c92712c0101000000061512340142045606572970027d0474657874066f726967696e0473616c74037f0402017d00960186046e6f7465732e74797066666565646463636262616139393838373736363535343433333232313130300300",
+          "change_hash": "d49769945d9fd6b14b8157c8270f5642eab52c25bd574399a82c83742e693d0d",
+          "document_id": "Eg1Y86tLacJSjVKsVGdPe8ikDom",
+          "node_id": "84c28f4b84f0f1395fb222e7b50c8ca0"
+        }
+      }
+    },
+    {
+      "id": "FILE-GENESIS-6",
+      "status": "proposed",
+      "enforce": "step-8",
+      "description": "FO-1 : au rang 1, la clé salt est absente : les octets de FILE-GENESIS-2. Une genèse qui écrirait « 1 » (other) est un autre document, que personne n'écrit et que tout lecteur admet (ED-5).",
+      "decoder": "file_genesis",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "path": "empty.txt",
+        "text": "",
+        "rank": 1,
+        "other_salt": "1"
+      },
+      "verdict": "accept",
+      "expect": {
+        "actor_hex": "090bd6ee04a50690d1c3de031c92712c",
+        "change_hex": "856f4a836f170f3b01440010090bd6ee04a50690d1c3de031c92712c010100000006150d340142035604570970027e0474657874066f726967696e027e04017e009601656d7074792e7478740200",
+        "change_hash": "6f170f3bde9d0e1238c767f3db91d94b1b2a88d74a035fd67b8bf5d4531bfff7",
+        "document_id": "3NE2v9rnSzxB9gjYpkPkTYXQzaTV",
+        "node_id": "ef3b9f77234e405b06094deaab52e06a",
+        "other": {
+          "actor_hex": "090bd6ee04a50690d1c3de031c92712c",
+          "change_hex": "856f4a836332bd0f014c0010090bd6ee04a50690d1c3de031c92712c0101000000061512340142045605570a70027d0474657874066f726967696e0473616c74037f0402017d00960116656d7074792e747874310300",
+          "change_hash": "6332bd0f6eef6898df8e5ef183de9a9af1cde9591d6848f13d8d91f1bbde6fda",
+          "document_id": "3YzCS62JREjxM7pbxRmCLhCzLANB",
+          "node_id": "818783d04a06e9ed6013433b9b83bf7e"
+        }
+      }
+    },
+    {
+      "id": "DIR-NODE-1",
+      "status": "proposed",
+      "enforce": "step-8",
+      "description": "FO-1 : identifiant d'un dossier par rang : 1 donne la forme …/v1, les suivants la forme …/v2 avec le rang en u32 gros-boutiste avant le chemin (UTF-8, sans normalisation).",
+      "decoder": "dir_node_id",
+      "context": {
+        "project_id_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "paths": [
+          "tables",
+          "données/été"
+        ],
+        "ranks": [
+          1,
+          2,
+          3,
+          256,
+          10000
+        ]
+      },
+      "verdict": "accept",
+      "expect": {
+        "node_ids": {
+          "tables": [
+            "bcdeea028525b8b81d8f882c99215246",
+            "157f8ea0ceb3f179af78a93ddb5d779f",
+            "f306aff79bc1074180587677b56e7365",
+            "4787ec0bde23f12d9d266e05526dbfa7",
+            "de59218ed7ab0e0d00c4091e7c907fe8"
+          ],
+          "données/été": [
+            "307e442b1608d5925cd2a78bf6dc0a2c",
+            "4be2ebb4a106db8ac83db34f7160d787",
+            "beea3e46bf2390f5df346b03a35b7794",
+            "800e254c145838b5d2d6a865744de735",
+            "afe984d6962a0366ab1f096365633ea4"
+          ]
+        }
+      }
+    },
+    {
       "id": "G-GENESIS-1",
       "status": "proposed",
       "enforce": "step-8",

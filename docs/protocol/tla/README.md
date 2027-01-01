@@ -3058,6 +3058,61 @@ fixed:
 
 Ninety-four runs (`INKWELL_TLA_ONLY='^FileDocs'`): 20 sound, 1 safety, 47 mutants, 26 witnesses (FM1a: 11 sound, 28 mutants, 13 witnesses), 12 min 16 s here without the cache inside `timeout 900 mise run formal` (2026-12-12, review round 2, through `heavy.sh`, default 2 workers; every other model's verdict reused; TLA shard 2/6), `FileDocsHomonymThree` alone 5 min 38 s (15 235 217 states, 3 015 185 distinct, depth 42: « Prendre la leur » now waits for the claim to settle). The configuration and mutant rows above are from that run.
 
+### FileDocs, block FM1c-2a1 (spec §4.10.3, rules FO-2, FO-3, FO-4, FO-7, FO-9, FO-10)
+
+A node was renamed before the run, every device knowing it, and a file with that node's first bytes is found at its
+first path. `GenAt(d, t, r)` is the genesis at rank `r` (FO-1); `RankOf` is FO-2's one helper; `AdoptGen` is what
+opening and adoption take the file for (FO-4); `RanksTried` the ranks a resumption computes again (FO-7);
+`ResumeTimeout` a resumption out of time, which changes nothing. They are definitions, not constants: every
+configuration written before has `MaxRank` 1 and no renamed node, and keeps its state space.
+
+A rename may also come during the run, once, by the second device (`MoveNode`): the document it published at rank 2 of
+the first path moves to the second one while the first device has the same file open, claims it, or is down. `MoveCopy`
+moves the copies, `Follow` gives the open view to its node with what was typed (FO-9), `JudgedAgain` is FO-10's one
+judgement, at the node's write and at each resumption, and `EndTaken` ends the claim « taken ».
+
+Not covered: two renames during the run; a device that missed the rename of a folder (Vitest F3, `Tree.als`
+`MissedRename`); what the page says of a text that moved (Vitest W1 to W5); a node whose document never arrives (Vitest
+O3 to O5); FO-3's count and time, which the bound tests measure (Vitest B1 to B4).
+
+| Property | Rule | Meaning |
+|---|---|---|
+| `MovedStays` | FO-2, FO-4 | a file found with the bytes and the first path of a renamed node never becomes that node, and that node's own file stays where it is |
+| `PendingNeverRetired` | FO-3, FO-7 | a pending claim whose node was neither written nor removed is never ended: her file is never « retiré du projet » for having a rank, or for a search out of time |
+| `NeverTakenFor` | FO-10 | a claim is never attested as a node that is elsewhere and that another device made |
+| `TypedStays` | FO-9 | what she typed in a file not shared stays in the document it was typed in, once a node shows it under another name |
+| `RenamedApart` | FO-9, FO-2 | the file left at the old path keeps its bytes and is published again, as a node of its own |
+| `OneDocPerFile` (changed) | ED-1, FO-1 | one published document per (path, content, rank); among files not renamed, per (path, content) |
+
+| Configuration | Result (TLC 2 workers) |
+|---|---|
+| `FileDocsRanked.cfg`: both devices find the file and publish it; `A` may type once | **exhaustive, no error**: 114 774 states, 33 253 distinct, depth 22, 15 s, liveness included |
+| `FileDocsRankedCrash.cfg`: only `A` finds it, may type once, and her webview may crash once between the steps | **exhaustive, no error**: 125 209 states, 36 973 distinct, depth 23, 16 s, liveness included |
+
+| `FileDocsRankedLate.cfg`: both devices find the file, and `B` renames its node during the run | **exhaustive, no error**: 112 028 states, 33 536 distinct, depth 30, 16 s, liveness included |
+| `FileDocsRankedLateCrash.cfg`: `B` finds it and renames its node; `A` has the same file open, types once, and her webview may crash once | **exhaustive, no error**: 945 852 states, 229 695 distinct, 2 min 7 s with 6 workers, liveness included |
+
+Both devices with the file and the crash together: 428 582 distinct states, no error, 3 min 30 s; split in two for that.
+With the rename during the run, both finding the file and typing: 398 979 distinct, no error, 2 min 4 s with 6 workers;
+the crash added to that passes 400 000, so `RankedLate` has no keystroke and `RankedLateCrash` one device that finds.
+`RenamedApart` excuses a path her own claim retired after a crash between its mark and its node (FD-4), and `TypedStays`
+the keystrokes FD-4 sends back to her file at that same end.
+
+| Mutant, witness | Config | Anchor (config line) | Broken rule | Caught by (TLC) |
+|---|---|---|---|---|
+| `FileDocsAdoptByGenesis` | Ranked | `AdoptGen <- ByGenesis` | FO-4: a file is taken for the renamed node its bytes founded (today's `#make`, finding 8); its copy at the new name is removed | `MovedStays`, 3-state trace |
+| `FileDocsRankedClaimRetired` | RankedCrash | `RanksTried <- FirstRankOnly` | FO-7: a resumption computes rank 1 alone (today's `#resume`) | `PendingNeverRetired`, 5-state trace |
+| `FileDocsTimedOutClaimRetired` | RankedCrash | `TimeoutEnds <- EndsOnTimeout` | FO-3, FO-7: a resumption out of time ends the claim | `PendingNeverRetired`, 5-state trace |
+| `FileDocsWitnessRanked` | Ranked | — | witness: the file is published at rank 2 | `NoRankedPublished`, 4-state trace |
+| `FileDocsWitnessRankedResumed` | RankedCrash | — | witness: a claim of rank 2 cut by a crash is resumed | `NoRankedResumed`, 5-state trace |
+| `FileDocsAttestsMoved` | RankedLate | `JudgedAgain <- NotJudged` | FO-10: the id is not judged again; the claim is attested as the renamed node's | `NeverTakenFor`, 9-state trace |
+| `FileDocsClaimsMoved` | RankedLate | `ClaimsHere <- ClaimsAnywhere` | FO-9, FO-10: an open file is claimed for the node of its document, now elsewhere | `NeverTakenFor`, 8-state trace |
+| `FileDocsTypingLeaves` | RankedLateCrash | `FollowKeeps <- TypingLeaves` | FO-9: the view follows its node and what she typed goes back to the file of the old path | `TypedStays`, 11-state trace |
+| `FileDocsWitnessFollowed` | RankedLateCrash | — | witness: a view with a keystroke follows a node renamed meanwhile | `NoFollowedTyped`, 11-state trace |
+| `FileDocsWitnessTakenEnd` | RankedLate | — | witness: a claim ends « taken » | `NoTakenEnd`, 9-state trace |
+
+One hundred and eight runs of `^FileDocs` since this block: 24 sound, 1 safety, 53 mutants, 30 witnesses.
+
 ## SessionMove (block NI5, spec §8.6 rule H-21, §8.7.4-§8.7.5: a relayed session moves to an open direct connection, however many moves are abandoned)
 
 Rule and cause: `docs/plans/2026-12-14-ni5-session-move-liveness.md` §2 and §4. `SessionMove.tla` models one side of
@@ -3350,6 +3405,40 @@ configurations reach what the properties are about):
 | `BlobArrivalWitnessRename` | sound | `NoRename` | ApplyTree renames the copy of a moved node with its record and base |
 | `BlobArrivalWitnessConcurrentLoss` | sound | `NoConcurrentLoss` | her published outside edit lost to a concurrent replacement after its claim settled: her file is kept and the banner asks (BN-5) |
 | `BlobArrivalWitnessSequentialOverwrite` | sound | `NoSequentialOverwrite` | her published outside edit is superseded by a version that saw it: its copy replaces her file and nothing is asked (BN-5) |
+
+Block FM1c-2a1 (spec §4.10.3, FO-2, FO-6, FO-7, FO-10): the file `nw`, put with the node's first bytes at its first path
+once the node moved. Its publication has two requests: `StoreNew` claims nothing, `ClaimNew` names the node id of the
+rank picked from G, then the mark, the node and the settlement; the webview crashes once at any step, the file changes
+at any step before the mark, and a hostile writer may hold rank 2 from the start or take it at any step (`OccupyNew`),
+between the choice and the claim, the claim and the node, or during a crash; taken on the way, its node is elsewhere,
+or at the file's own path and no blob node (`oh`). `nw` is that file's alone: the moved node's
+state never meets it, so `NewFile` (FALSE elsewhere) leaves the other configurations' state spaces as they were. Not
+covered: two devices that find it (FileDocs `Ranked`, same rank for all), and FO-3's bounds (Vitest). The same case for
+a text, a node at its path that names another document, is not in FileDocs, where a node is its document: the Vitest
+test `FM1c2a1-K6` proves it.
+
+| Property | Rule | Meaning |
+|---|---|---|
+| `NewFileOwnNode` | FO-2, FO-6 | the file settles as a node of its own, never as the moved node nor as another writer's |
+| `RankedClaimKept` | FO-7, FO-10 | a claim cut before its mark is retired only when the file changed, never because its id was taken |
+| `ClaimedIsStored` | FO-6 | a claim takes only the bytes the store holds |
+| `NewFileShared` (liveness) | FO-6, FO-7, FO-10 | the file ends published, or as another file (it changed), or its claim ends as FD-4 says, or it is a homonym of a node at its path that is not its own |
+
+| Configuration, mutant, witness | Anchor (config line) | Rule | Result |
+|---|---|---|---|
+| `BlobArrivalRanked.cfg` | — | sound: one honest holder, paths `p` `q`, 1 move, R a writer, the new file | **exhaustive, no error**: 9 274 states, 2 868 distinct, depth 19, 1 s, liveness included |
+| `BlobArrivalRankAfterClaim` | `ClaimRank <- RankOneFirst` | FO-6: rank 1 is claimed, then corrected (today's one request); a crash between the two settles the claim as the moved node's | `NewFileOwnNode`, 8-state trace |
+| `BlobArrivalRankedBlobRetired` | `ResumesRank <- RankOneOnly` | FO-7: a resumption computes the id of rank 1 alone (today's `#resumeBlob`) | `RankedClaimKept`, 8-state trace |
+| `BlobArrivalChangedClaimed` | `ClaimChecks <- NoClaimCheck` | FO-6: Go claims a file changed between the two requests | `ClaimedIsStored`, 7-state trace |
+| `BlobArrivalNewNotResumed` | `NewRun <- RunWithoutResume` | FO-7: a claim cut by a crash is never resumed | `NewFileShared`, 10-state trace, then nothing |
+| `BlobArrivalAnyNodeAtWrite` | `TakenAtWrite <- NeverTaken` | FO-10: the id is not judged again just before the node is written | `NewFileOwnNode`, 10-state trace |
+| `BlobArrivalAnyNodeAtResume` | `TakenAtResume <- NeverTaken` | FO-10: a resumption attests whatever node has the id | `NewFileOwnNode`, 9-state trace |
+| `BlobArrivalKeyHereEnough` | `TakenAtWrite`, `TakenAtResume <- TakenElsewhere` | FO-10: a node at the image's path is taken for the image's, whatever its type | `NewFileOwnNode`, 9-state trace |
+| `BlobArrivalTakenRetired` | `TakenEnds <- EndsRetired` | FO-10: the « taken » end records the bytes as retired, so they are never shared | `RankedClaimKept`, 9-state trace |
+| `BlobArrivalWitnessRankedNode` | — | witness: the file is published at rank 3, rank 2 held by another writer | `NoRankedNode`, 8-state trace |
+| `BlobArrivalWitnessRankedResume` | — | witness: a claim of rank 2 cut by a crash is resumed to its node | `NoRankedResume`, 10-state trace |
+
+Seventy-one runs since FM1c-2a1: 7 sound, 49 mutants, 15 witnesses.
 
 Sixty runs since FM1b-4f3b: 6 sound, 41 mutants, 13 witnesses (up to 488 391 distinct states,
 `WitnessWindowKept`); 598 s without the cache through `mise run tla` (`heavy.sh`), 4 workers (2026-12-20):

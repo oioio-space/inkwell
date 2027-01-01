@@ -28,15 +28,23 @@ const H100K = hex(blake3(Uint8Array.from({ length: 102400 }, (_, i) => i % 251))
 /** BN-1: content = "blake3:" hash ":" size. */
 const c = (hash, size) => `blake3:${hash}:${size}`;
 
-/** BN-2: BLAKE3("inkwell/blob-node/v1" ‖ ProjectID ‖ hash (32 bytes) ‖ size (u64 BE) ‖ path (UTF-8))[:16]. */
-function nodeId(project, hash, size, path) {
+/**
+ * BN-2: BLAKE3("inkwell/blob-node/v1" ‖ ProjectID ‖ hash (32 bytes) ‖ size (u64 BE) ‖ path (UTF-8))[:16]; from rank 2
+ * on (FO-1, §4.10.3), the domain is `…/v2` and the rank (u32 BE) stands before the path.
+ */
+function nodeId(project, hash, size, path, rank = 1) {
   const sizeBytes = new Uint8Array(8);
   new DataView(sizeBytes.buffer).setBigUint64(0, BigInt(size));
   const h = blake3.create({ dkLen: 16 });
-  h.update(utf8.encode("inkwell/blob-node/v1"));
+  h.update(utf8.encode(rank === 1 ? "inkwell/blob-node/v1" : "inkwell/blob-node/v2"));
   h.update(project);
   h.update(Uint8Array.from(Buffer.from(hash, "hex")));
   h.update(sizeBytes);
+  if (rank !== 1) {
+    const rankBytes = new Uint8Array(4);
+    new DataView(rankBytes.buffer).setUint32(0, rank);
+    h.update(rankBytes);
+  }
   h.update(utf8.encode(path));
   return hex(h.digest());
 }
@@ -52,7 +60,7 @@ function nodeIdVector(id, description, input, reject) {
   const context = { project_id_hex: hex(PROJECT), ...input };
   const expect = reject
     ? { reason: `#blob-node-id-${reject}` }
-    : { node_id: nodeId(PROJECT, input.hash_hex, input.size, input.path) };
+    : { node_id: nodeId(PROJECT, input.hash_hex, input.size, input.path, input.rank) };
   return { id, ...base, description, decoder: "blob_node_id", context, verdict: reject ? "reject" : "accept", expect };
 }
 
@@ -101,6 +109,11 @@ const vectors = [
   nodeIdVector("blob-node-id-size-negative", "BN-2 : taille négative : pas d'identifiant (le u64 gros-boutiste n'est jamais un complément à deux).", { hash_hex: H3, size: -1, path: "images/logo.png" }, "size"),
   nodeIdVector("blob-node-id-project-31", "BN-2 : ProjectID de 31 octets : pas d'identifiant (les 32 octets sont lus sans longueur).", { project_id_hex: hex(PROJECT.slice(0, 31)), hash_hex: H3, size: 3, path: "images/logo.png" }, "project"),
   nodeIdVector("blob-node-id-path-empty", "BN-2 : chemin vide, que les règles de nom de Go refusent (`pathRefusal`) : pas d'identifiant.", { hash_hex: H3, size: 3, path: "" }, "path"),
+  nodeIdVector("blob-node-id-rank-1", "FO-1 : rang 1 : la forme …/v1, l'identifiant de blob-node-id-1.", { hash_hex: H3, size: 3, path: "images/logo.png", rank: 1 }, null),
+  nodeIdVector("blob-node-id-rank-2", "FO-1 : rang 2 : BLAKE3(\"inkwell/blob-node/v2\" ‖ ProjectID ‖ empreinte ‖ taille u64 ‖ rang u32 gros-boutiste ‖ chemin UTF-8)[:16].", { hash_hex: H3, size: 3, path: "images/logo.png", rank: 2 }, null),
+  nodeIdVector("blob-node-id-rank-256", "FO-1 : rang 256 : l'ordre des octets du rang compte.", { hash_hex: H3, size: 3, path: "images/logo.png", rank: 256 }, null),
+  nodeIdVector("blob-node-id-rank-10000", "FO-1, FO-3 : rang 10 000, la borne d'une recherche ; fichier vide, chemin non ASCII.", { hash_hex: HE, size: 0, path: "données/tableau.bin", rank: 10000 }, null),
+  nodeIdVector("blob-node-id-rank-0", "FO-1 : rang 0 : pas d'identifiant.", { hash_hex: H3, size: 3, path: "images/logo.png", rank: 0 }, "rank"),
 ];
 
 process.stdout.write(

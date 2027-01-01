@@ -943,6 +943,15 @@ for c in Discover DiscoverSame DiscoverHomonym DiscoverReader DiscoverOptOut Dis
   run "FileDocs$c" "FileDocs$c.cfg" FileDocs sound
 done
 run FileDocsHomonymThree FileDocsHomonymThree.cfg FileDocs safety
+# FileDocs, block FM1c-2a1 (README "FileDocs", spec §4.10.3 FO-2, FO-4, FO-7): a file found with the bytes and the first
+# path of a renamed one takes the next rank; its claim is resumed at that rank, and a search out of time leaves
+# it pending.
+run FileDocsRanked FileDocsRanked.cfg FileDocs sound
+run FileDocsRankedCrash FileDocsRankedCrash.cfg FileDocs sound
+# The same with a rename while the devices run (FO-9, FO-10): the view follows its node, the file left at the old path
+# is found again, and a claim whose id a renamed node took ends « taken »; then with typing and one crash.
+run FileDocsRankedLate FileDocsRankedLate.cfg FileDocs sound
+run FileDocsRankedLateCrash FileDocsRankedLateCrash.cfg FileDocs sound
 # FileDocs mutants (the eight of the plan's §5, then one per remaining property) and witnesses (anti-vacuity): each
 # caught by the property named. Then block FM1a's (plan 2026-12-12-fm1a §5).
 while read -r m prop; do
@@ -1021,6 +1030,16 @@ ReleaseUnwritten UserFileKept
 WitnessHidden NoHidden
 NoRecover Converges
 SwapInFlight AsideOptedOut
+RankedClaimRetired PendingNeverRetired
+TimedOutClaimRetired PendingNeverRetired
+AdoptByGenesis MovedStays
+WitnessRanked NoRankedPublished
+WitnessRankedResumed NoRankedResumed
+AttestsMoved NeverTakenFor
+ClaimsMoved NeverTakenFor
+TypingLeaves TypedStays
+WitnessFollowed NoFollowedTyped
+WitnessTakenEnd NoTakenEnd
 MUTANTS
 
 # BlobArrival (README "BlobArrival", block FM1b-0, plan 2026-12-14-fm1b-blobs-on-join.md §3, spec §4.10.2 BN-5, BN-7
@@ -1039,6 +1058,9 @@ run BlobArrivalReader BlobArrivalReader.cfg BlobArrival sound
 run BlobArrivalRestore BlobArrivalRestore.cfg BlobArrival sound
 # Block FM1b-4f3b, BN-8 and BN-10: one state per path; a copy deleted outside Inkwell is due again once read absent.
 run BlobArrivalRemove BlobArrivalRemove.cfg BlobArrival sound
+# Block FM1c-2a1, spec §4.10.3 FO-2, FO-6, FO-7: a file put where the moved node was first found, stored then claimed
+# under the next rank, cut by a crash at any step.
+run BlobArrivalRanked BlobArrivalRanked.cfg BlobArrival sound
 # BlobArrival mutants and witnesses: each must be caught by the property its README row names.
 while read -r m prop; do
   run "BlobArrival$m" "mutants/BlobArrival$m.cfg" mutants/BlobArrivalMutants mutant "$prop"
@@ -1084,6 +1106,16 @@ RewriteUnreleased WrittenOncePerPath
 AbsentExchanged EditReachesAll
 HeldGoneKeepsHeld HeldReleasedOnRead
 HeldVisibleKeepsHeld HeldReleasedOnRead
+RankAfterClaim NewFileOwnNode
+RankedBlobRetired RankedClaimKept
+ChangedClaimed ClaimedIsStored
+NewNotResumed NewFileShared
+AnyNodeAtResume NewFileOwnNode
+AnyNodeAtWrite NewFileOwnNode
+KeyHereEnough NewFileOwnNode
+TakenRetired RankedClaimKept
+WitnessRankedNode NoRankedNode
+WitnessRankedResume NoRankedResume
 WitnessVisible NoVisible
 WitnessHeld NoHeld
 WitnessResume NoResume

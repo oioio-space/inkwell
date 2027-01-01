@@ -48,16 +48,30 @@ MUTANTS = [
      "(n in breakers) => p = Root else p = n.parent"),
     # ED1 (plan 2026-12-03-ed1-edit-any-file.md §5): a genesis actor per device, the id no longer a function of the file.
     ("Tree.als", "OneNodePerFile",
-     "(origin[a] = origin[b] and a.name = b.name and a.content = b.content) => a.id = b.id",
-     "(origin[a] = origin[b] and a.name = b.name and a.content = b.content) => some a.id"),
-    # ED1, ED-14: ADR 0023's suffix as written (the member's name alone): two homonyms of one member collide.
+     "(a.born = b.born and a.content = b.content and a.rank = b.rank) => a.id = b.id",
+     "(a.born = b.born and a.content = b.content and a.rank = b.rank) => some a.id"),
+    # ED1, ED-14: a suffix of what two homonyms may share (ADR 0023 first took the member's name; here the path the
+    # file was first found at): two contents found at one path collide.
     ("Tree.als", "DistinctFilesDistinctPaths",
-     "a not in keepsName => (a.by = b.by and a.id = b.id)  -- suffix",
-     "a not in keepsName => a.by = b.by  -- suffix"),
+     "a not in keepsName => a.id = b.id  -- suffix",
+     "a not in keepsName => a.born = b.born  -- suffix"),
     # ED1, ED-14: homonyms that do not keep the name are shown with no suffix.
     ("Tree.als", "DistinctFilesDistinctPaths",
-     "a not in keepsName => (a.by = b.by and a.id = b.id)  -- suffix",
+     "a not in keepsName => a.id = b.id  -- suffix",
      "a not in keepsName => a in Node  -- no suffix"),
+    # FM1c-2a1 (plan 2026-12-31-fm1c-files-split.md D4), LookupByDerivedId: the folder is found by the id its path
+    # derives, so a file found in a new `chapitres` lands in the one renamed `parties`.
+    ("Tree.als", "FoundFileAtItsPath",
+     "fun visibleDirs[q: Path]: set Dir { { d: Known & Dir | q in d.plain } }",
+     "fun visibleDirs[q: Path]: set Dir { { d: Known & Dir | d.born = q and d.rank = ranks/first } }"),
+    # FM1c-2a1, RankIgnored: a found file always takes rank 1, the id of a node now elsewhere: nothing is written.
+    ("Tree.als", "FoundFileAtItsPath",
+     "fun textRank: lone Rank { { r: Rank | not textElsewhere[r] and all s: ranks/prevs[r] | textElsewhere[s] } }",
+     "fun textRank: lone Rank { ranks/first }"),
+    # FM1c-2a1, FolderDoubled: a folder is made at its next free rank even when one is visible there.
+    ("Tree.als", "FolderReused",
+     "  some lookup[q] => d = lookup[q] else {",
+     "  some none => d = lookup[q] else {"),
     # HP1 (plan 2026-11-16-hp1-direct-upgrade.md §3.4, H-3): who initiates the DCUtR exchange.
     ("DirectUpgradeRoles.als", "SomeEligibleAccepted",   # lower PeerID only: stalls on the lower side's outbound
      "pred eligible[s: Side] { holdsInbound[s] }",

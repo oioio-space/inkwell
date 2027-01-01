@@ -11,7 +11,7 @@ import { fileActor, toHex } from "@inkwell/protocol";
 import { afterEach, expect, it, vi } from "vitest";
 import * as genesis from "../store/genesis";
 import type { Idle } from "../store/pendingText";
-import { type Device, PROJECT, project, quiet, shutdownLive, until } from "./ed1kit";
+import { type Device, PROJECT, project, quiet, shutdownLive, startAgain, until } from "./ed1kit";
 import { ORPHANS_PURGED } from "./files.svelte";
 import { MemoryStorage } from "./memoryStorage";
 
@@ -299,39 +299,46 @@ it("OP1 review 3: a stored copy whose file is opened while the purge waits for i
   expect(storage.docs().has(late.documentId)).toBe(true);
 });
 
-it("OP1 review 1b: the page going writes a keystroke typed before the document was built in the same call, before the flush starts", async () => {
+it("OP1 review 1b: the page going keeps a keystroke typed before the document was built in the same call: the next start has it, once", async () => {
   const clock = manualIdle();
   const storage = new CountingStorage();
-  const { all } = await project(["a"], { storage: () => storage, idle: clock.idle });
+  const { net, all, root } = await project(["a"], { storage: () => storage, idle: clock.idle });
   const [a] = all as [Device];
   const text = "a,b\n";
-  const g = genesis.fileGenesis(PROJECT, "data.csv", text);
+  a.disk.files.set("data.csv", text);
   const view = await a.docs.open("data.csv", text);
   view.pending?.edit([{ at: 0, remove: 0, put: "x" }]);
-  // pagehide: no await between the keystroke's write and the flush (E2E1).
+  // pagehide: no await between the keystroke's write and the flush (E2E1). Nothing asked later is stored.
   a.docs.writeNow();
-  expect(view.pending?.handle?.doc()?.text).toBe(`x${text}`);
   const flushed = a.repo.flush();
   a.docs.stop();
   await flushed;
-  expect(await storedText(storage, g.documentId)).toBe(`x${text}`);
-  // The build that ends later writes nothing twice.
-  await a.docs.written();
-  expect(view.pending?.handle?.doc()?.text).toBe(`x${text}`);
+  const next = await startAgain(net, all, a, root, { storage: () => storage });
+  await until(net, all, () => next.disk.files.get("data.csv"), `x${text}`);
+  // Given back once: another start adds nothing.
+  await next.repo.flush();
+  const last = await startAgain(net, all, next, root, { storage: () => storage });
+  await quiet(net, all);
+  expect(last.disk.files.get("data.csv")).toBe(`x${text}`);
 });
 
-it("OP1 review 2b: the page going writes every pending file's keystrokes, even if one of them fails", async () => {
+it("OP1 review 2b: the page going keeps every pending file's keystrokes, even if one of them fails", async () => {
   const clock = manualIdle();
-  const { all } = await project(["a"], { idle: clock.idle });
+  const storage = new CountingStorage();
+  const { net, all, root } = await project(["a"], { storage: () => storage, idle: clock.idle });
   const [a] = all as [Device];
+  a.disk.files.set("one.csv", "a,b\n");
+  a.disk.files.set("two.csv", "c,d\n");
   const one = await a.docs.open("one.csv", "a,b\n");
   one.pending?.edit([{ at: 0, remove: 0, put: "x" }]);
   const two = await a.docs.open("two.csv", "c,d\n");
   two.pending?.edit([{ at: 0, remove: 0, put: "y" }]);
-  // Building the first file's genesis fails (the left one is written first).
-  vi.mocked(genesis.fileGenesis).mockImplementationOnce(() => {
-    throw new Error("out of memory");
-  });
+  // What is written for the first file fails (the left one is written first).
+  vi.spyOn(storage, "save").mockRejectedValueOnce(new Error("disk full"));
   expect(() => a.docs.writeNow()).not.toThrow();
-  expect(two.pending?.handle?.doc()?.text).toBe("yc,d\n");
+  const flushed = a.repo.flush();
+  a.docs.stop();
+  await flushed;
+  const next = await startAgain(net, all, a, root, { storage: () => storage });
+  await until(net, all, () => next.disk.files.get("two.csv"), "yc,d\n");
 });

@@ -362,15 +362,9 @@ Set aside:
     for a rank and for random digits alike, so the format is frozen once; FM1c-2a2 is the first to write random digits.
   - One helper gives the rank of a path and a text. Every caller that shares or opens a found file uses it: discovery,
     opening (`#make`), the bounds (`#boundOf`) and resumption.
-  - *The page that closes with typing waiting* (`writeNow`) cannot search, being synchronous. If rank 1 is taken it
-    founds a salted document, whose typing the start returns to the file (FD-4, « Frappes laissées par un plantage »).
-    - Nothing can compute a random salt again, so only the mark `[HELD_MARK, id]` leads the start to that document, and
-      today `writeNow` writes none (`files.svelte.ts:1200`). It now sends the mark's save in the same synchronous call,
-      before the seeding. A mark with no document is harmless: the start removes it.
-    - The start takes a marked salted copy straight to `#retire`, which keeps the typing for the file. It never leaves
-      it to FD-4's pass, as it does today when the file still holds the genesis text (`:853`): that pass computes
-      rank 1 and would not find it.
-    - Set aside: a `KEPT` record and no document. Its key needs an asynchronous hash (`keptKey`, `:628`).
+  - *The page that closes with typing waiting* (`writeNow`) chooses no document: it cannot search, being synchronous.
+    What she typed goes to a safety copy, a record of FD-4's outbox, which the next start returns to the file (corrected
+    on 2026-12-31 by FM1c-2a1: a salted document written then was the first answer, « decisions the spec needed »).
   - *Adopted in place* only if the node's plain visible path is this path, never because the genesis is the same
     (finding 8). `#place` already does so (`:2736`: the winning node, at its plain path) and is the pattern to follow.
     The bytes compared are those of the document's own genesis, read from it (`genesisTextOf`), as a salted one cannot
@@ -680,10 +674,164 @@ and `scripts/alloy_check.py`, which holds the mutants of both `Decisions.als` an
   stat, the second request reads nothing.
 - **e2e:** FM-OPEN-4 to 6, driven through the workspace.
 
+#### FM1c-2a1, decisions the spec needed
+
+Rules FO-1 to FO-10 are in the protocol spec § 4.10.3; this list says what D4 left open and why it was settled so.
+
+- **Bytes:** the genesis keeps its version and its key order `text`, `origin`, `salt`; `salt` is an `ImmutableString`
+  like `origin`, and is absent at rank 1. A rank is decimal ASCII without a leading zero, a random salt is 32 lowercase
+  hexadecimal digits, so their lengths tell them apart. The `…/v2` ids put the rank, a big-endian `u32`, before the
+  path: every part before the path has a fixed length, so two inputs never give the same bytes. That is the purpose of
+  the encoding of NIST's TupleHash [17], obtained here without length prefixes. Rank 1 keeps `…/v1`, byte for byte.
+- **Bounds of a search:** 257 ranks for a text, one more than ED-13's text nodes, so that ordinary files never fill them
+  (a folder, a blob or a malformed node may hold one too: a hostile writer reaches the bound sooner), 10,000 for a
+  folder or a blob (the ceiling of G's nodes). One pass has 10 s for all its searches, one opening has its own 10 s.
+  Rank 1 is free and always tried: a file whose derived id is free never waits. A rank judged taken stays taken, so the
+  next pass starts from the first rank not judged. A resumption keeps its own memory, per claim: « not the claimed rank
+  » does not mean « taken ». Set aside: a bound per file (1,000 hostile files would hold a pass for hours);
+  a timer that starts a pass (FD-3 has none).
+- **One rank, measured:** (2026-12-31, this machine; 257, 60 and 12 runs of a text; 9,999 of an id) genesis of an empty
+  text 0.256 ms (median; p95 0.45), of 16 KiB 6.5 ms (p95 7.6), of 1 MiB 483 ms (largest 570); folder id 0.003 ms, blob
+  id 0.007 ms. For 1 MiB, 257 ranks would take about 2 minutes: the time bound is needed, and one pass judges about 20.
+- **« Here » is an exact comparison** (FO-2, FO-5): the nominal path equals the file's path byte for byte, while
+  condition 9 keeps `CollisionKey`. Two names that differ by case are two files on Linux: condition 9 already stops the
+  second one, and an adoption by collision key would take one file for the other.
+- **A node here whose document is not loaded** (FO-4): the file's own rank decides without it. The first rank no node
+  elsewhere has gives a `documentId`; if it is the node's, the file is that node, same path, text and genesis.
+  Otherwise ED-14's banner comes at once and the file opens editable in a document of its own. Set aside: waiting (its
+  only holder may never come back, and nothing said so), and opening read-only (today's homonym is editable).
+- **That document arrives later** (FO-4): never adopted under an open view. The file stays the homonym it is until it is
+  closed, then it is adopted if it was neither typed in nor shared. Set aside: swapping the document under the view,
+  where a keystroke made between the judgement and the swap was lost. « Typed in » is read from what is stored (the
+  marked copies of FD-4), so a keystroke that waits while Go refuses the file counts too, before and after a restart.
+- **Closing never erases her copy** (FO-4): today, closing a file not shared that holds keystrokes unloads its document,
+  and automerge-repo's delayed save then writes the empty document over the stored copy. Proved on the base: the stored
+  text comes back as `x`, without her words. The document stays loaded and is flushed instead (Vitest O7).
+- **An id taken between its choice and the node** (FO-10): judged again right before the node is written, with no wait
+  in between, and at each resumption. A node of this very file, here or made by this device, is attested as today. « Of
+  this file » means a text node that names the claimed document, or a well-formed blob node, whatever its content: a
+  node at the same path is not enough (mutants `KeyHereEnough`, `KeyHereEnoughBlob`). Any other ends the claim
+  « taken », a fourth outcome of `SettleClaim`: Go drops the path without a « retired » record, which would refuse the
+  same bytes for good. Set aside: a `ClaimBlob` that replaces an unwritten claim (a second way to change a claim, and
+  none for a text); attesting whatever node has the id (mutants `AnyNodeAtWrite`, `AnyNodeAtResume`).
+- **A file open and not shared whose document becomes a node's elsewhere** (FO-9): the view follows the node and what
+  she typed stays in that document, before the arrival, after it, or left there by a crash; the file at the old path is
+  found again at the next rank. The page says where her text is, with both names, until she closes it. Set aside: moving
+  her text to the next rank (the document is admitted: her change already left with it). When two nodes name the
+  document, one pick serves the view, the copy on the disk and the banner: the node that keeps its name, then the
+  smallest id, as FO-4. Today the copy goes to the last node and the view would follow the first (Vitest W6).
+- **The page that goes while she types in a file whose document is not built** (FD-4, « Copie de sûreté »; OP1). Today
+  it writes at rank 1, which may be the renamed node's document: her keystrokes went to the renamed file. Three rounds
+  of this spec then made that page choose a document, in 100 ms, with a random salt when no rank was free, and each
+  review found a new loss there. The cause was common: a page that can no longer wait was asked for a decision that
+  needs G, the storage and the ranks. It now decides nothing. It copies path, text read and text typed into the outbox
+  that already returns keystrokes to a file (`KEPT`), under a random name, in the same call.
+  - The copy is not a document: no genesis to build, no salt, no mark, nothing in the repo, so nothing to publish or to
+    adopt by mistake. Set aside: a document of her own under a random salt, as the block's brief first proposed. It
+    needs a genesis, a mark, and a rule at each place that judges a document. Measured in one run: the copy takes 0.25
+    ms at 16 KiB, 6.1 at 256 KiB and 28 at 1 MiB (largest 54); a genesis 10, 300 and 909 ms (480 at rest).
+  - The page may only be hidden, and its keystrokes then land in a document. The copy first names that document and its
+    heads, the document is stored, and the copy goes: whatever step a crash cuts, the next start finds either the heads
+    in the stored document, or keystrokes to return, never both.
+  - A reload cancels the requests in flight, as `store/journal.ts` already had to allow for. The copy is therefore in
+    the tab's session too, until Go answers. A session with no room leaves the storage alone to hold it.
+- **A return must know whose file it writes** (FD-4). Go records what a return writes as Inkwell's own, so a document
+  shared at that path would write over it, without a merge. The return goes to that document when there is one; it ends
+  or waits for a pending claim of that path. While this device may not write in that document (its rights not known yet
+  at a start, a reader), the return waits in the outbox; a reader is not told of it before FM1b-4k. This is the cause of
+  finding S2 of the third review, which was filed to FM1b-4k: that block keeps only the keystrokes typed while
+  `#abandon` runs.
+- **Orders are searched by a machine** (Vitest M1, `files.fm1c2a1.model.test.ts`): fast-check draws orders of the
+  commands this block's rules govern, on the real `FileDocs`, the real repos and the fake Go, and asks one thing of each
+  keystroke: once, in a file of hers, two starts later. Time is virtual, so a seed replays. The gate runs 60 seeds of 5
+  orders: on a quarter of a core the slowest takes 1.2 s, for Vitest's 5 s per test. A start may learn its rights late
+  (ED-11), and a peer may rename her shared file while a return waits for them. An outside edit crossed with a rename,
+  and a write that fails once, are left out: they reach defects `main` has today, listed in the report of the block.
+- **She types while the ranks are searched, and none is free** (FO-3): her keystrokes go back to the file (B5).
+- **A claimed text changed since** (FO-7) is told by Go before any rank is computed: the claim's own sync point is read
+  and set again as it is (operations 17 and 18), which Go refuses for a file whose hash is no longer the recorded one.
+  With no sync point recorded, the ranks are tried. No new operation. Without it, 1 MiB changed after its claim cost 257
+  ranks, about 13 passes that nothing starts.
+- **Two requests** (FO-6): `StoreBlob` (op 32) and `ClaimBlob` (op 33, 56 bytes). « Absent » (status 1) when the store
+  no longer holds the bytes, « changed » (status 7) when the file does not. The free form of `PutBlob` (no data) is
+  withdrawn: left in place, it would claim rank 1 for whoever calls it. Set aside: Go choosing the rank (it cannot read
+  G, ADR 0011), and claiming rank 1 then correcting it (mutant `RankAfterClaim`).
+- **A file gone from the disk whose node has moved in G** (FO-9) is on its way to its new path: the view waits. If the
+  node has not moved, today's message stays (`frontend/e2e/files.spec.ts` pins it).
+- **Surface of the code:** the tests assume these names.
+  - Webview, ids: `fileGenesis(projectId, path, text, salt?)`; `dirNodeId(project, path, rank = 1)` and
+    `blobNodeId(project, hash, size, path, rank = 1)`, which throw on a rank that is not an integer from 1 to 2^32 − 1.
+  - Webview, bridge: `Op.StoreBlob` = 32, `Op.ClaimBlob` = 33, `encodeClaimBlob(nodeId, hashHex, size)`; `FileDisk`
+    gains `storeBlob(path)` and `claimBlob(path, nodeId, hash, size)`.
+  - Webview, workspace: `FileDocs` option `now?: () => number`; reason and banner bound `"ranks"`;
+    `workspace.openNode(nodeId)`, which reads the path through `pathOfNode`; an absent node shows `file.absent`.
+    `workspace.followNode()`, called when `FileDocs` changed: the shown view takes the name of its node, found by
+    `nodeOfDocument(url)` for a file not shared; `release()`, also called when main.typ is shown, judges a closed
+    homonym again; `viewId` changes at an opening, never at a rename. Banner `{ kind: "elsewhere", path, at }`,
+    `FileDocs.dismissElsewhere(path)` and `workspace.dismissElsewhere(path)`. Messages `file.absent`,
+    `files.notShared.ranks`, `files.bound.ranks`, `files.elsewhere`, in both languages; the read-only reason of a file
+    past its ranks is `boundRanks`.
+  - Bridge: `Settle.taken` = 4 and Go's `project.SettleTaken` = 4.
+  - Webview, view: the key of `App.svelte:856` follows the opening, no longer the path; otherwise a rename remounts it.
+  - `docs/ux/elements/static.json` is written again (`node scripts/ux_elements.mjs --write`): only line numbers change.
+  - `FileDocs` option `session?: JournalStorage`, the tab's session storage, which holds the safety copies until Go
+    answers. `PendingText` loses `writeNow`: a page that goes builds nothing. The page's end writes the journal of the
+    documents first, then the copies (`workspace.svelte.ts`, `#keepUnstored`): the copy takes the room left.
+  - A record of the outbox gains `to`, the id of the shared document its return goes to, never a path (FD-4). Nothing
+    but the tests of this block reads it from outside `FileDocs`.
+  - For step 2: the heads of a copy are checked with `holdsHeads`, never `A.hasHeads` (gate `OP1r2`, criterion `unit`).
+  - The constant of 10 s lives outside `files.svelte.ts`: FM1b6a-5 (`src/ui/toastLife.test.ts`) allows no duration
+    there.
+  - Go: `blob.NodeIDAt(project, content, path, rank)`; `bridge.OpStoreBlob`, `OpClaimBlob`, `DecodeClaimBlob`;
+    `Files.StoreBlob(rel)` and `Files.ClaimStoredBlob(rel, node, content)`, both added to the `bridge.Tree` interface.
+  - Both conformance runners of `blobnode.json` read the context `rank`. The code step copies
+    `docs/plans/drafts/fm1c2a1/blobnode.json` over the vector file; until then the draft keeps `main` green.
+  - Go tests carry the tag `fm1c2a1spec`, removed by the code step.
+- **e2e hook:** `__inkwellRename(path, name)` writes a node's name in G, in instrumented builds only; no gesture renames
+  a node before FM1c-3. The gate's structure criterion checks that it exists; it must stay out of a production build.
+- **Existing tests the block changes:** proved by running them on a reference implementation outside the tree. They
+  assert the single request or call `PutBlob` with no data; each keeps what it proves and changes its request.
+  - Vitest: `src/workspace/files.blob.test.ts` FM1b1-T1, T4b, T4d, T4f to T4k, T9a and T13b;
+    `src/store/fileIndex.blob.test.ts` FM1b1-T5 (the cycle cut, FO-8); `src/workspace/files.map.workspace.test.ts`
+    ED1-K8a (the list of read-only reasons gains `boundRanks`). « OP1 review 1b » and « 2b » of
+    `src/workspace/files.op1.test.ts` are already changed here: they looked for the keystrokes in the document the page
+    built as it went; they now ask that the next start has them, once, which is what they protect.
+  - Go, `internal/bridge`: `TestDecodeStoreRequestRejects` (op 32 is no longer unknown),
+    `TestStoreServerPathOperations`, `TestStoreServerPutBlobRefusals`, `TestStoreServerPutBlobReplace`,
+    `TestBR1StoreFaultLogsAreRateLimited`, the seed of `FuzzDecodePutBlob`, « put blob op » in
+    `testdata/storestream.json`; `fm1a_wire_test.go`: the bound of `FuzzDecodeSettleClaim` and « settle with outcome 4 »
+    of `TestFM1aDecodersRefuse`, now 5 (FO-10). `protocol/blob`: `TestNodeIDVectors` (`content_test.go`), the third
+    reader of `blobnode.json`, reads `rank` and calls `NodeIDAt`. `internal/app`: `TestReferencedAfterDiscovery` (its
+    frames), and tests that call `Files.PutBlob(rel)`, which can move to an
+    `export_test.go` helper (store, then claim at rank 1).
+  - e2e: none changes. Those that open, publish, adopt or place a file run in the gate: `files`, `ed1`, `problems`,
+    `fm1a`, `fm1a5`, `fm1b`, `fm1b4j2-place`, `fm1b5`, `fm1c1`. No test of `src/ext` pins an opening by path.
+- **Clock bounds:** no new row in `testdata/clock-bounds.json`. The Vitest bound tests move an injected clock; the e2e
+  waits are `locator.waitFor()` or a folder event, under the runner's own limit; no new file has a `timeout` site.
+- **Durations measured:** (one run each on this machine; caps in `gates/FM1c-2a1.toml`)
+  - `plan`, `spec`, `structure` under 1 s; `vectors` 5 s; `vitest` 76 to 92 s; `code-mutants` 164 to 309 s on the
+    reference (309 s with the whole Vitest suite beside it), 67 mutants for the webview and 11 for Go; `protocol` 37 s;
+    `mutation` 6 s (97.6 %); `e2e-webkit` 46 s, red.
+  - `go` 118 s, red; with the reference `internal/app` alone takes 172 s, hence the cap of 900 s.
+  - `e2e` about 240 s on the reference (42 tests, all pass), after its build.
+  - `formal` 260 s without any cache: the 25 TLA+ configurations about 200 s (`FileDocsRankedLateCrash` alone 127 s),
+    every Alloy model 62 s. The Alloy cap goes from 300 to 200 s; `fe-check`, the closest to its cap, takes these 100 s.
+  - `fe-check` 400 to 408 s on the reference: Biome, svelte-check and the elements check 8 s, then the Vitest suite. It
+    was timed with the 13 existing Vitest tests named above still to change.
+- **Open, with their block:**
+  - A file found in `docs/` while G has `Docs/` is published, then its path is refused on every device (`unnamed`), as
+    today: neither folder's files are lost, the file is told as not named. Whether it goes under `Docs/`, or is not
+    shared and said so, is settled with the rules of names. → FM1c-2a2
+- **Prior art:** Syncthing has no identity for a file: it pairs a deletion with a new file of the same hash, and the
+  pairing fails when the two are scanned too far apart [18]. VS Code names the backup of an unsaved file by the hash of
+  its path, so a path that changes, even in case only, loses it [19]. Both support an identity held by the node, never
+  deduced again from the path.
+
 ### FM1c-2a2 Creation
 - **Specify:** § 4.10.3 continued: the creation sequence and the crash after each step; the resumption of a salted claim
-  (amends FD-4, « Seule une publication interrompue est reprise »); the start's clean-up and its three conditions; the
-  mark that `writeNow` sends; a retired path created again.
+  (amends FD-4, « Seule une publication interrompue est reprise »); the start's clean-up and its three conditions; a
+  retired path created again; a file found in a folder that differs from one of G by case only (`docs/` beside `Docs/`),
+  which FO-5 leaves as today: published, then its path refused on every device.
 - **Vectors:** the bridge message that creates and claims a file, golden and fuzzed. The salted genesis is already
   frozen by FM1c-2a1.
 - **Model, the tree:** `Tree.als` gains creation. Mutants: `CreatedUnsalted` (create, rename, create: one document),
@@ -697,6 +845,7 @@ and `scripts/alloy_check.py`, which holds the mutants of both `Decisions.als` an
   taken, typed, closed at once, restarted: the typing is in the file, whether or not the file still holds the genesis
   text. A salted copy with typing, past the 256 texts but named in G, stays stored at the start. fast-check of FM1c-2a1
   with creation added.
+  `docs/b.md` found while G has `Docs/a.md`: what the rule settles, on two devices, and what each is told.
 - **Tests, Go:** a creation against a free claim, in both orders, under the race detector. Create at a retired path, the
   empty file included: created and claimed; Go code mutant `CreateRefusedByRetired`. A file that cannot be written
   leaves the retired record.
@@ -939,6 +1088,9 @@ extract of the source file).
 - [14] https://code.googlesource.com/git/+/HEAD/diffcore-rename.c
 - [15] https://man7.org/linux/man-pages/man2/rename.2.html
 - [16] https://www.w3.org/WAI/ARIA/apg/patterns/treeview/
+- [17] https://nvlpubs.nist.gov/nistpubs/specialpublications/nist.sp.800-185.pdf (§ 5, TupleHash)
+- [18] https://forum.syncthing.net/t/file-renames-moves/20463 (rename detection by hash)
+- [19] https://github.com/microsoft/vscode/pull/102627 (discussion: backups are found by the hash of the path)
 
 In the repository: ADR 0023, 0030, 0031, 0034, 0047, 0048, 0050; `docs/protocol/spec.md` § 4.4,
 4.10.1, 4.10.2, 14, 20.5;

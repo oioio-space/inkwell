@@ -25,10 +25,11 @@ import {
   indexGenesis,
   openGenesis,
 } from "../store/genesis";
+import { type JournalStorage, SaveJournal } from "../store/journal";
 import type { Idle } from "../store/pendingText";
 import { type Mine, mineInMemory } from "../store/visit";
 import { FakeDisk } from "./fakeDisk";
-import { FileDocs, type FileView } from "./files.svelte";
+import { type FileDisk, FileDocs, type FileView } from "./files.svelte";
 import { BootstrapLoader } from "./loader";
 
 /** The project id of the ED1 tests (32 bytes). */
@@ -99,6 +100,8 @@ export async function devices(
     discover?: boolean;
     /** FM1a: FileDocs' timer (FD-3's hold), a controlled clock in tests. */
     later?: (run: () => void, ms: number) => () => void;
+    /** FM1c-2a1 (FO-3): the clock (ms) that bounds a search of ranks. */
+    now?: () => number;
     /** FM1a: the registry keeps this path's type as bytes (FM1b). */
     isBlob?: (path: string) => boolean;
     /** FM1a: IG-4's check, the files the compile entry uses. */
@@ -109,10 +112,20 @@ export async function devices(
     onPublished?: (device: string, path: string, firstEdit: boolean) => void;
     /** FM1c-1 (AR-6): what FileDocs says of the tree it owes Go. */
     onTreeDue?: (due: boolean) => void;
+    /** FM1c-2a1: the project's root, for a page started again on it (none: the first device creates it). */
+    root?: AutomergeUrl;
+    /** FM1c-2a1: what a page started again finds: her disk with Go's records, and the actors she wrote G under. */
+    found?: Pick<Device, "disk" | "mine">;
+    /** FM1c-2a1: what stands between the page and Go's disk, `disk` by default ({@link line}). */
+    wire?: (disk: FakeDisk) => FileDisk;
+    /** FM1c-2a1 (FO-3): the tab's session storage, its journal replayed before anything starts. */
+    session?: JournalStorage;
+    /** The view asked to open its file again. */
+    onReopen?: (path: string) => void;
   } = {},
 ): Promise<{ all: Device[]; root: AutomergeUrl }> {
   const all: Device[] = [];
-  let root: AutomergeUrl | undefined;
+  let root = opts.root;
   for (const id of ids) {
     const set = new AdmittedSet();
     let repo: Repo | undefined;
@@ -149,8 +162,10 @@ export async function devices(
     set.setIndex(g.documentId);
     set.refresh(undefined);
     const index = await openGenesis<IndexDoc>(repo, g, storage);
-    const disk = new FakeDisk();
+    if (opts.session) await SaveJournal.replay(repo, opts.session, toHex(PROJECT));
+    const disk = opts.found?.disk ?? new FakeDisk();
     disk.project = PROJECT;
+    const wired = opts.wire?.(disk) ?? disk;
     const followers = new Followers();
     const device: Device = {
       id,
@@ -165,7 +180,7 @@ export async function devices(
       notices: [],
       drops,
       index,
-      mine: mineInMemory(),
+      mine: opts.found?.mine ?? mineInMemory(),
       remake: () => {
         throw new Error("not ready");
       },
@@ -183,7 +198,7 @@ export async function devices(
           name: () => id.toUpperCase(),
           actors: device.mine,
           root: top,
-          disk,
+          disk: wired,
           admitted: set,
           locked: () => device.locked,
           manual: () => device.manual,
@@ -193,6 +208,7 @@ export async function devices(
           dwellMs: 0,
           discover: opts.discover ?? false,
           ...(opts.later ? { later: opts.later } : {}),
+          ...(opts.now ? { now: opts.now } : {}),
           ...(opts.isBlob ? { isBlob: opts.isBlob } : {}),
           ...(opts.usedByEntry ? { usedByEntry: opts.usedByEntry } : {}),
           ...(opts.held ? { held: opts.held } : {}),
@@ -200,6 +216,8 @@ export async function devices(
             ? { onPublished: (path: string, first: boolean) => opts.onPublished?.(id, path, first) }
             : {}),
           ...(storage ? { storage } : {}),
+          ...(opts.session ? { session: opts.session } : {}),
+          ...(opts.onReopen ? { onReopen: opts.onReopen } : {}),
           ...(opts.onTreeDue ? { onTreeDue: opts.onTreeDue } : {}),
           onNotice: (path, notice) => device.notices.push({ path, notice }),
           ensure: (doc) => l.ensure(doc),
@@ -214,6 +232,76 @@ export async function devices(
     all.push(device);
   }
   return { all, root: root as AutomergeUrl };
+}
+
+/**
+ * The page's line to Go: each request passes until it is cut, the page gone. `cut(n)`: the next `n` requests still
+ * reach Go, no later one does nor is ever answered. `slow`: the requests wait, in order, until it is false again.
+ */
+export function line() {
+  let left = Number.POSITIVE_INFINITY;
+  let free = Number.POSITIVE_INFINITY;
+  let held: (() => void)[] = [];
+  let gone = () => {};
+  const wrap = <T extends object>(target: T): T =>
+    new Proxy(target, {
+      get(t, key) {
+        const v = Reflect.get(t, key, t) as unknown;
+        if (typeof v !== "function") return v;
+        if (String(key).startsWith("on")) return v.bind(t);
+        return async (...args: unknown[]) => {
+          if (free <= 0) await new Promise<void>((go) => held.push(go));
+          else free--;
+          if (left <= 0) return new Promise(() => {});
+          if (--left === 0) gone();
+          return v.apply(t, args);
+        };
+      },
+    });
+  return {
+    wrap,
+    /** `dead`: called with the last request that passes, or now. */
+    cut(after = 0, dead = () => {}) {
+      left = after;
+      gone = dead;
+      if (after === 0) dead();
+    },
+    /** Go answers `after` more requests, then none until the next call. */
+    hold(after = Number.POSITIVE_INFINITY) {
+      free = after;
+      const go = held;
+      held = [];
+      for (const run of go) run();
+    },
+  };
+}
+
+/**
+ * The page of `d` is gone and a new one starts on what she has: a new repo over `opts.storage`, the same disk with
+ * Go's records, the same project. The caller cuts the old page's line first ({@link line}), or ends its work;
+ * `seen` is given the device before its FileDocs starts.
+ */
+export async function startAgain(
+  net: SimNet,
+  all: Device[],
+  d: Device,
+  root: AutomergeUrl,
+  opts: Parameters<typeof devices>[2] = {},
+  seen?: (next: Device) => void,
+): Promise<Device> {
+  const peers = net.linkedTo(d.id);
+  for (const p of peers) net.partition(d.id, p);
+  d.docs.stop();
+  d.adapter.disconnect();
+  const found = { disk: d.disk, mine: d.mine };
+  const made = await devices(net, [d.id], { ...opts, start: false, root, found });
+  const next = made.all[0] as Device;
+  all[all.indexOf(d)] = next;
+  live[live.indexOf(d)] = next;
+  seen?.(next);
+  for (const p of peers) net.link(d.id, p);
+  next.docs.start(next.index);
+  return next;
 }
 
 /** The writes a test makes on `d`'s handle of G are the device's own, as FileDocs' writes are (ED-14, BN-12, BN-14). */

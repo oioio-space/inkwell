@@ -1,0 +1,285 @@
+{
+  "comment": "FM1c-2a1 wire vectors of the store stream (docs/protocol/spec.md §4.10.3, FO-6, FO-10): StoreBlob (op 32: the path, no data; the answer is the blob info, hash and size) and ClaimBlob (op 33: the path; data is the node id (16 bytes), the BLAKE3 hash (32), the size (u64 big-endian), 56 bytes; the answer is empty, NotFound when the store lacks the bytes, or EditedOutside for « changed »). SettleClaim (op 22) gains outcome 4, « taken »: the claimed id is another writer's node, elsewhere; 5 and above are malformed. A `malformed` frame is refused with no effect: by the frame decoder or by the operation's own. PutBlob without data, the free claim in one request, is withdrawn. Ids and hashes are those of blobnode.json (blob-node-id-rank-1, blob-node-id-rank-2, blob-node-id-empty).",
+  "vectors": [
+    {
+      "name": "store blob",
+      "type": "request",
+      "id": 1,
+      "op": "StoreBlob",
+      "key": [
+        "images",
+        "logo.png"
+      ],
+      "dataHex": "",
+      "wireHex": "00000001200206696d61676573086c6f676f2e706e67"
+    },
+    {
+      "name": "store blob: hash and size",
+      "type": "response",
+      "id": 1,
+      "op": "StoreBlob",
+      "status": "OK",
+      "payloadHex": "016437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d850000000000000003",
+      "wireHex": "0000000100016437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d850000000000000003",
+      "decoded": {
+        "hashHex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": 3
+      }
+    },
+    {
+      "name": "claim blob, rank 1",
+      "type": "request",
+      "id": 2,
+      "op": "ClaimBlob",
+      "key": [
+        "images",
+        "logo.png"
+      ],
+      "dataHex": "a92384fa53e27cca52c05d71b2ad300c6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d850000000000000003",
+      "wireHex": "00000002210206696d61676573086c6f676f2e706e67a92384fa53e27cca52c05d71b2ad300c6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d850000000000000003",
+      "decoded": {
+        "node": "a92384fa53e27cca52c05d71b2ad300c",
+        "hashHex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": 3
+      }
+    },
+    {
+      "name": "claim blob: taken",
+      "type": "response",
+      "id": 2,
+      "op": "ClaimBlob",
+      "status": "OK",
+      "payloadHex": "",
+      "wireHex": "0000000200"
+    },
+    {
+      "name": "claim blob, rank 2",
+      "type": "request",
+      "id": 3,
+      "op": "ClaimBlob",
+      "key": [
+        "images",
+        "logo.png"
+      ],
+      "dataHex": "20444e2c51c3620388126dd5f9d9de6d6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d850000000000000003",
+      "wireHex": "00000003210206696d61676573086c6f676f2e706e6720444e2c51c3620388126dd5f9d9de6d6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d850000000000000003",
+      "decoded": {
+        "node": "20444e2c51c3620388126dd5f9d9de6d",
+        "hashHex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": 3
+      }
+    },
+    {
+      "name": "claim blob: changed",
+      "type": "response",
+      "id": 3,
+      "op": "ClaimBlob",
+      "status": "EditedOutside",
+      "payloadHex": "",
+      "wireHex": "0000000307"
+    },
+    {
+      "name": "claim blob: bytes not stored",
+      "type": "response",
+      "id": 3,
+      "op": "ClaimBlob",
+      "status": "NotFound",
+      "payloadHex": "",
+      "wireHex": "0000000301"
+    },
+    {
+      "name": "claim blob, empty file",
+      "type": "request",
+      "id": 4,
+      "op": "ClaimBlob",
+      "key": [
+        "empty.bin"
+      ],
+      "dataHex": "50159fe86737ec8f16fb0432c71874e7af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f32620000000000000000",
+      "wireHex": "00000004210109656d7074792e62696e50159fe86737ec8f16fb0432c71874e7af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f32620000000000000000",
+      "decoded": {
+        "node": "50159fe86737ec8f16fb0432c71874e7",
+        "hashHex": "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262",
+        "size": 0
+      }
+    },
+    {
+      "name": "claim blob, largest size",
+      "type": "request",
+      "id": 5,
+      "op": "ClaimBlob",
+      "key": [
+        "données",
+        "tableau.bin"
+      ],
+      "dataHex": "ffffffffffffffffffffffffffffffff6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85001fffffffffffff",
+      "wireHex": "00000005210208646f6e6ec3a965730b7461626c6561752e62696effffffffffffffffffffffffffffffff6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85001fffffffffffff",
+      "decoded": {
+        "node": "ffffffffffffffffffffffffffffffff",
+        "hashHex": "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85",
+        "size": 9007199254740991
+      }
+    },
+    {
+      "name": "claim blob: refused, owned",
+      "type": "response",
+      "id": 6,
+      "op": "ClaimBlob",
+      "status": "Refused",
+      "payloadHex": "01",
+      "wireHex": "000000060b01",
+      "decoded": {
+        "reason": 1
+      }
+    },
+    {
+      "name": "store blob with data",
+      "type": "malformed",
+      "id": 7,
+      "op": "StoreBlob",
+      "key": [
+        "images",
+        "logo.png"
+      ],
+      "dataHex": "00",
+      "wireHex": "00000007200206696d61676573086c6f676f2e706e6700"
+    },
+    {
+      "name": "claim blob without data",
+      "type": "malformed",
+      "id": 8,
+      "op": "ClaimBlob",
+      "key": [
+        "images",
+        "logo.png"
+      ],
+      "dataHex": "",
+      "wireHex": "00000008210206696d61676573086c6f676f2e706e67"
+    },
+    {
+      "name": "claim blob of 55 bytes",
+      "type": "malformed",
+      "id": 9,
+      "op": "ClaimBlob",
+      "key": [
+        "images",
+        "logo.png"
+      ],
+      "dataHex": "20444e2c51c3620388126dd5f9d9de6d6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d8500000000000000",
+      "wireHex": "00000009210206696d61676573086c6f676f2e706e6720444e2c51c3620388126dd5f9d9de6d6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d8500000000000000"
+    },
+    {
+      "name": "claim blob of 57 bytes",
+      "type": "malformed",
+      "id": 10,
+      "op": "ClaimBlob",
+      "key": [
+        "images",
+        "logo.png"
+      ],
+      "dataHex": "20444e2c51c3620388126dd5f9d9de6d6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85000000000000000300",
+      "wireHex": "0000000a210206696d61676573086c6f676f2e706e6720444e2c51c3620388126dd5f9d9de6d6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85000000000000000300"
+    },
+    {
+      "name": "claim blob, size 2^53",
+      "type": "malformed",
+      "id": 11,
+      "op": "ClaimBlob",
+      "key": [
+        "images",
+        "logo.png"
+      ],
+      "dataHex": "20444e2c51c3620388126dd5f9d9de6d6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d850020000000000000",
+      "wireHex": "0000000b210206696d61676573086c6f676f2e706e6720444e2c51c3620388126dd5f9d9de6d6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d850020000000000000"
+    },
+    {
+      "name": "claim blob, size 2^64 - 1",
+      "type": "malformed",
+      "id": 12,
+      "op": "ClaimBlob",
+      "key": [
+        "images",
+        "logo.png"
+      ],
+      "dataHex": "20444e2c51c3620388126dd5f9d9de6d6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85ffffffffffffffff",
+      "wireHex": "0000000c210206696d61676573086c6f676f2e706e6720444e2c51c3620388126dd5f9d9de6d6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85ffffffffffffffff"
+    },
+    {
+      "name": "put blob without data",
+      "type": "malformed",
+      "id": 13,
+      "op": "PutBlob",
+      "key": [
+        "images",
+        "logo.png"
+      ],
+      "dataHex": "",
+      "wireHex": "0000000d0d0206696d61676573086c6f676f2e706e67"
+    },
+    {
+      "name": "settle: taken, a text",
+      "type": "request",
+      "id": 14,
+      "op": "SettleClaim",
+      "key": [
+        "notes.md"
+      ],
+      "dataHex": "04335a70375471",
+      "wireHex": "0000000e1601086e6f7465732e6d6404335a70375471",
+      "decoded": {
+        "outcome": 4,
+        "doc": "3Zp7Tq"
+      }
+    },
+    {
+      "name": "settle: taken, an image",
+      "type": "request",
+      "id": 15,
+      "op": "SettleClaim",
+      "key": [
+        "images",
+        "logo.png"
+      ],
+      "dataHex": "0432303434346532633531633336323033383831323664643566396439646536647c626c616b65333a363433376233616333383436353133336666623633623735323733613864623534386335353834363564373964623033666433353963366364356264396438353a33",
+      "wireHex": "0000000f160206696d61676573086c6f676f2e706e670432303434346532633531633336323033383831323664643566396439646536647c626c616b65333a363433376233616333383436353133336666623633623735323733613864623534386335353834363564373964623033666433353963366364356264396438353a33",
+      "decoded": {
+        "outcome": 4,
+        "doc": "20444e2c51c3620388126dd5f9d9de6d|blake3:6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85:3"
+      }
+    },
+    {
+      "name": "settle: a replacement claim is never taken",
+      "type": "response",
+      "id": 15,
+      "op": "SettleClaim",
+      "status": "Refused",
+      "payloadHex": "06",
+      "wireHex": "0000000f0b06",
+      "decoded": {
+        "reason": 6
+      }
+    },
+    {
+      "name": "settle with outcome 5",
+      "type": "malformed",
+      "id": 16,
+      "op": "SettleClaim",
+      "key": [
+        "notes.md"
+      ],
+      "dataHex": "05335a70375471",
+      "wireHex": "000000101601086e6f7465732e6d6405335a70375471"
+    },
+    {
+      "name": "settle: taken, without a document",
+      "type": "malformed",
+      "id": 17,
+      "op": "SettleClaim",
+      "key": [
+        "notes.md"
+      ],
+      "dataHex": "04",
+      "wireHex": "000000111601086e6f7465732e6d6404"
+    }
+  ]
+}

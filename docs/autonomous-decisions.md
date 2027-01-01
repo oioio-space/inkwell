@@ -2154,3 +2154,34 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   runs a gate's quick criteria first. The first candidate run was red on three causes no local check covers (`ws`
   advisories, two frozen e2e files outside the block's own filter). Costliest step: three rounds of fixes after the UX
   walkthrough; six of its ten defects were real and no test of the block had seen them.
+## 2026-12-31 — Owner session: where its requests go
+
+- Decision: ten requirements (W121 to W130) and six new blocks (SES1, PEO2, WH1, ERR2, X04c, FM1c-15), all before R1;
+  FM1c-12 (narrow window) moves before R1 with UX1; W127 (delete versions) stays after R1. A second owner session follows UX1.
+- Reason: the owner accepted the substance and named two weak points, writing help and interface design. SES1 comes right
+  after FM1c-2a1 because its four defects are small and one shows something false on screen.
+- To present: these blocks lengthen the way to R1 (not estimated yet); W122 informs with the estimated time and never
+  lets a clock decide silently; W121 amends ADR 0050.
+- Alternatives set aside: fixing everything inside UX1 (a wrong preview would wait for months); « last writer wins » on
+  clocks (a wrong or lying clock would decide).
+
+## 2026-12-31 — FM1c-2a1: choices made while its rules were reviewed
+
+- Decision: when another device renames a file she has open, the page follows the file and says where her text is; a file
+  open beside one of the same name is never swapped under her hands, it is adopted once closed (FO-4, FO-9).
+- Decision: an identifier taken by a node that is not her file's is never attested, even at her own path (FO-10).
+- Decision: a page that closes never drops keystrokes in silence: 100 ms of search, then a document of her own, given back to
+  her file at the next start (FO-3).
+- Decision: new block FM1b-4k, right after FM1c-2a1 and before SES1: text typed while a refused first edit goes back to its
+  file is lost, on `main` today. It amends the rules of FM1b-4, so it is not folded into this block.
+- Reason: each closes a proven loss of text found by two blind reviews (REJECT twice) or by the author.
+- Alternatives set aside: swapping the open view live (loses what is typed during the swap); keeping the screen on the old
+  name in silence; widening FM1c-2a1.
+- Third REJECT, both losses around the page that closes: flattened instead of patched. That page chooses no document any
+  more, it writes a safety copy that the next start returns to the file; the 100 ms search above is gone.
+- A seeded random test of orders joins the block. It found faults in the returns to the file; those in the block's reach are
+  fixed here although `main` has some of them, since cutting them out would need exclusions that could hide a loss of this
+  block. Eight older defects go to FM1b-4m, before the rename gesture of FM1c-3. The scope is closed from here on: what a
+  later review finds on `main` is filed, not fixed here.
+- Overrides: four findings, all this change: two new tests skipped outside Linux (`/proc/self/io`), and the two model runners,
+  which gain the block's configurations and mutants and lose none. Decision here.

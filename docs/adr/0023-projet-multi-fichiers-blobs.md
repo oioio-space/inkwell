@@ -79,7 +79,10 @@ L'index est le document racine du projet, celui du `RootURL` de la genèse :
 }
 ```
 
-- `id` est aléatoire, sur 128 bits.
+- `id` a 128 bits. Amendé le 2026-12-31 (bloc FM1c-2a1, spécification du protocole §4.10.3) : il n'est pas toujours
+  aléatoire. Pour une entrée trouvée dans le dossier, il est dérivé du chemin où elle a été trouvée, de son contenu et
+  d'un rang, pour que deux appareils trouvent le même ; pour un texte créé dans l'interface, il vient d'une genèse au
+  sel aléatoire. Dans les deux cas, il ne change plus jamais : un renommage ne change que `name` ou `parent`.
 - L'`url` d'un nœud texte ne change jamais.
 - Une image remplacée garde son nœud et reçoit un nouveau `hash` (PRJ-13).
 - **Migration :** le document racine actuel (le texte de `main.typ`) reçoit `nodes`. Son nœud

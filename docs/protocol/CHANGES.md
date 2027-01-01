@@ -1204,3 +1204,30 @@ Plan : `docs/plans/2026-12-31-fm1c-files-split.md`, FM1c-1 ; porte : `gates/FM1c
 | BN-9 listait la faute de taille dans le bandeau de FD-8 | elle est dite sur la ligne du fichier et dans la barre d'état (AR-10) | §4.10.2 (BN-9) |
 
 Aucun message entre pairs ne change, aucun modèle : ni nouvel échange ni nouvel état de protocole (BN-8 inchangé).
+
+# Bloc FM1c-2a1 : l'identité d'un fichier survit à un renommage (2026-12-31, proposé)
+
+Constat (plan `docs/plans/2026-12-31-fm1c-files-split.md`, § 2, constats 8 et 9, décision D4) : l'identifiant d'un
+fichier trouvé est une fonction de son chemin et de son contenu. Dès qu'un nœud est renommé, un fichier remis à son
+ancien chemin avec les mêmes octets porte l'identifiant de ce nœud. Porte : `gates/FM1c-2a1.toml` (à geler).
+
+| Constat | Changement | Où |
+|---|---|---|
+| Un fichier aux octets et à l'ancien chemin d'un nœud renommé n'est pas partagé, et le bandeau ne le dit pas : la revendication est attestée pour un nœud qui n'est pas le sien | un rang entre dans la dérivation : clé `salt` de la genèse d'un texte, forme `…/v2` d'un dossier ou d'un blob ; le rang 1 garde les octets d'aujourd'hui ; une seule fonction le cherche, bornée (257 ou 10 000 rangs, 10 s) | §4.10.3, FO-1 à FO-3 ; §4.10.1 (ED-1, FD-1) ; §4.10.2 (BN-2) |
+| L'ouvrir le prend pour le nœud renommé, dont la copie est alors supprimée (constat 8) | l'adoption exige que le nœud soit à ce chemin, jamais la seule égalité des genèses ; elle n'a jamais lieu sous une vue ouverte | §4.10.3, FO-4 |
+| Fermer un fichier non partagé que Go n'a pas pu prendre remplace sa copie stockée par un document vide : les frappes sont perdues | fermer une vue n'efface jamais une telle copie | §4.10.3, FO-4 |
+| La page qui part écrit ses frappes au rang 1, donc parfois dans le fichier renommé | elle ne choisit plus aucun document : une copie de sûreté, dans l'enregistrement des retours au fichier et dans la session de l'onglet, rendue au fichier au démarrage suivant | §4.10.1 (FD-4, « Copie de sûreté ») ; §4.10.3, FO-3 |
+| Un retour au fichier écrit sous un document partagé, ou sous une revendication en attente : la projection du document remplace ce qui vient d'être rendu, ou les frappes vont dans un autre fichier qui a pris le chemin | le retour d'un fichier partagé vise son document, nommé dans l'enregistrement, jamais un chemin ; il attend le droit d'y écrire ; la revendication est réglée d'abord | §4.10.1 (FD-4) |
+| Une publication est dite « attestée », ou la marque d'une copie retirée, avant que G soit stocké : après un plantage, un autre nœud à ce chemin écrase le fichier, ou plus rien ne désigne le document et ses frappes sont perdues | G est stocké d'abord | §4.10.1 (FD-4) |
+| Adoptée trop tôt ou deux fois : un fichier changé depuis le jugement, un second document pour un fichier déjà partagé, la copie suffixée du nœud laissée après un redémarrage ou un chemin refusé | jugé de nouveau, dans la file des réconciliations ; un seul document par fichier ; la copie suffixée est reprise, et le refus tombe | §4.10.3, FO-4 |
+| Le dossier d'un nouveau nœud se cherche par son identifiant dérivé : après le renommage d'un dossier, un fichier trouvé à l'ancien chemin apparaissait dans le dossier renommé | le dossier se cherche par son chemin | §4.10.3, FO-5 |
+| `PutBlob` range et revendique en une requête, sous le rang 1 : Go ne connaît pas G | deux requêtes, `StoreBlob` (32) puis `ClaimBlob` (33), qui nomme le nœud choisi par la webview ; `PutBlob` sans donnée est retiré | §4.10.3, FO-6 ; §4.10.2 (BN-3) |
+| La reprise d'une revendication ne recalcule que le rang 1 : un fichier d'un autre rang, coupé par un plantage, serait dit « retiré du projet » | un texte est recherché rang par rang, un blob repris sous l'identifiant que sa revendication porte ; faute de temps, elle reste en attente, et le fichier est listé ; un fichier changé depuis est reconnu avant tout calcul | §4.10.3, FO-7 ; §4.10.1 (FD-4) |
+| Entre le rang retenu et l'écriture du nœud, ou avant une reprise, G peut recevoir un nœud à cet identifiant, ailleurs ou au même chemin mais pour un autre fichier : la revendication était attestée pour lui | `id(r)` est jugé de nouveau juste avant l'écriture et à chaque reprise ; pris, la revendication se termine par une quatrième issue de `SettleClaim`, « pris » (octet 4), sans trace « retiré », et la recherche reprend | §4.10.3, FO-10 ; §4.10.1 (FD-4) ; §4.10.2 (BN-3) |
+| Un fichier ouvert et pas encore partagé peut devenir le document d'un nœud renommé ailleurs : ce qu'elle tape part sous un autre nom, sans un mot | la vue suit le nœud, et un bandeau dit où est le texte | §4.10.3, FO-9 ; §4.10.1 (FD-4) |
+| Un cycle de dossiers est coupé là où chaque parcours commence : un arbre différent par nœud (constat 9) | une seule coupe par cycle, au plus petit identifiant, comme ADR 0023 et `Tree.als` | §4.10.3, FO-8 |
+| La webview ouvre un fichier par son chemin : un renommage reçu ferme la vue | `open(nodeId)` : la vue suit le nœud | §4.10.3, FO-9 |
+
+Aucun message entre pairs ne change. Modèles : `Tree.als` (rangs, dossiers cherchés par chemin, suffixe aligné sur
+ADR 0023), `FileDocs.tla` et `BlobArrival.tla` (revendications avec un rang, plantage à chaque étape, identifiant pris
+à tout moment).

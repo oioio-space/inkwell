@@ -93,4 +93,20 @@ AbsentExchanged == FALSE
 \* HeldGoneKeepsHeld, HeldVisibleKeepsHeld (BN-8; FM1b-4f3b): a held path read gone, or holding the node's bytes,
 \* stays held (the banner keeps asking about a file that left, or about the node's own version).
 KeepAsked(p) == asked
+\* RankAfterClaim (FO-6; FM1c-2a1): Go claims rank 1 itself, as it did, and the webview corrects the claim
+\* afterwards: a crash between the two leaves a claim that names the moved node.
+RankOneFirst == 1
+\* RankedBlobRetired (FO-7; FM1c-2a1): the resumption compares the claim with the id of rank 1 alone.
+RankOneOnly(k) == k = 1
+\* ChangedClaimed (FO-6; FM1c-2a1): the second request claims a file that changed since the first.
+NoClaimCheck == FALSE
+\* NewNotResumed (FO-7; FM1c-2a1): a claim cut by a crash is left pending for good.
+RunWithoutResume == StoreNew \/ ClaimNew \/ CorrectRank \/ MarkNew \/ WriteNew \/ SettleNew
+\* AnyNodeAtResume (FO-10; FM1c-2a1): a resumption attests whatever node has the claimed id, as FD-4 did.
+\* AnyNodeAtWrite (FO-10): the id is not judged again before the node is written: another writer's node is attested.
+NeverTaken == FALSE
+\* KeyHereEnough (FO-10): a node at the file's path is taken for the image's, whatever its type.
+TakenElsewhere == nw.rank \in nw.occ /\ ~nw.oh
+\* TakenRetired (FO-10): a taken claim is retired: Go then refuses the same bytes for good.
+EndsRetired == "retired"
 =============================================================================
