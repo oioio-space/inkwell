@@ -2185,3 +2185,15 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   later review finds on `main` is filed, not fixed here.
 - Overrides: four findings, all this change: two new tests skipped outside Linux (`/proc/self/io`), and the two model runners,
   which gain the block's configurations and mutants and lose none. Decision here.
+
+## 2027-01-01 — FM1c-2a1: retrospective
+
+- Result: the full gate passed at the first attempt (16 criteria, 24 min), and so did the first candidate run.
+- Gap: the rules were rejected by blind reviews again and again, each time on a loss of text in another order of events. Cause:
+  the author and the reviewers looked for orders by hand. The seeded random test found in one evening what the reviews
+  found one at a time. Change: a block that moves text between a view, a document and a file gets its random test of orders
+  in the specification brief, with a bound on time (60 min) and a rule for what it finds outside the block.
+- Gap: that test first ran 2 h 40 and widened the block. Change: a defect outside the block is filed with its proof and left
+  (W131). The FM1b-4k brief carries both rules.
+- Gap: the page that closes was patched twice before it was flattened. Change: a second REJECT on the same mechanism means
+  its invariant is written again in one sentence before any fix; FM1b-4k starts from that sentence.
