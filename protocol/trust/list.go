@@ -85,6 +85,8 @@ type List struct {
 	skel *binder
 	// load is set while [List.LoadAll] runs: the signatures are collected there instead of verified.
 	load *loadState
+	// decisions is the source of the Seen of the ops issued ([WithDecisions]); nil: none.
+	decisions DecisionHeads
 }
 
 // Project returns the project the list belongs to.
@@ -306,7 +308,8 @@ func (l *List) Issue(s CompositeSigner, k OpKind, subject ed25519.PublicKey, r R
 
 // IssueWith is like [List.Issue] with the op's Kind, Subject, Role, Name and
 // Person taken from tmpl (Person lets an Add admit another device of an
-// existing person). The other fields are filled in. It returns
+// existing person). The other fields are filled in; with [WithDecisions], Seen
+// is the source's, whatever tmpl holds (SV-1, SV-2). It returns
 // [ErrTooManyOps] if the list is sealed, [ErrNotAdmin] if s is not an admin,
 // [ErrSuspended] if s is suspended (what it signed would not stand) or if an
 // Add would put a device in a person one of whose devices is suspended,
@@ -318,6 +321,7 @@ func (l *List) Issue(s CompositeSigner, k OpKind, subject ed25519.PublicKey, r R
 // [MaxPrev], the heads covering the issuer's latest grant and the subject's
 // ops, plus the newest other heads that stand.
 func (l *List) IssueWith(s CompositeSigner, tmpl Op) (Op, error) {
+	tmpl = l.withSeen(tmpl)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if len(l.ops) == 0 {
@@ -349,6 +353,11 @@ func (l *List) IssueWith(s CompositeSigner, tmpl Op) (Op, error) {
 // first refusal ([ErrTooManyOps] for the seal). It is how a person is
 // suspended on all of its devices.
 func (l *List) IssueBatch(s CompositeSigner, tmpls []Op) ([]Op, error) {
+	seen := make([]Op, len(tmpls))
+	for i, t := range tmpls {
+		seen[i] = l.withSeen(t)
+	}
+	tmpls = seen
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if len(tmpls) == 0 {

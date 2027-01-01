@@ -51,3 +51,6 @@ github.com/oioio-space/inkwell/internal/store.WriteAtomicFrom
 # document_url) and the vectors; the app's Go side reads only roots (DU-1); COH1a7 calls it for tree entries, which
 # removes this line.
 github.com/oioio-space/inkwell/protocol.ParseNodeURL
+# FM1c-4a: the source of the decisions' frontier (spec §4.2, SV-1). The application gives it with its journal of
+# decisions in FM1c-5, which removes this line.
+github.com/oioio-space/inkwell/protocol/trust.WithDecisions

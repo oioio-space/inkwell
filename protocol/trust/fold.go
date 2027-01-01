@@ -32,6 +32,16 @@ func (b bitset) andNot(o bitset) {
 	}
 }
 
+// covers reports whether every member of o is in b.
+func (b bitset) covers(o bitset) bool {
+	for i := range o {
+		if o[i]&^b[i] != 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // positions returns the members of b, ascending.
 func (b bitset) positions() []int {
 	n := 0
@@ -72,7 +82,8 @@ type view struct {
 	nodes    []*node
 	anc      []bitset
 	stands   []bool
-	exc      map[int]bool // standing junior cuts on seniors.
+	exc      map[int]bool        // standing junior cuts on seniors.
+	decided  map[string]standing // ranked key → what the sweep decided on it.
 	members  []Member
 	sweeps   int // sweeps made on this view: one, plus one per self-cut judged.
 	swept    int // ops given to those sweeps.
@@ -129,7 +140,7 @@ func fold(ops map[Hash]*node) *view {
 		all[i] = i
 	}
 	s := v.sweep(all)
-	v.stands, v.rank, v.exc = s.stands, s.rank, s.exc
+	v.stands, v.rank, v.exc, v.decided = s.stands, s.rank, s.exc, s.decided
 	recs := s.members()
 	slices.SortFunc(recs, func(a, b memberRec) int { return a.pos - b.pos })
 	for _, r := range recs {
@@ -155,17 +166,21 @@ func (v *view) survivors(e []int) []int {
 	return out
 }
 
+// standing is what the sweep decided on a ranked key: its surviving role ops by other keys, its own, and the standing
+// suspensions and resumptions of it by others (junior cuts excluded), each in ≺ order.
+type standing struct{ roles, self, susp []int }
+
 // sweep is one evaluation of the fold rules over a downward-closed set of ops.
 type sweep struct {
-	v      *view
-	on     map[string][]int // subject → role ops on it, in ≺ order.
-	susp   map[string][]int // subject → suspensions and resumptions of it, in ≺ order.
-	by     map[string][]int // author → ops by it, in ≺ order.
-	rank   map[string]int
-	base   map[string][]int // decided key → its surviving role ops, junior cuts excluded.
-	stands []bool
-	exc    map[int]bool // standing cuts by a junior on a senior (rule 2's exception).
-	inSet  bitset       // the positions of the ops being swept.
+	v       *view
+	on      map[string][]int // subject → role ops on it, in ≺ order.
+	susp    map[string][]int // subject → suspensions and resumptions of it, in ≺ order.
+	by      map[string][]int // author → ops by it, in ≺ order.
+	rank    map[string]int
+	stands  []bool
+	exc     map[int]bool        // standing cuts by a junior on a senior (rule 2's exception).
+	decided map[string]standing // ranked key → what was decided on it.
+	inSet   bitset              // the positions of the ops being swept.
 }
 
 // sweep decides which ops of in (positions, in ≺ order, closed under
@@ -173,7 +188,7 @@ type sweep struct {
 func (v *view) sweep(in []int) *sweep {
 	s := &sweep{
 		v: v, on: make(map[string][]int), susp: make(map[string][]int), by: make(map[string][]int), rank: make(map[string]int),
-		base: make(map[string][]int), stands: make([]bool, len(v.nodes)), exc: make(map[int]bool),
+		stands: make([]bool, len(v.nodes)), exc: make(map[int]bool), decided: make(map[string]standing),
 	}
 	v.sweeps++
 	v.swept += len(in)
@@ -323,7 +338,7 @@ func (s *sweep) decide(h *rankHeap, y string, cand, surv []int) {
 			}
 			self = append(self, i)
 		} else if _, senior := s.rank[x]; senior {
-			if !nd.op.excCut() || v.adminAt(i, s.base[x], nil) {
+			if d := s.decided[x]; !nd.op.excCut() || v.adminAt(i, d.roles, d.self) {
 				continue // rule 2.
 			}
 			s.exc[i] = true
@@ -333,16 +348,18 @@ func (s *sweep) decide(h *rankHeap, y string, cand, surv []int) {
 			heap.Push(h, rankEntry{key: x, rank: i})
 		}
 	}
-	s.base[y] = slices.Concat(surv, self)
-	slices.Sort(s.base[y])
+	s.decided[y] = standing{roles: surv, self: self, susp: susp}
 }
 
 // adminAt reports whether the ≺-latest of the ops of surv and self that op i
 // sees is a grant.
-func (v *view) adminAt(i int, surv, self []int) bool {
+func (v *view) adminAt(i int, surv, self []int) bool { return v.adminIn(v.anc[i], surv, self) }
+
+// adminIn is adminAt for an op whose ancestors are past.
+func (v *view) adminIn(past bitset, surv, self []int) bool {
 	last := -1
 	for _, j := range surv {
-		if v.anc[i].has(j) {
+		if past.has(j) {
 			last = max(last, j)
 		}
 	}
@@ -350,7 +367,7 @@ func (v *view) adminAt(i int, surv, self []int) bool {
 	// that i sees is the first one found from the end: a chain of one key's ops costs one test per op, not one per
 	// op before it.
 	for _, j := range slices.Backward(self) {
-		if v.anc[i].has(j) {
+		if past.has(j) {
 			last = max(last, j)
 			break
 		}
@@ -361,25 +378,43 @@ func (v *view) adminAt(i int, surv, self []int) bool {
 // lastLive applies S2 to q, the standing suspensions and resumptions of one
 // key in ≺ order: a resumption concurrent to a suspension of q is dropped. It
 // returns the ≺-last op left, or -1. The key is suspended if it is a
-// suspension.
+// suspension. Read from the end, the first suspension is that op; a resumption
+// met before it follows every suspension of q in ≺, so it is concurrent to
+// those it does not see: one pass over q.
 func (v *view) lastLive(q []int) int {
-	last := -1
-	for _, i := range q {
-		if v.nodes[i].op.Kind == OpResume && slices.ContainsFunc(q, func(j int) bool { return v.nodes[j].op.Kind == OpSuspend && v.conc(i, j) }) {
-			continue
-		}
-		last = i
+	if len(q) == 0 {
+		return -1
 	}
-	return last
+	suspends := newBitset(len(v.nodes))
+	for _, i := range q {
+		if v.nodes[i].op.Kind == OpSuspend {
+			suspends.set(i)
+		}
+	}
+	for _, i := range slices.Backward(q) {
+		if suspends.has(i) || v.anc[i].covers(suspends) {
+			return i
+		}
+	}
+	return -1 // not reached: q is not empty, and the loop returns at its ≺-latest suspension at the latest.
 }
 
-// followsRemoves reports whether the suspension op j sees every Remove among
-// roles (surviving role ops of the key, all by keys senior to it) that op
-// within sees; within < 0 means every one. A suspension that does not see a
-// removal does not outlive it.
-func (v *view) followsRemoves(j int, roles []int, within int) bool {
-	return !slices.ContainsFunc(roles, func(r int) bool {
-		return v.nodes[r].op.Kind == OpRemove && (within < 0 || v.anc[within].has(r)) && !v.anc[j].has(r)
+// following returns the suspension ops of susp that are in past and see every
+// Remove of past among roles (surviving role ops of the key, all by keys
+// senior to it): a suspension that does not see a removal does not outlive it.
+// A nil past is every op.
+func (v *view) following(past bitset, roles, susp []int) []int {
+	if len(susp) == 0 {
+		return nil
+	}
+	removes := newBitset(len(v.nodes))
+	for _, r := range roles {
+		if v.nodes[r].op.Kind == OpRemove && (past == nil || past.has(r)) {
+			removes.set(r)
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(susp), func(j int) bool {
+		return past != nil && !past.has(j) || !v.anc[j].covers(removes)
 	})
 }
 
@@ -388,25 +423,19 @@ func (v *view) followsRemoves(j int, roles []int, within int) bool {
 // sees and that see every Remove that i sees among roles, the surviving role
 // ops of the key by keys senior to it.
 func (v *view) suspendedAt(i int, roles, susp []int) bool {
-	var q []int
-	for _, j := range susp {
-		if v.anc[i].has(j) && v.followsRemoves(j, roles, i) {
-			q = append(q, j)
-		}
-	}
-	k := v.lastLive(q)
+	return v.suspendedIn(v.anc[i], roles, susp)
+}
+
+// suspendedIn is suspendedAt for an op whose ancestors are past.
+func (v *view) suspendedIn(past bitset, roles, susp []int) bool {
+	k := v.lastLive(v.following(past, roles, susp))
 	return k >= 0 && v.nodes[k].op.Kind == OpSuspend
 }
 
 // otherAdminSeenBy reports whether an admin other than y exists in the
 // membership of the ops reachable from heads.
 func (v *view) otherAdminSeenBy(heads []Hash, y string) bool {
-	seen := newBitset(len(v.nodes))
-	for _, h := range heads {
-		j := v.index[h]
-		seen.or(v.anc[j])
-		seen.set(j)
-	}
+	seen, _ := v.past(heads) // heads are stored ops.
 	return v.verdict(v.sweep(seen.positions()), y).honoured
 }
 
@@ -484,8 +513,8 @@ func (s *sweep) members() []memberRec {
 		// S2: the suspensions of x that see every surviving Remove of it, unless a
 		// junior's suspension of a senior that a surviving grant made admin again.
 		var q []int
-		for _, i := range s.susp[x] {
-			if !s.stands[i] || !v.followsRemoves(i, surv, -1) {
+		for _, i := range v.following(nil, surv, s.susp[x]) {
+			if !s.stands[i] {
 				continue
 			}
 			if s.exc[i] && slices.ContainsFunc(surv, func(g int) bool { return v.nodes[g].grant() && !v.anc[i].has(g) }) {

@@ -18,8 +18,12 @@ const maxValidKeys = 2 * maxOps
 // NewV3 returns an empty hybrid member list for the project id (§4.11): it stores version 3 ops only (R-0), each
 // verified under the key bound to its author in its causal past (K-1), one key per device (K-2). It stays empty until
 // the genesis op, whose hash is id, is applied. Its attestations are of version 2 (§4.12).
-func NewV3(id ProjectID) *List {
-	return &List{id: id, ops: make(map[Hash]*node), heads: make(map[Hash]struct{})}
+func NewV3(id ProjectID, opts ...Option) *List {
+	l := &List{id: id, ops: make(map[Hash]*node), heads: make(map[Hash]struct{})}
+	for _, o := range opts {
+		o(l)
+	}
+	return l
 }
 
 // keyOK is [sig.ValidatePublicKey] memoized: the keys of a list are few, and checking one costs a scalar

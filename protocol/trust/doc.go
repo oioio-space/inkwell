@@ -182,6 +182,15 @@
 // admin: the membership is then frozen, while editing, which never depends on
 // an admin being present, is unaffected.
 //
+// # Decisions (spec §4.2, SV-1 to SV-7)
+//
+// A journal of decisions, kept outside this package, names in each decision
+// the frontier of member ops its author had seen. [List.AdminAt],
+// [List.EverAdmin] and [List.InPast] answer at such a frontier, and
+// [List.CutsOn] gives the standing cuts on a key that it had not seen. In the
+// other direction each op names in Seen the decisions its author had seen,
+// read from the source given by [WithDecisions]. The fold never reads Seen.
+//
 // # Attestations
 //
 // An [Attestation] is a writer's signature (domain "attest") over the heads

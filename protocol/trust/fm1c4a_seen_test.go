@@ -1,5 +1,3 @@
-//go:build fm1c4aspec
-
 // SPDX-License-Identifier: MPL-2.0
 
 package trust

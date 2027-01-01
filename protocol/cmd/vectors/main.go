@@ -770,6 +770,10 @@ func generate(dir, casesPath string) {
 	hk, hv := hybridVectors(A, B, rfc)
 	write(root, "hybrid.json", vectorFile{Keys: hk, Vectors: hv})
 
+	// ---- what the member list tells a decision (spec §4.2, block FM1c-4a) ----
+	qk, qv := trustQueryVectors(A, B)
+	write(root, "trustquery.json", vectorFile{Keys: qk, Vectors: qv})
+
 	// ---- the sealed member list: 1024 ops (spec §4.1, §6.1, block FM1b-4j4) ----
 	sk, sv := hybridSealVectors(A)
 	write(root, "hybrid_seal.json", vectorFile{Keys: sk, Vectors: sv})
