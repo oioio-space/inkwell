@@ -1231,3 +1231,18 @@ ancien chemin avec les mêmes octets porte l'identifiant de ce nœud. Porte : `g
 Aucun message entre pairs ne change. Modèles : `Tree.als` (rangs, dossiers cherchés par chemin, suffixe aligné sur
 ADR 0023), `FileDocs.tla` et `BlobArrival.tla` (revendications avec un rang, plantage à chaque étape, identifiant pris
 à tout moment).
+
+# Bloc FM1b-4k : taper pendant qu'un fichier refusé revient (2027-01-01, proposé)
+
+Constat (trouvé en spécifiant FM1c-2a1) : quand une première modification finit sans nœud, son texte retourne au fichier
+pendant que la vue reste sur l'ancien document. Note : `docs/plans/2027-01-01-fm1b-4k-late-keystrokes.md` ; porte :
+`gates/FM1b-4k.toml` (à geler).
+
+| Constat | Changement | Où |
+|---|---|---|
+| Ce qui est tapé entre la dernière lecture du document et la fermeture de la vue n'est dans aucun fichier ; un écrivain hostile choisit le moment en prenant la clé (FO-10) | la vue quitte le document dans l'appel qui le lit pour la dernière fois, et garde le texte en attente ; une seule règle pour toutes les fins, qui vise la vue **tenant** le document, montrée ou non ; un repère porte le numéro de son document et est refusé dans un autre | §4.10.1 (FD-4, « Quitter le document ») ; §4.10.3, FO-10 et « Sécurité » |
+| Un lecteur dont le texte attend le droit d'écrire n'en sait rien | un bandeau par fichier le dit, tant que G place ce document et jusqu'à ce que le texte y soit ; fichier retiré : rien avant FM1c-6a ; fichier pas encore partagé : FM1b-4m | §4.10.1 (FD-4, « Attente ») |
+| Taper dans un fichier aux octets d'un fichier retiré écrivait dans le document du nœud retiré, toujours admis et que plus aucun nœud n'écrit sur le disque | une seule recherche, pour un fichier ouvert et pour le nœud d'ici pas encore chargé, passe les rangs retirés : ce qu'elle tape fait un nouveau fichier, ou va dans celui qu'un autre a déjà remis ; la découverte ne change pas | §4.10.3, FO-2 et FO-4 |
+
+Aucun message entre pairs, aucune opération du pont et aucun format stocké ne change. Modèle : `FileDocs.tla`, frappe
+pendant le retour (configurations `FileDocsReturn`, `FileDocsReturnCrash` et `FileDocsReturnRemovedCrash`).

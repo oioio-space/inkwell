@@ -698,6 +698,27 @@ d'un fichier à venir).
       fusionner, écrire) si le fichier a encore changé ; puis le document est retiré du dépôt. Écrire le texte du
       document sans fusion effacerait ce que la personne a enregistré entre-temps dans son éditeur (modèle
       `FileDocs`, configuration `DiscoverFlush`, mutant `FlushOverwrites`).
+    - **Quitter le document** (FM1b-4k). Le retour prend du temps, et elle tape encore. Une vue **NE DOIT** quitter le
+      document d'une première modification que pour un propriétaire qui écrira ce qu'elle tape ensuite, **dans l'appel
+      même** où ce document est lu pour la dernière fois. Aucune attente ne sépare donc cette lecture du départ de la
+      vue : aucune frappe ne peut tomber entre les deux.
+      - **La vue qui le tient.** Ce qui décide est le document que la vue **tient**, jamais le fichier que la page
+        montre : après deux clics rapprochés, l'éditeur du fichier quitté reste à l'écran jusqu'à ce que le suivant soit
+        en place, et elle y tape encore. Une fin **DOIT** donc atteindre chaque vue qui tient un document de ce fichier,
+        montrée ou non. Un document construit pour une vue partie se publie sans prendre la place du fichier montré.
+      - **Propriétaire ordinaire : le texte en attente** (OP1). La vue reste ouverte sur le même texte, au même curseur.
+        Ses frappes suivantes attendent, couvertes par la copie de sûreté, le document que le fichier aura une fois le
+        retour fini. Elles partent alors comme une première modification (ED-3, ED-8).
+      - **Repères.** Un repère dans le texte (annulation de la grille, cellule ouverte) porte le numéro du document où
+        il a été pris, et **DOIT** être refusé dans tout autre : les genèses d'un projet ont toutes le même auteur, si
+        bien que le même repère y désignerait un autre caractère. Une annulation qui en dépend est refusée. Une cellule
+        ouverte est retrouvée dans le document quitté, puis repérée de nouveau : elle s'écrit dans sa ligne.
+      - **Vue fermée aux frappes.** Là où le fichier ne se modifie plus ici (exclusion, FD-6) ou change de nom
+        (« Prendre la leur », FD-7), la vue passe en lecture seule dans ce même appel, et ce qu'elle a tapé va au
+        fichier, sous son nouveau nom s'il en a un.
+      - **Retour impossible** (Go, disque) : la vue reprend son document, qui porte encore les frappes.
+      - **Toutes les fins** passent par cette règle : refus de Go, identifiant pris (FO-10), nœud retiré entre-temps,
+        fichier partagé entre-temps par les frappes d'une vue précédente, exclusion, « Prendre la leur ».
     - **Frappes laissées par un plantage.** Au redémarrage, la webview reprend chaque document non publié de son
       fichier qui porte des frappes (aucune revendication n'a atteint Go : `claimedDoc` n'en sait rien), que sa vue
       soit rouverte ou non. Si le fichier est à elle, non possédé et non exclu, sa publication repart comme une
@@ -728,11 +749,18 @@ d'un fichier à venir).
         sans rien écrire au fichier, jusqu'à la première passe où l'appareil le peut. L'enregistrement **DOIT** alors
         nommer ce document : le retour va à lui, même si son fichier a été renommé entre-temps, jamais à un autre
         fichier qui a pris son chemin, et il ne retient pas celui-ci (FO-4). Le droit est jugé au moment d'écrire. Une
-        copie de sûreté qui nomme déjà un document de G vise ce document de même. Pour qui reste lecteur, la copie
-        attend et rien ne le lui dit encore : bloc FM1b-4k.
+        copie de sûreté qui nomme déjà un document de G vise ce document de même. Tant que ses droits **connus**
+        l'empêchent d'écrire dans ce document et que G le place, la page **DOIT** le lui dire : un bandeau par fichier,
+        sous son nom du moment, sans bouton, « Ce que vous avez tapé dans notes.md est gardé sur cet appareil : le texte
+        rejoindra le fichier dès que vous pourrez de nouveau modifier ce projet. », jusqu'à ce que le texte y soit
+        (FM1b-4k).
+      - **Fichier pas encore partagé.** Si ses droits partent avant la publication d'une première modification, ou
+        pendant son retour, ce qu'elle a tapé reste dans la vue et le document, et ne part qu'à la frappe ou au
+        démarrage suivants, sans bandeau : bloc FM1b-4m.
       - **Fichier retiré du projet pendant l'attente.** Le retour vise toujours ce document. Si la page le tient encore,
         les frappes y vont, et une restauration les montre. Sinon l'enregistrement reste, rien n'est écrit ailleurs, et
-        le retour reprend si G place de nouveau ce document.
+        le retour reprend si G place de nouveau ce document. Le bandeau d'attente s'en va avec le nœud, car sa promesse
+        serait fausse, et la page ne dit rien de plus avant le bloc FM1c-6a, qui montre ce texte avec le fichier retiré.
       - **Revendication de texte en attente à ce chemin :** elle est réglée d'abord. Un nœud de ce fichier est ici : le
         retour attend son document, et le nomme. Sinon elle finit « pris », même là où FO-10 l'attesterait (nœud de cet
         appareil, ailleurs) ou la dirait retirée : le fichier est à elle, avec ses frappes. Tant qu'elle est en attente,
@@ -1279,7 +1307,7 @@ Un nœud est **ici** pour un fichier si son chemin nominal est, octet pour octet
   | pour un texte : son document est nommé par un nœud de G sous une autre clé | rang suivant |
   | clé d'un nœud à la corbeille dont le chemin nominal, corbeille ignorée, est ailleurs | rang suivant |
   | clé d'un nœud à la corbeille dont ce chemin est ici | texte ou blob : arrêt, **non partagé** (raison « corbeille ») ; dossier : rang suivant |
-  | absent, mais l'historique de G montre ce nœud retiré | texte ou blob : arrêt, **non partagé** (raison « retiré ») ; dossier : le rang est retenu |
+  | absent, mais l'historique de G montre ce nœud retiré | texte ou blob : arrêt, **non partagé** (raison « retiré ») ; dossier : le rang est retenu ; document d'un fichier ouvert : rang suivant |
   | absent, jamais vu | le rang est retenu |
 
   Une seule fonction, le **rang selon G**, applique cette table. La découverte (FD-1), l'ouverture d'un fichier non
@@ -1290,6 +1318,13 @@ Un nœud est **ici** pour un fichier si son chemin nominal est, octet pour octet
   trouver deux : ce sont deux nœuds homonymes, comme deux créations concurrentes (ED-14), et rien n'est perdu. Rien
   n'écrit `trashed` avant le bloc FM1c-6a : d'ici là, les lignes de la corbeille, ici et dans la table de FO-10, ne
   s'appliquent jamais.
+
+  **Rangs retirés** (FM1b-4k). Une seule recherche, le rang d'un fichier **ouvert**, passe les rangs retirés ; elle sert
+  au document d'une première modification et au nœud d'ici dont le document charge encore (FO-4). Le document d'un nœud
+  retiré reste admis (ED-4), mais aucun nœud ne l'écrit plus dans un fichier, et ce qu'elle y taperait n'irait nulle
+  part. Ouvrir ne partage toujours rien ; ce qu'elle tape fait de son fichier un nouveau fichier, ou va dans celui qu'un
+  autre a déjà remis. La découverte s'arrête comme avant : un fichier retiré auquel personne ne touche n'est jamais
+  partagé de nouveau.
 
   Écart voulu entre deux lignes : un nœud renommé puis **retiré** de G ne dit plus où il était, donc le fichier remis à
   son premier chemin est « retiré » ; le même nœud **à la corbeille** dit encore qu'il est ailleurs, donc le fichier
@@ -1314,8 +1349,10 @@ Un nœud est **ici** pour un fichier si son chemin nominal est, octet pour octet
   - L'appareil garde en mémoire, par fichier (chemin, empreinte du contenu), le premier rang pas encore jugé : la passe
     suivante repart de là, si bien qu'une longue recherche finit en plusieurs passes. Le rang selon G et le rang selon
     la revendication (FO-7) ont chacun **leur** mémoire, celle de la reprise étant tenue par revendication : « ce n'est
-    pas le rang revendiqué » ne dit pas qu'il est pris. Un rang jugé pris ne redevient jamais libre : un nœud ne quitte
-    pas G sans y laisser son historique. Aucune minuterie ne lance une passe (FD-3).
+    pas le rang revendiqué » ne dit pas qu'il est pris. Le rang d'un fichier ouvert a la sienne, par ensemble de
+    documents encore en chargement : un rang passé comme pris ne cache jamais le nœud d'ici. Un rang jugé pris ne
+    redevient jamais libre : un nœud ne quitte pas G sans y laisser son historique. Aucune minuterie ne lance une passe
+    (FD-3).
   - Une page qui part ne cherche aucun rang : elle ne peut plus attendre. Ses frappes sans document vont dans une copie
     de sûreté (FD-4), et le démarrage suivant les remet au fichier.
 - **FO-4 Adoption par le chemin.** Un fichier **NE DOIT** être pris pour un nœud, à l'ouverture comme à la découverte,
@@ -1324,9 +1361,9 @@ Un nœud est **ici** pour un fichier si son chemin nominal est, octet pour octet
   du nœud à son nouveau nom aurait été supprimée. Si plusieurs nœuds conviennent, celui qui garde le nom est pris, sinon
   le plus petit identifiant.
   - Document du nœud **chargé** : le texte de la genèse s'y lit, quel que soit son sel.
-  - Document **pas chargé** : le rang se recalcule. Le premier rang du fichier dont l'identifiant n'est pas pris par un
-    nœud ailleurs (FO-2, bornes de FO-3) donne un `documentId` ; si c'est celui du nœud d'ici, le fichier **est** ce
-    nœud. Il est adopté sans attendre : même identifiant, donc même chemin, même texte et même genèse.
+  - Document **pas chargé** : le rang se recalcule, comme celui d'un fichier ouvert (FO-2, « Rangs retirés » ; bornes de
+    FO-3). Le premier rang qui n'est pas pris ailleurs donne un `documentId` ; si c'est celui du nœud d'ici, le fichier
+    **est** ce nœud. Il est adopté sans attendre : même identifiant, donc même chemin, même texte et même genèse.
   - Sinon (document pas chargé, sel tiré au hasard ou texte différent), c'est un **homonyme** dès maintenant (ED-14) :
     le bandeau le dit et le fichier s'ouvre, modifiable, dans un document à lui (rang selon G). L'attente n'a pas de
     borne, puisque le seul détenteur du document peut ne jamais revenir ; elle ne doit donc pas être silencieuse.
@@ -1461,9 +1498,8 @@ Un nœud est **ici** pour un fichier si son chemin nominal est, octet pour octet
   alors « pris » un nœud renommé, et leur fichier prend le rang suivant : un doublon, jamais une perte. Un nœud qu'il a
   créé puis qu'un autre a renommé reste donc le sien, et sa revendication est attestée. Pour un texte pris alors qu'il
   est ouvert, la vue suit le nœud (FO-9). Si aucun nœud ne nomme son document (seule la clé est prise), personne ne le
-  partagerait : ses frappes retournent au fichier (FD-4), qui se rouvre et prend le rang suivant. Ce qu'elle tape
-  pendant ce retour, avant que la vue se rouvre, n'est pas encore gardé : bloc FM1b-4k, qui corrige `#abandon` pour tous
-  ses cas.
+  partagerait : ses frappes retournent au fichier (FD-4), qui prend le rang suivant. Ce qu'elle tape pendant ce
+  retour suit la même règle (FD-4, « Quitter le document »).
 - **Interopérabilité.** Aucun message entre pairs ne change et rien ne se négocie. Un appareil d'avant ce bloc admet,
   matérialise et projette un document ou un nœud salé comme un autre : il ne recalcule jamais un identifiant. S'il
   trouve lui-même un fichier dont `id(1)` est pris, il ne le partage pas, comme avant. FO-8 change l'arbre d'un G qui
@@ -1476,11 +1512,11 @@ Un nœud est **ici** pour un fichier si son chemin nominal est, octet pour octet
   juge de nouveau, et un nœud au même chemin ne suffit pas : il doit être de ce fichier) ; il ne peut ni faire supprimer
   un fichier, ni bloquer la page (FO-3). Il peut nommer, sous un autre nœud, le document prévisible d'un fichier pas
   encore partagé : le fichier prend alors le rang suivant ; s'il est ouvert, sa vue change de nom, ce qui est dit, et
-  aucune frappe n'est perdue (FO-9). S'il ne prend que la clé, il force un retour au fichier, et ce qui est tapé pendant
-  ce retour peut être perdu jusqu'au bloc FM1b-4k (FO-10). Il peut aussi nommer un document **déjà** partagé sous un
-  second nœud : ce pouvoir existait et ce bloc ne le change pas. Un nœud qu'il aurait effacé à `id(1)` rend le fichier
-  « retiré » : c'est l'effet existant de la condition 9, dit par FD-8. Un membre qui connaît le chemin et le contenu
-  d'un fichier peut dériver son identifiant, comme avant ; un tiers ne le voit pas.
+  aucune frappe n'est perdue (FO-9). S'il ne prend que la clé, il force un retour au fichier, au moment qu'il choisit ;
+  ce qui est tapé pendant ce retour n'est pas perdu (FO-10 ; FD-4, « Quitter le document »). Il peut aussi nommer un
+  document **déjà** partagé sous un second nœud : ce pouvoir existait et ce bloc ne le change pas. Un nœud qu'il aurait
+  effacé à `id(1)` rend le fichier « retiré » : c'est l'effet existant de la condition 9, dit par FD-8. Un membre qui
+  connaît le chemin et le contenu d'un fichier peut dériver son identifiant, comme avant ; un tiers ne le voit pas.
 - **Preuves :**
   - vecteurs `protocol/vectors/filegenesis.json` (FILE-GENESIS-4 à 6, DIR-NODE-1), `blobnode.json` (BLOB-NODE-ID du rang
     2) et `internal/bridge/testdata/storestream_fm1c2a1.json` (les deux requêtes, la réponse « changé » et l'issue
@@ -1504,8 +1540,12 @@ Un nœud est **ici** pour un fichier si son chemin nominal est, octet pour octet
   - test à modèle FM1c2a1-M1 (`files.fm1c2a1.model.test.ts`), sur le vrai code et un faux Go. Des ordres tirés au hasard
     (taper, masquer, revenir, fermer, rouvrir, une passe, un plantage, un démarrage aux droits connus tard, son fichier
     renommé par un pair pendant qu'un retour les attend, l'arrivée d'un nœud ou de son document, un refus de Go) ; deux
-    démarrages plus tard, chaque frappe est une fois et une seule dans un fichier à elle. Seule exclusion : une frappe
-    tapée après un refus et avant que la vue change (FM1b-4k). M2 à M11 rejouent des ordres trouvés ainsi ;
+    démarrages plus tard, chaque frappe est une fois et une seule dans un fichier à elle, sans exclusion depuis FM1b-4k.
+    M2 à M11 rejouent des ordres trouvés ainsi ;
+  - frappes pendant un retour (FD-4, « Quitter le document » ; FM1b-4k) : `FileDocs.tla`, configurations
+    `FileDocsReturn`, `FileDocsReturnCrash` et `FileDocsReturnRemovedCrash` (`NoClobber`, `TypedOnItsWay`), mutants
+    `LateInLeftDoc` et `OpensRemoved` ; tests FM1b4k-*, qui tapent une touche à chaque réponse de Go et du stockage ;
+    porte `gates/FM1b-4k.toml` ;
   - tests nommés FM1c2a1-*, porte `gates/FM1c-2a1.toml`.
 
 ### 4.11 Liste des membres hybride, version 3 (*proposé*, bloc PQ1c, [ADR 0048])

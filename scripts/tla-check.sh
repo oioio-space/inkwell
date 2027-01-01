@@ -104,6 +104,8 @@ fail=0
 shard_of() {
   case "$1" in
     NoSilentLossSym*|RepoGen*|ConnCredit*|WriteBudget*|RFR*) printf '1/6' ;;
+    # FileDocsReturnRemovedCrash (FM1b-4k): 3 min 35 alone (2 workers, local); its family's shard already takes 21 min.
+    FileDocsReturnRemovedCrash) printf '3/6' ;;
     NoSilentLoss*|FileDocs*|IV1*) printf '2/6' ;;
     InboundLifecycle*|SP1*|BridgeOutbox*) printf '3/6' ;;
     # BlobArrivalByzHolder: about 3 min alone since FM1b-2d (2 workers, local), moved from 6/6 to the cheapest shard;
@@ -952,6 +954,11 @@ run FileDocsRankedCrash FileDocsRankedCrash.cfg FileDocs sound
 # is found again, and a claim whose id a renamed node took ends « taken »; then with typing and one crash.
 run FileDocsRankedLate FileDocsRankedLate.cfg FileDocs sound
 run FileDocsRankedLateCrash FileDocsRankedLateCrash.cfg FileDocs sound
+# FileDocs, block FM1b-4k (README "FileDocs", spec §4.10.1 FD-4): she types on while what she typed goes back to her
+# file, and in a file with a removed one's bytes.
+run FileDocsReturn FileDocsReturn.cfg FileDocs sound
+run FileDocsReturnCrash FileDocsReturnCrash.cfg FileDocs sound
+run FileDocsReturnRemovedCrash FileDocsReturnRemovedCrash.cfg FileDocs safety
 # FileDocs mutants (the eight of the plan's §5, then one per remaining property) and witnesses (anti-vacuity): each
 # caught by the property named. Then block FM1a's (plan 2026-12-12-fm1a §5).
 while read -r m prop; do
@@ -1040,6 +1047,10 @@ ClaimsMoved NeverTakenFor
 TypingLeaves TypedStays
 WitnessFollowed NoFollowedTyped
 WitnessTakenEnd NoTakenEnd
+LateInLeftDoc NoClobber
+OpensRemoved TypedOnItsWay
+WitnessLateKey NoLateKey
+WitnessRemovedTyped NoRemovedTyped
 MUTANTS
 
 # BlobArrival (README "BlobArrival", block FM1b-0, plan 2026-12-14-fm1b-blobs-on-join.md §3, spec §4.10.2 BN-5, BN-7

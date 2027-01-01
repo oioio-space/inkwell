@@ -2197,3 +2197,19 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   (W131). The FM1b-4k brief carries both rules.
 - Gap: the page that closes was patched twice before it was flattened. Change: a second REJECT on the same mechanism means
   its invariant is written again in one sentence before any fix; FM1b-4k starts from that sentence.
+
+## 2027-01-01 — FM1b-4k: choices made while its rules were reviewed
+
+- Decision: when a first edit is refused, the view takes its text back and keeps showing it (same caret); nothing is shown.
+  Reason: one synchronous step, so no key can fall between the last reading and the release. Set aside: waiting for the next
+  view to be mounted (the direction I had given: it depends on a file read and loses the caret), freezing the keyboard.
+- Decision: typing in a file that was removed from the project makes it a new file of the project; opening it alone shares
+  nothing. The older test FM1c2a1-L1 asked that nothing be shared, which was the defect; it now asks that the removed file's
+  identity is never used again.
+- Decision: a person who cannot write is told by a banner that the text waits; not when the file was removed meanwhile (the
+  recycle bin of FM1c-6a shows it).
+- Two blind reviews (REJECT twice, 4 then 1 must-fix), all applied; the second asked for no third round.
+- SES1's specification runs beside this block, in its own tree; the two land one after the other.
+- Decision: the banner « what you typed is kept » has class `blocking` and comes first about the file shown; the reason she
+  cannot write is then behind « +1 autre », except for a person removed from the project, who keeps her way back first. Four older defects seen in the same walkthrough go to FM1b-4m (W131).
+- Override: one finding, this change: the model runner gains three configurations, two mutants and two witnesses and loses none.

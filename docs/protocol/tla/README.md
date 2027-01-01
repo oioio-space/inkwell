@@ -3113,6 +3113,52 @@ the keystrokes FD-4 sends back to her file at that same end.
 
 One hundred and eight runs of `^FileDocs` since this block: 24 sound, 1 safety, 53 mutants, 30 witnesses.
 
+### FileDocs, block FM1b-4k (spec §4.10.1 FD-4, « Quitter le document »; §4.10.3 FO-2, FO-10)
+
+A return to the file took one step in every configuration above, so nobody could type during it: the model said that
+what she typed was safe, and the code lost it. With `LateKeys`, `Abandon` and `EndClaim` only begin the return (stage
+`return`); `ReturnEnd` writes the text and drops the document; `TypeLate` is a key typed between the two. `late[d]` is
+what the view holds for its next document (`PendingText` in the code), and `LandLate` gives it to the document that the
+file has by then, or to the file. `LateKeys` is a definition, FALSE in every earlier configuration, whose state space
+does not change. `Starts` says which first change begins a publication: one in a document that no node of G names
+**now**. `OpenGen` is the document an open file takes (FO-2): past a renamed node's rank, as before, and past a removed
+one's; the configuration has two ranks for that, and with one rank `OpenGen` is what it was.
+
+Found by the first run: with one rank, a file opened again after the removal of its node showed that node's document,
+with what had been typed in it, and nothing wrote it to the file (10 states). That is defect 3 of the block; `OpenGen`
+followed.
+
+Abstracted: `LandLate` is one step, for an ordinary first edit that the rules above govern; a device has one view, which
+leaves with its document, so an editor still on the screen after its file was left is Vitest's (A11 to A17). Not
+covered: the exclusion, a removal and a crash in one run (each two of them are); a removal and a crash with liveness;
+two returns under way on one device; a return that fails (Vitest A10); « Prendre la leur » during a return (Vitest A8);
+the copy's place and time of writing (Vitest A9); anchors, which the model does not have (Vitest P5, G2, G3).
+
+| Property | Rule | Meaning |
+|---|---|---|
+| `NoClobber` (changed) | FD-4 | what she typed is in a document, in a file, or in the view that will write it (`late`) |
+| `TypedOnItsWay` | FD-4, FO-2 | what she typed in the open view of a document G does not name is on its way, to a node or back to her file |
+| `Settled` (changed) | FD-4 | at rest no view still holds a key of hers |
+
+| Configuration | Result (TLC 2 workers) |
+|---|---|
+| `FileDocsReturn.cfg`: `B` finds the file, publishes it and may remove its node; `A` opens the same file, types, types again during the return, and may exclude it | **exhaustive, no error**: 80 178 states, 27 402 distinct, depth 26, 9 s, liveness included |
+| `FileDocsReturnCrash.cfg`: the same without the removal, and her webview may crash once between any two steps | **exhaustive, no error**: 253 091 states, 68 422 distinct, depth 26, 27 s, liveness included |
+| `FileDocsReturnRemovedCrash.cfg`: the removal and the crash in one run, without the exclusion; safety only | **exhaustive, no error**: 3 703 043 states, 1 036 939 distinct, depth 34, 3 min 35 s, every invariant |
+
+| Mutant, witness | Config | Anchor (config line) | Broken rule | Caught by (TLC) |
+|---|---|---|---|---|
+| `FileDocsLateInLeftDoc` | Return | `LateKept <- LateInLeftDoc` | FD-4: the view stays on the document for the whole return, and the keys typed meanwhile leave with it (`#abandon` before this block) | `NoClobber`, 11-state trace |
+| `FileDocsOpensRemoved` | Return | `OpenGen <- RemovedToo` | FO-2: a file with a removed one's bytes opens on that one's document (`#make` before this block) | `TypedOnItsWay`, 9-state trace |
+| `FileDocsWitnessLateKey` | Return | — | witness: she types during a return | `NoLateKey`, 10-state trace |
+| `FileDocsWitnessRemovedTyped` | Return | — | witness: she types in a file with a removed one's bytes | `NoRemovedTyped`, 8-state trace |
+
+The other half of defect 3 breaks nothing alone: with `Starts` counting a document G named once as shared
+(`isFileDocument` before this block) and `OpenGen` as it is now, no invariant falls (27 402 distinct states). What is
+needed is that an open file never takes a removed node's document.
+
+One hundred and fifteen runs of `^FileDocs` since this block: 26 sound, 2 safety, 55 mutants, 32 witnesses.
+
 ## SessionMove (block NI5, spec §8.6 rule H-21, §8.7.4-§8.7.5: a relayed session moves to an open direct connection, however many moves are abandoned)
 
 Rule and cause: `docs/plans/2026-12-14-ni5-session-move-liveness.md` §2 and §4. `SessionMove.tla` models one side of

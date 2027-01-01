@@ -5694,6 +5694,11 @@
       "id": "0b6fb66a7b8c289de1218f82efac349030fb93444c780184907122e14b9d2989",
       "reason": "scripts/tla-check.sh: the configurations and mutants of FM1c-2a1 added; none removed (FM1c-2a1)",
       "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "bb444a53478aa3a9d63d81336f83c2156c47f4cd9ba89ce6fe4098c511240d67",
+      "reason": "scripts/tla-check.sh: three configurations and four mutants or witnesses of FM1b-4k added; none removed (FM1b-4k)",
+      "decision": "docs/autonomous-decisions.md"
     }
   ]
 }

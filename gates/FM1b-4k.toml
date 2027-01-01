@@ -1,0 +1,299 @@
+# FM1b-4k (complete): text typed while a refused first edit goes back to its file is never lost
+# (docs/plans/2027-01-01-fm1b-4k-late-keystrokes.md; docs/protocol/spec.md §4.10.1 FD-4 « Quitter le document » and
+# « Attente », §4.10.3 FO-2 and FO-10).
+# Red on the base for the right reason: the view stays on the document for the whole return, a reader is told nothing,
+# and a file with a removed one's bytes opens on that one's document. plan, spec, formal, protocol and e2e pass on the
+# base (the model is in the freeze set; the e2e files are existing ones the block can break). No Go changes, no vector,
+# no protocol/* package (so no gremlins), no nested gate.
+# No new e2e: no person can bring about a refused first edit, nor a removed file, through the interface of today, and a
+# hook for it would test the hook. The screen is proved by the real editor (E1, E2), the real grid (G1 to G3), the
+# workspace (W1 to W5) and the banner (D3, D6) in Vitest.
+# Caps (G-1): 20 + 20 + 20 + (600 + 20) + (180 + 20) + 500 + (300 + 900) + 300 + 1000 + 60 + 180 + 20 = 4140 s <=
+# 4140 s (max_minutes 69). code-mutants, 43 mutants, took 266 s on a loaded machine.
+raw_results = ["gates/FM1b-4k/*", "docs/plans/2027-01-01-fm1b-4k-late-keystrokes.md", "docs/objectif-en-cours.md"]
+max_minutes = 69
+
+[[criteria]]
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2027-01-01-fm1b-4k-late-keystrokes.md")
+t = p.read_text() if p.is_file() else ""
+need = ["## Root causes", "## Invariant", "## Options", "## What the person sees", "## Surface of the code",
+        "## Not covered"]
+miss = [h for h in need if h not in t]
+if "| FM1b-4k |" not in pathlib.Path("docs/objectif-en-cours.md").read_text():
+    miss.append("the FM1b-4k row of docs/objectif-en-cours.md")
+sys.exit(f"FM1B4K plan: {p} lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# The rule, where the other rules point at it, no promise left to this block, the change log and the model's README.
+id = "spec"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+flat = lambda p: re.sub(r"\s+", " ", pathlib.Path(p).read_text())
+s = flat("docs/protocol/spec.md")
+bad = [f"protocol spec lacks « {n} »" for n in (
+    "**Quitter le document** (FM1b-4k)", "le document que la vue **tient**", "porte le numéro du document où il",
+    "**Rangs retirés** (FM1b-4k)", "comme celui d'un fichier ouvert (FO-2",
+    "document d'un fichier ouvert : rang suivant",
+    "suit la même règle (FD-4, « Quitter le document »)", "Le bandeau d'attente s'en va avec le nœud",
+    "est gardé sur cet appareil : le texte rejoindra le fichier",
+    "sans exclusion depuis FM1b-4k") if n not in s]
+bad += [f"protocol spec still says « {n} »" for n in (
+    "rien ne le lui dit encore", "n'est pas encore gardé", "jusqu'au bloc FM1b-4k", "Seule exclusion") if n in s]
+if "Bloc FM1b-4k" not in flat("docs/protocol/CHANGES.md"):
+    bad.append("CHANGES.md has no FM1b-4k entry")
+readme = flat("docs/protocol/tla/README.md")
+bad += [f"tla/README.md lacks {n}" for n in ("FileDocsReturnRemovedCrash", "TypedOnItsWay",
+                                             "FileDocsLateInLeftDoc", "FileDocsOpensRemoved") if n not in readme]
+sys.exit(f"FM1B4K spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The reader's sentence, in both languages, as the note words it.
+id = "texts"
+expect = "red"
+red_because = "FM1B4K texts: .*fr files\\.waiting"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import json, pathlib, sys
+want = {"fr": "Ce que vous avez tapé dans {$name} est gardé sur cet appareil : le texte rejoindra le fichier dès que "
+              "vous pourrez de nouveau modifier ce projet.",
+        "en": "What you typed in {$name} is kept on this device: it will join the file as soon as you can edit this "
+              "project again."}
+bad = []
+for lang, text in want.items():
+    got = json.loads(pathlib.Path(f"frontend/src/i18n/{lang}.json").read_text()).get("files.waiting")
+    if got != text:
+        bad.append(f"{lang} files.waiting is {got!r}")
+sys.exit(f"FM1B4K texts: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The three configurations of the block, its mutants and its witnesses, by verdict. CI and « done » run them all.
+id = "formal"
+expect = "pass"
+command = '''set -eu
+mkdir -p .task/fm1b4k
+rc=0
+INKWELL_FORMAL_NO_CACHE=1 \
+  INKWELL_TLA_ONLY='^FileDocs(Return.*|LateInLeftDoc|OpensRemoved|WitnessLateKey|WitnessRemovedTyped)$' \
+  ./scripts/heavy.sh --timeout -k 10 600 ./scripts/tla-check.sh > .task/fm1b4k/tla.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import pathlib, sys
+log = pathlib.Path(".task/fm1b4k/tla.log").read_text()
+need = [f"✓ FileDocs{c}: no error (exhaustive, liveness checked)" for c in ("Return", "ReturnCrash")]
+need += ["✓ FileDocsReturnRemovedCrash: no error (exhaustive, invariants)"]
+need += [f"✓ FileDocs{m}: violation detected ({p})" for m, p in (
+    ("LateInLeftDoc", "NoClobber"), ("OpensRemoved", "TypedOnItsWay"), ("WitnessLateKey", "NoLateKey"),
+    ("WitnessRemovedTyped", "NoRemovedTyped"))]
+bad = [n for n in need if n not in log]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"FM1B4K formal: exit {sys.argv[1]}, missing {bad}")
+PY'''
+
+[[criteria]]
+# Every ending of a first edit while she types on (A1-A20), a file with a removed one's bytes (C1-C4), the reader's
+# banner (D1-D6), the pending text (P1-P7), the real editor (E1, E2), the real grid (G1-G3) and the workspace (W1-W5).
+# With them the model
+# test of FM1c-2a1, its exclusion gone, its seeds and orders unchanged (M1-M11), and L1, amended. The existing suites
+# the block can break are fe-check's: store/pendingText, workspace/files.op1, files.reader, files.homonym, files.kept,
+# files.stored, files.discover, files.fm1c2a1, open.fm1c2a1, ui/sheet/sheet, editor/sharedPresence.fm1b4j2b.
+id = "vitest"
+expect = "red"
+red_because = "FM1B4K vitest: exit 1, missing \\[.*FM1b4k-A1'"
+command = '''set -eu
+mkdir -p .task/fm1b4k
+rm -f .task/fm1b4k/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 180 pnpm --config.verifyDepsBeforeRun=false exec vitest run \
+  --configLoader runner src/workspace/files.fm1b4k.test.ts src/workspace/workspace.fm1b4k.test.ts \
+  src/store/pendingText.fm1b4k.test.ts src/editor/takeBack.fm1b4k.test.ts src/ui/FileBanners.fm1b4k.test.ts \
+  src/ui/sheet/Sheet.fm1b4k.test.ts \
+  src/workspace/files.fm1c2a1.model.test.ts src/workspace/files.fm1c2a1.retired.test.ts \
+  --reporter=json --outputFile=../.task/fm1b4k/vitest.json > /dev/null) || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/fm1b4k/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+seen = {}
+for f in r["testResults"]:
+    for a in f["assertionResults"]:
+        seen.setdefault(a["title"].split(" ")[0], []).append(a["status"])
+want = {f"FM1b4k-{k}{n}": 1 for k, m in (("A", 20), ("C", 4), ("D", 6), ("P", 7), ("E", 2), ("G", 3), ("W", 5))
+        for n in range(1, m + 1)}
+want |= {"FM1b4k-A1": 2, "FM1b4k-A9": 3, "FM1b4k-A14": 2, "FM1b4k-A18": 2, "FM1b4k-C1": 2, "FM1b4k-D3": 2,
+         "FM1c2a1-L1": 1, "FM1c2a1-M1": 60}
+want |= {f"FM1c2a1-M{n}": 1 for n in range(2, 12)}
+missing = [k for k, n in want.items() if seen.get(k, []) != ["passed"] * n]
+if missing or sys.argv[1] != "0":
+    sys.exit(f"FM1B4K vitest: exit {sys.argv[1]}, missing {missing}")
+PY'''
+
+[[criteria]]
+# Code mutants, one catalogue the implementation writes (anchors exist only then), frontend/src/workspace/
+# fm1b4k.mutants.toml, one Vitest run each on a copy of frontend/; ids and killers fixed here, proposed anchors in
+# docs/plans/drafts/fm1b4k/mutants.toml:
+#   ReadsThenLeaves      today's #abandon, the view leaves after the return                                  A1
+#   ShownDecides         the view leaves only when its file is the one shown                                 A11
+#   LateTakesTheScreen   a document built for a view that left takes the place of the file shown             A15
+#   FailedReturnStrands  a return that failed gives the view no document back                                A10
+#   LateKeysUnkept       the keys typed during the return have no safety copy of their own                   A9
+#   OptOutLeavesPending  an excluded file, its document not built, still takes keys                          A7
+#   OptOutShownOnly      an exclusion ends the first edit shown, not the one still on the screen             A12
+#   RefusedRuleUnread    Go refuses a file opted out, and the view opens again editable                      A6
+#   AsideDropsTyped      « Prendre la leur » closes the view and returns nothing                             A8
+#   TheirsShownOnly      « Prendre la leur » ends the first edit shown, not the one still on the screen      A13
+#   PassDropsTyped       a pass whose node is removed drops the document the editor on the screen still holds A14
+#   PassDropsLeft        a pass whose node is removed drops what an editor that left typed                   A14
+#   HoldsUntyped         a file left untouched while its document was built stays held                       A16
+#   ClosesShownOnly      an ending closes the waiting view shown, not those that left                        A17
+#   RemovedDocument      an open file takes the document of a removed node                                   C1
+#   HereStopsAtRemoved   the node that is here is not searched for past a removed rank                       C3
+#   RanksForgetLoading   the memory of passed ranks forgets which documents still load                       C4
+#   WaitNotSaid          a reader is not told                                                                D1
+#   SaidBeforeRights     it is said while her rights are only not known yet                                  D4
+#   SaidPerRecord        one banner for each record, not for each file                                       D5
+#   SaidOldName          the banner keeps the name the file had                                              D5
+#   SaidOnceRemoved      the banner promises a file that is gone                                             D5
+#   Remounts             the same pending text shown again is another view                                   W1
+#   HandleStays          the page keeps showing the document left                                            W2
+#   ReadsBeforeEditor    the text is read before the editor gives the keys it held                           P2
+#   KeepsDocument        the next key still goes to the document left                                        P1
+#   NoOtherBuild         a key after a build that gave nothing waits for ever                                P3
+#   AnyDocumentsAnchor   an anchor of another document is read in this one                                   P5
+#   EarlyAnchorNow       an anchor made before the document lands in its text of now                         P5
+#   ForgetsWaiting       keys no document held yet are taken for the document's                              P6
+#   StaleDocumentLands   the document of a build no longer wanted lands all the same                         P6
+#   EditorStays          the editor stays synchronized with the document left                                E1
+#   GridStays            the grid and its presence stay on the document left                                 G1
+#   CellKeepsAnchor      an open cell keeps its anchor on the document left                                  G3
+#   ClickedStillShown    a file she clicked away from is still taken for the one shown                            A18
+#   HeldKeepsPending     the pending view of a file bound meanwhile is not left                                   A19
+#   LateCopyStays        the safety copy of the keys typed during the return never leaves                         A20
+#   CloseKeepsEditor     a text closed on its document misses what the editor held                                P4
+#   FailedBuildWaits     after a build that threw, no edit asks for another                                       P7
+#   PresenceStays        the editor's presence stays on the document left                                         E1
+#   StandingUntold       FileDocs is not told that her standing changed                                           W4
+#   SealedUntold         FileDocs is not told that the list is sealed                                             W5
+#   WaitingHidden        the waiting banner sits behind the access banner                                         D6
+id = "code-mutants"
+expect = "red"
+red_because = "FM1B4K code-mutants: .*fm1b4k\\.mutants\\.toml absent"
+command = '''set -eu
+mkdir -p .task/fm1b4k
+timeout -k 10 500 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+TS = {"ReadsThenLeaves": "A1", "ShownDecides": "A11", "LateTakesTheScreen": "A15", "FailedReturnStrands": "A10",
+      "LateKeysUnkept": "A9", "OptOutLeavesPending": "A7", "OptOutShownOnly": "A12", "RefusedRuleUnread": "A6",
+      "AsideDropsTyped": "A8", "TheirsShownOnly": "A13", "PassDropsTyped": "A14", "PassDropsLeft": "A14",
+      "HoldsUntyped": "A16", "ClosesShownOnly": "A17", "RemovedDocument": "C1", "HereStopsAtRemoved": "C3",
+      "RanksForgetLoading": "C4", "WaitNotSaid": "D1", "SaidBeforeRights": "D4", "SaidPerRecord": "D5",
+      "SaidOldName": "D5", "SaidOnceRemoved": "D5", "Remounts": "W1", "HandleStays": "W2", "ReadsBeforeEditor":
+      "P2", "KeepsDocument": "P1", "NoOtherBuild": "P3", "AnyDocumentsAnchor": "P5", "EarlyAnchorNow": "P5",
+      "ForgetsWaiting": "P6", "StaleDocumentLands": "P6", "EditorStays": "E1", "GridStays": "G1", "CellKeepsAnchor":
+      "G3",
+      "ClickedStillShown": "A18", "HeldKeepsPending": "A19", "LateCopyStays": "A20", "CloseKeepsEditor": "P4",
+      "FailedBuildWaits": "P7", "PresenceStays": "E1", "StandingUntold": "W4", "SealedUntold": "W5",
+      "WaitingHidden": "D6"}
+tsp = pathlib.Path("frontend/src/workspace/fm1b4k.mutants.toml")
+if not tsp.is_file():
+    sys.exit(f"FM1B4K code-mutants: {tsp} absent")
+bad = []
+cat = tomllib.loads(tsp.read_text()).get("mutant", [])
+if sorted(m.get("id", "") for m in cat) != sorted(TS):
+    sys.exit(f"FM1B4K code-mutants: catalogue ids {sorted(m.get('id', '') for m in cat)}, want {sorted(TS)}")
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+TESTS = ["src/workspace/files.fm1b4k.test.ts", "src/workspace/workspace.fm1b4k.test.ts",
+         "src/store/pendingText.fm1b4k.test.ts", "src/editor/takeBack.fm1b4k.test.ts",
+         "src/ui/sheet/Sheet.fm1b4k.test.ts", "src/ui/FileBanners.fm1b4k.test.ts"]
+with tempfile.TemporaryDirectory(dir=".task/fm1b4k") as d:
+    base = pathlib.Path(d).resolve()
+    root = base / "frontend"
+    shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns(
+        "node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+    for x in ("node_modules", "packages/protocol/node_modules"):
+        (root / x).symlink_to(pathlib.Path("frontend", x).resolve())
+    for x in ("protocol", "internal", "docs"):
+        (base / x).symlink_to(pathlib.Path(x).resolve())
+    def vitest(names):
+        out = base / "v.json"
+        out.unlink(missing_ok=True)
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "90", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *TESTS, "-t", f"FM1b4k-({names}) ",
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        ran = sorted((a["status"], a["title"].split(" ")[0]) for t in r["testResults"] for a in t["assertionResults"])
+        return rc, {n: s for s, n in reversed(ran) if s in ("passed", "failed")}  # of one name, a failure wins
+    rc, got = vitest("|".join(sorted(set(TS.values()))))
+    if rc != 0 or any(got.get(f"FM1b4k-{k}") != "passed" for k in TS.values()):
+        sys.exit(f"FM1B4K code-mutants: the control run is not green (exit {rc}, {got})")
+    for m in cat:
+        f = pathlib.Path(str(m.get("file", "")))
+        text = f.read_text() if f.is_file() and f.parts[:2] == ("frontend", "src") else ""
+        if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m.get("anchor")):
+            bad.append(f"{m['id']}: anchor not found once in {f}, or no real replacement")
+            continue
+        copy = base / f
+        copy.write_text(text.replace(m["anchor"], m["replacement"]))
+        rc, got = vitest(TS[m["id"]])
+        copy.write_text(text)
+        if got.get(f"FM1b4k-{TS[m['id']]}") != "failed":
+            bad.append(f"{m['id']} survived {TS[m['id']]} (exit {rc})")
+        else:
+            print(f"{m['id']} killed by {TS[m['id']]}", flush=True)
+sys.exit(f"FM1B4K code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The existing files the block can break, Chromium: a file opened on its text, then on its document (files, ed1,
+# persistence, sheet), excluded and shared again (fm1a, fm1a5), a homonym and « Prendre la leur » (ed1), the presence
+# that leaves a document (fm1b4j2-place), the view that follows its node (fm1c2a1).
+id = "e2e"
+expect = "pass"
+exclusive = true
+command = '''set -eu
+mkdir -p .task/fm1b4k
+./scripts/heavy.sh --timeout -k 10 300 mise run e2e:build > .task/fm1b4k/build.log 2>&1
+(cd frontend && INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 900 \
+  ./node_modules/.bin/playwright test e2e/files.spec.ts e2e/ed1.spec.ts e2e/persistence.spec.ts e2e/sheet.spec.ts \
+  e2e/fm1a.spec.ts e2e/fm1a5.spec.ts e2e/fm1b4j2-place.spec.ts e2e/fm1c2a1.spec.ts --workers=1 --retries=0 \
+  --reporter=line) > .task/fm1b4k/chromium.log 2>&1 || { tail -40 .task/fm1b4k/chromium.log; exit 1; }'''
+
+[[criteria]]
+# Rule G-2: the block changes spec.md.
+id = "protocol"
+expect = "pass"
+command = '''cd protocol && ../scripts/heavy.sh --timeout -k 10 300 go test -count=1 ./...'''
+
+[[criteria]]
+id = "fe-check"
+expect = "red"
+red_because = "Property 'takeBack' does not exist on type 'PendingText"
+command = '''timeout -k 10 1000 mise run fe:check'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py FM1b-4k'''
+
+[[criteria]]
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1b-4k/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Applied", "## Set aside", "## Verified") if h not in t]
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in t.splitlines()):
+    miss.append("Reviewer: line")
+sys.exit(f"FM1B4K simplify-report: {p} lacks {miss}" if miss else 0)
+PY'''

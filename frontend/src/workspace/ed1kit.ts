@@ -122,6 +122,8 @@ export async function devices(
     session?: JournalStorage;
     /** The view asked to open its file again. */
     onReopen?: (path: string) => void;
+    /** FM1b-4k: whether `locked` says her rights, or only that they are not known yet. */
+    rightsKnown?: () => boolean;
   } = {},
 ): Promise<{ all: Device[]; root: AutomergeUrl }> {
   const all: Device[] = [];
@@ -218,6 +220,7 @@ export async function devices(
           ...(storage ? { storage } : {}),
           ...(opts.session ? { session: opts.session } : {}),
           ...(opts.onReopen ? { onReopen: opts.onReopen } : {}),
+          ...(opts.rightsKnown ? { rightsKnown: opts.rightsKnown } : {}),
           ...(opts.onTreeDue ? { onTreeDue: opts.onTreeDue } : {}),
           onNotice: (path, notice) => device.notices.push({ path, notice }),
           ensure: (doc) => l.ensure(doc),

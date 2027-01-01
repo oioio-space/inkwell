@@ -27,9 +27,9 @@ import { MemoryStorage } from "./memoryStorage";
  * once all is quiet and after two more starts, exactly once in a file that is hers: the one at the path she typed in,
  * the one the page's banner names, or the file of the node her own file had become.
  *
- * One exclusion, FM1b-4k's: a keystroke typed after Go refused her file, or a node took it, and before her view changes
- * may be lost (its return to the file may be under way), never doubled nor misplaced. The commands are the ones this block's rules govern. Time is virtual and the hashes answer at once, so a
- * seed replays its run; a page dies hidden, as pagehide leaves it, between two requests to Go.
+ * No exclusion: what she types while a refused first edit goes back to its file is hers like any other (FD-4, « Quitter
+ * le document », FM1b-4k). The commands are the ones this block's rules govern. Time is virtual and the hashes answer
+ * at once, so a seed replays its run; a page dies hidden, as pagehide leaves it, between two requests to Go.
  */
 
 const PATH = "notes.md";
@@ -72,8 +72,6 @@ interface Token {
   docs: Set<string>;
   /** The documents of her view, not shared here, that held it: a node may name one since (same file, same id). */
   own: Set<string>;
-  /** Typed in a view whose text goes back to the file, begun or not (FM1b-4k). */
-  returning: boolean;
 }
 
 /** How long after a start her rights are known, in ms, when they come late: the start's own work is over. */
@@ -117,8 +115,6 @@ class World {
   view: FileView | undefined;
   /** Counts the views: an opening that ends late never replaces a later one. */
   #ticket = 0;
-  /** Whether Go refused her file, or a node took it, since her view opened: what the view holds goes back to the file. */
-  #ended = false;
   /** The documents that are her file: of a view of hers, or claimed at PATH by her device (ED-15). */
   readonly #mine = new Set<string>();
   /** Those claimed at PATH, or that the page said her file is: hers wherever they are since (FO-9). */
@@ -134,17 +130,9 @@ class World {
     const { disk } = this.a;
     const claim = disk.claimText.bind(disk);
     disk.claimText = async (...args) => {
-      await claim(...args).catch((err: unknown) => {
-        this.#ended ||= args[0] === PATH;
-        throw err;
-      });
+      await claim(...args);
       if (args[0] !== PATH) return;
       for (const set of [this.#mine, this.#claimed]) set.add(`automerge:${args[3]}`);
-    };
-    const settle = disk.settleClaim.bind(disk);
-    disk.settleClaim = async (...args) => {
-      this.#ended ||= args[0] === PATH && args[2] !== "attested";
-      await settle(...args);
     };
     const save = this.storage.save.bind(this.storage);
     this.storage.save = async (key, data) => {
@@ -237,8 +225,6 @@ class World {
     const ticket = ++this.#ticket;
     void this.a.docs.open(PATH, text).then((view) => {
       if (ticket !== this.#ticket) return;
-      const on = (v?: FileView) => v?.pending?.handle ?? v?.handle ?? v?.pending;
-      if (on(view) !== on(this.view)) this.#ended = false;
       this.view = view;
       this.a.docs.release();
       this.#wrong = undefined;
@@ -274,7 +260,7 @@ class World {
     if (!v || v.readOnly) return;
     const token = (): Token => {
       const text = LETTERS[this.tokens.length] as string;
-      const t = { text, docs: new Set<string>(), own: new Set<string>(), returning: this.#ended };
+      const t = { text, docs: new Set<string>(), own: new Set<string>() };
       this.tokens.push(t);
       return t;
     };
@@ -291,7 +277,8 @@ class World {
       handle.change((d) => A.splice(d, ["text"], 0, 0, t.text));
     } else if (v.pending && !v.pending.closed) {
       const t = token();
-      v.pending.onReady((h) => {
+      const stop = v.pending.onReady((h) => {
+        stop(); // the document it lands in, not one its view takes later
         if (this.#wrong !== h.url && this.#mine.has(h.url)) t.own.add(h.url);
       });
       v.pending.edit([{ at: 0, remove: 0, put: t.text }]);
@@ -503,7 +490,7 @@ class World {
           ? [pathOf.get(url) ?? ""]
           : [],
       );
-      if (at.length === 0) return t.returning ? [] : [`${t.text} is lost`];
+      if (at.length === 0) return [`${t.text} is lost`];
       if (at.length > 1) return [`${t.text} is there ${at.length} times: ${at}`];
       const [path] = at as [string];
       return [PATH, ...said, ...hers].includes(path) ? [] : [`${t.text} is in ${path}, not hers`];

@@ -1,0 +1,442 @@
+# FM1b-4k: the code mutants proposed for frontend/src/workspace/fm1b4k.mutants.toml (criterion code-mutants of
+# gates/FM1b-4k.toml, which fixes the ids and their killers). The anchors are those of the code after its review.
+
+[[mutant]]
+id = "ReadsThenLeaves" # A1: today's #abandon, the view leaves after the return
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    this.#leaveDocument(o, returned);
+    let ok = false;
+    try {
+      await this.#returnToFile(o.path, o.handle, o.read, o.genesis);
+'''
+replacement = '''
+    let ok = false;
+    try {
+      await this.#returnToFile(o.path, o.handle, o.read, o.genesis);
+      this.#leaveDocument(o, returned);
+'''
+
+[[mutant]]
+id = "ShownDecides" # A11: the view leaves only when its file is the one shown
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    const shown = this.#opened === o && this.current === o.path;
+'''
+replacement = '''
+    const shown = this.#opened === o && this.current === o.path;
+    if (!shown) return;
+'''
+
+[[mutant]]
+id = "LateTakesTheScreen" # A15: a document built for a view that left takes the place of the file shown
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    const shown = this.#pending?.pt === self();
+'''
+replacement = '''
+    const shown = true;
+'''
+
+[[mutant]]
+id = "FailedReturnStrands" # A10: a return that failed gives the view no document back
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (await returned) return this.#builder('''
+replacement = '''
+      if ((await returned) || true) return this.#builder('''
+
+[[mutant]]
+id = "LateKeysUnkept" # A9: the keys typed during the return have no safety copy of their own
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (pt.left) this.#left.add(p);
+    else this.#pending = p;
+'''
+replacement = '''
+    if (pt.left) this.#left.add(p);
+'''
+
+[[mutant]]
+id = "OptOutLeavesPending" # A7: an excluded file, its document not built, still takes keys
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      this.#closeWaiting(covers);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "OptOutShownOnly" # A12: an exclusion ends the first edit shown, not the one still on the screen
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      for (const o of this.#firstEdits(covers)) {
+'''
+replacement = '''
+      for (const o of this.#firstEdits(covers).filter((x) => x === this.#opened)) {
+'''
+
+[[mutant]]
+id = "RefusedRuleUnread" # A6: Go refuses a file opted out, and the view opens again editable
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+          if (err.reason === "optedOut") await this.#listOptOuts();
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "AsideDropsTyped" # A8: « Prendre la leur » closes the view and returns nothing
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+          await this.#returnToFile(done.name, o.handle, o.read, o.genesis);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "TheirsShownOnly" # A13: « Prendre la leur » ends the first edit shown, not the one still on the screen
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+        for (const o of this.#firstEdits(at)) {
+'''
+replacement = '''
+        for (const o of this.#firstEdits(at).filter((x) => x === this.#opened)) {
+'''
+
+[[mutant]]
+id = "PassDropsTyped" # A14: a pass whose node is removed drops the document the editor on the screen still holds
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    const o = it.opened ?? this.#firstEditOn(it.genesis.documentId);
+'''
+replacement = '''
+    const o = it.opened;
+'''
+
+[[mutant]]
+id = "PassDropsLeft" # A14: a pass whose node is removed drops what an editor that left typed
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (it.handle) await this.#returnToFile(it.path, it.handle, it.read, it.genesis);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "HoldsUntyped" # A16: a file left untouched while its document was built stays held
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+        if (o.live && typedIn(o)) this.#released.push(o);
+'''
+replacement = '''
+        if (o.live) this.#released.push(o);
+'''
+
+[[mutant]]
+id = "ClosesShownOnly" # A17: an ending closes the waiting view shown, not those that left
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    for (const p of this.#waiting())
+      if (covers(p.path)) this.#keepTyped('''
+replacement = '''
+    for (const p of this.#pending ? [this.#pending] : [])
+      if (covers(p.path)) this.#keepTyped('''
+
+[[mutant]]
+id = "RemovedDocument" # C1: an open file takes the document of a removed node
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    const ranked = here ? undefined : await this.#rankPast(path, text, clock);
+'''
+replacement = '''
+    const ranked = here ? undefined : await this.#rankText(path, text, clock);
+'''
+
+[[mutant]]
+id = "HereStopsAtRemoved" # C3: the node that is here is not searched for past a removed rank
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    const r = await this.#rankPast(path, text, clock, waiting);
+'''
+replacement = '''
+    const r = await this.#rankText(path, text, clock, waiting);
+'''
+
+[[mutant]]
+id = "RanksForgetLoading" # C4: the memory of passed ranks forgets which documents still load
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    const key = `p|${[...here].sort().join()}|${await this.#rankKey(path, text)}`;
+'''
+replacement = '''
+    const key = `p|${await this.#rankKey(path, text)}`;
+'''
+
+[[mutant]]
+id = "WaitNotSaid" # D1: a reader is not told
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+          this.#waits.set(key.join("/"), refused);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "SaidBeforeRights" # D4: it is said while her rights are only not known yet
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (this.#o.locked() && (this.#o.rightsKnown?.() ?? true))
+'''
+replacement = '''
+    if (this.#o.locked())
+'''
+
+[[mutant]]
+id = "SaidPerRecord" # D5: one banner for each record, not for each file
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      for (const path of new Set([...this.#waits.values()].map((k) => this.#waitsAt(k))))
+'''
+replacement = '''
+      for (const path of [...this.#waits.values()].map((k) => this.#waitsAt(k)))
+'''
+
+[[mutant]]
+id = "SaidOldName" # D5: the banner keeps the name the file had
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+  #waitsAt = (k: Kept) => (k.to ? this.#shownPath(k.to) : undefined);
+'''
+replacement = '''
+  #waitsAt = (k: Kept) => (k.to && this.#shownPath(k.to) ? k.path : undefined);
+'''
+
+[[mutant]]
+id = "SaidOnceRemoved" # D5: the banner promises a file that is gone
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+  #waitsAt = (k: Kept) => (k.to ? this.#shownPath(k.to) : undefined);
+'''
+replacement = '''
+  #waitsAt = (k: Kept) => (k.to && this.#shownPath(k.to)) || k.path;
+'''
+
+[[mutant]]
+id = "Remounts" # W1: the same pending text shown again is another view
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+    if (!result.pending || result.pending !== this.opened?.pending) this.viewId++;
+'''
+replacement = '''
+    this.viewId++;
+'''
+
+[[mutant]]
+id = "HandleStays" # W2: the page keeps showing the document left
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+      pending?.onTakenBack(() => shown()),
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "ReadsBeforeEditor" # P2: the text is read before the editor gives the keys it held
+file = "frontend/src/store/pendingText.ts"
+anchor = '''
+    const after = [...this.#leaving].map((fn) => fn());
+    if (this.#handle) this.#takeText();
+'''
+replacement = '''
+    if (this.#handle) this.#takeText();
+    const after = [...this.#leaving].map((fn) => fn());
+'''
+
+[[mutant]]
+id = "KeepsDocument" # P1: the next key still goes to the document left
+file = "frontend/src/store/pendingText.ts"
+anchor = '''
+    this.#document++;
+    this.#handle = undefined;
+'''
+replacement = '''
+    this.#document++;
+'''
+
+[[mutant]]
+id = "NoOtherBuild" # P3: a key after a build that gave nothing waits for ever
+file = "frontend/src/store/pendingText.ts"
+anchor = '''
+    if (this.#ended) this.#build(); // the view had left with nothing typed: it was still on the screen
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "AnyDocumentsAnchor" # P5: an anchor of another document is read in this one
+file = "frontend/src/store/pendingText.ts"
+anchor = '''
+    if (Number(number) !== this.#document) throw new Error("an anchor of another document");
+'''
+replacement = '''
+    if (number === undefined) return 0;
+'''
+
+[[mutant]]
+id = "EarlyAnchorNow" # P5: an anchor made before the document lands in its text of now
+file = "frontend/src/store/pendingText.ts"
+anchor = '''
+      const then = this.#shown ? A.view(doc, this.#shown) : doc;
+'''
+replacement = '''
+      const then = doc;
+'''
+
+[[mutant]]
+id = "ForgetsWaiting" # P6: keys no document held yet are taken for the document's
+file = "frontend/src/store/pendingText.ts"
+anchor = '''
+    if (this.#handle) this.#takeText();
+'''
+replacement = '''
+    this.#takeText();
+'''
+
+[[mutant]]
+id = "StaleDocumentLands" # P6: the document of a build no longer wanted lands all the same
+file = "frontend/src/store/pendingText.ts"
+anchor = '''
+        if (build !== this.#builds) return this.#closed ? undefined : this.#ready;
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "EditorStays" # E1: the editor stays synchronized with the document left
+file = "frontend/src/editor/setup.ts"
+anchor = '''
+    view.dispatch({ effects: bound.reconfigure(onText(pending)) });
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "GridStays" # G1: the grid and its presence stay on the document left
+file = "frontend/src/ui/sheet/Sheet.svelte"
+anchor = '''
+        detach?.();
+        detach = undefined;
+        return c.reanchorEdit();
+'''
+replacement = '''
+        return c.reanchorEdit();
+'''
+
+[[mutant]]
+id = "CellKeepsAnchor" # G3: an open cell keeps its anchor on the document left
+file = "frontend/src/ui/sheet/Sheet.svelte"
+anchor = '''
+        return c.reanchorEdit();
+'''
+replacement = '''
+        return undefined;
+'''
+
+[[mutant]]
+id = "ClickedStillShown" # A18: a file she clicked away from is still taken for the one shown
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    const shown = this.#opened === o && this.current === o.path;
+'''
+replacement = '''
+    const shown = this.#opened === o;
+'''
+
+[[mutant]]
+id = "HeldKeepsPending" # A19: the pending view of a file bound meanwhile is not left
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (held || this.#pending?.path !== path) this.#leavePending();
+'''
+replacement = '''
+    if (this.#pending?.path !== path) this.#leavePending();
+'''
+
+[[mutant]]
+id = "LateCopyStays" # A20: the safety copy of the keys typed during the return never leaves
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    this.#ids.set(pt, p.id);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "CloseKeepsEditor" # P4: a text closed on its document misses what the editor held
+file = "frontend/src/store/pendingText.ts"
+anchor = '''
+    this.#leaveDocument();
+    const text = this.#text;
+'''
+replacement = '''
+    if (this.#handle) this.#takeText();
+    const text = this.#text;
+'''
+
+[[mutant]]
+id = "FailedBuildWaits" # P7: after a build that threw, no edit asks for another
+file = "frontend/src/store/pendingText.ts"
+anchor = '''
+        if (build === this.#builds) this.#ended = true; // it gave nothing: the next edit asks again
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "PresenceStays" # E1: the editor's presence stays on the document left
+file = "frontend/src/editor/setup.ts"
+anchor = '''
+    presence?.stop();
+    presence = undefined;
+    // The sync ends here'''
+replacement = '''
+    presence = undefined;
+    // The sync ends here'''
+
+[[mutant]]
+id = "StandingUntold" # W4: FileDocs is not told that her standing changed
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+    this.#standing = value;
+    this.#rightsMoved();
+'''
+replacement = '''
+    this.#standing = value;
+'''
+
+[[mutant]]
+id = "SealedUntold" # W5: FileDocs is not told that the list is sealed
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+    this.#sealed = value;
+    this.#rightsMoved();
+'''
+replacement = '''
+    this.#sealed = value;
+'''
+
+[[mutant]]
+id = "WaitingHidden" # D6: the waiting banner sits behind the access banner
+file = "frontend/src/ui/FileBanners.svelte"
+anchor = '''
+        cls:
+          workspace.access === "removed" || workspace.access === "notNamed"
+            ? "information"
+            : "blocking",
+        banner: { text: t("files.waiting", { name: path }) },
+'''
+replacement = '''
+        cls: "information",
+        banner: { text: t("files.waiting", { name: path }) },
+'''

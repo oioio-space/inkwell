@@ -225,4 +225,13 @@ ClaimsAnywhere(d, f) == TRUE
 
 \* M-TypingLeaves (FO-9): what she typed leaves the document her view follows, back to the file at the old path.
 TypingLeaves == FALSE
+\* ---------------------------------------------------------------------------
+\* Block FM1b-4k (spec §4.10 FD-4; plan 2027-01-01-fm1b-4k-late-keystrokes.md).
+
+\* M-LateInLeftDoc (FD-4, today's `#abandon`): the view stays on the document while its text goes back to the file, and
+\* closes afterwards: what she types meanwhile is in a document that leaves, and in no file.
+LateInLeftDoc == FALSE
+
+\* M-OpensRemoved (FO-2, before the block): a file with a removed one's bytes opens on that one's document.
+RemovedToo(d, t) == AdoptGen(d, t)
 ==============================================================================
