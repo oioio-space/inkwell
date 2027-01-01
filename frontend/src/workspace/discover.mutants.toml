@@ -54,8 +54,8 @@ replacement = "if (false) {"
 [[mutant]]
 id = "keepdoc"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "        await this.#dropDoc(o.genesis.documentId);\n      }\n      if (this.#pending && covers"
-replacement = "      }\n      if (this.#pending && covers"
+anchor = "        await this.#dropDoc(o.genesis.documentId);\n      }\n      this.#closeWaiting(covers"
+replacement = "      }\n      this.#closeWaiting(covers"
 
 # an opted-out file's view is bound to a document, editable
 [[mutant]]

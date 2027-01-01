@@ -21,6 +21,9 @@ export type MakeDoc<D> = (
   wait: (typed?: boolean) => Promise<boolean>,
 ) => Promise<Made<D> | undefined>;
 
+/** Told that the view leaves its document; what it returns runs once the text is this pending's again. */
+export type TakenBack = () => (() => void) | undefined;
+
 /** Waits for an idle moment after the next paint; returns a function that cancels the wait. */
 export type Idle = (run: () => void) => () => void;
 
@@ -45,7 +48,9 @@ export const afterPaintIdle: Idle = (run) => {
 /** The view's default dwell before its document is built (see {@link PendingText}). */
 export const DWELL_MS = 1000;
 
-/** An anchor made before the document existed: its position then, and the edits made before it. */
+/** An anchor is its document's: the number of the document it was made on, then the anchor there. */
+const ANCHOR = /^(\d+)\|(.*)$/s;
+/** One made before that document existed: its position then, and the edits made before it. */
 const PROVISIONAL = /^~(\d+):(\d+)$/;
 
 /** `pos` after `edits`, each in the coordinates the previous ones left; a deleted place goes after the insert. */
@@ -66,14 +71,17 @@ function mapThrough(pos: number, edits: readonly Edit[]): number {
  * asked for now, and the edits are written as of the text first read, at the document's base heads,
  * in one change (ADR 0028's cut for big additions), so the first change publishes it (ED-3).
  * Anchors taken before then follow the edits made after them and become Automerge cursors.
+ *
+ * A document that will not be the file's leaves the view the way it came ({@link PendingText.takeBack},
+ * FD-4): in one call, its text is read for the last time and the next edit waits for another document.
  */
 export class PendingText<D = { text: string }> {
+  /** The text the next document holds first: the waiting edits come after it. */
+  #read: string;
   #text: string;
   #queue: Edit[] = [];
   #handle: DocHandle<D> | undefined;
-  /** The heads once the waiting edits are written: where the provisional anchors land. */
-  #written: A.Heads | undefined;
-  /** The heads at which the document holds the text this pending showed last. */
+  /** The heads at which the document holds the text this pending showed last: where the provisional anchors land. */
   #shown: A.Heads | undefined;
   #cursors = new Map<string, string>();
   #urgent = false;
@@ -87,7 +95,15 @@ export class PendingText<D = { text: string }> {
   /** The view's first content is painted: the build may start in the next idle moment. */
   #painted = false;
   #onPainted: (() => void) | undefined;
-  #ready: Promise<DocHandle<D> | undefined>;
+  #make: MakeDoc<D>;
+  /** The build under way, or ended; an edit made after one that ended with nothing asks for another. */
+  #ready!: Promise<DocHandle<D> | undefined>;
+  #ended = false;
+  /** The number of that build: one the view no longer waits for lands nowhere. */
+  #builds = 0;
+  /** The number of the document the view is on, or will be: every anchor names it. */
+  #document = 0;
+  #leaving = new Set<TakenBack>();
   #listeners = new Set<(handle: DocHandle<D>) => void>();
 
   /**
@@ -99,12 +115,25 @@ export class PendingText<D = { text: string }> {
   #dwell: ReturnType<typeof setTimeout> | undefined;
 
   constructor(text: string, make: MakeDoc<D>, idle: Idle = afterPaintIdle, dwellMs = DWELL_MS) {
+    this.#read = text;
     this.#text = text;
     this.#idle = idle;
     this.#dwellMs = dwellMs;
-    this.#ready = make((typed) => this.#wait(typed)).then(
-      (made) => (made ? this.#land(made) : undefined),
+    this.#make = make;
+    this.#build();
+  }
+
+  #build(): void {
+    this.#ended = false;
+    const build = ++this.#builds;
+    this.#ready = this.#make((typed) => this.#wait(typed)).then(
+      (made) => {
+        if (build !== this.#builds) return this.#closed ? undefined : this.#ready;
+        this.#ended = made === undefined;
+        return made ? this.#land(made) : undefined;
+      },
       (err: unknown) => {
+        if (build === this.#builds) this.#ended = true; // it gave nothing: the next edit asks again
         console.warn("pending text:", err instanceof Error ? err.message : "failed");
         return undefined;
       },
@@ -122,14 +151,63 @@ export class PendingText<D = { text: string }> {
     return this.#ready;
   }
 
-  /** Runs `fn` with the document once made (now if it is); returns a function that stops it. */
+  /** Runs `fn` with each document once made (now if one is); returns a function that stops it. */
   onReady(fn: (handle: DocHandle<D>) => void): () => void {
-    if (this.#handle) {
-      fn(this.#handle);
-      return () => {};
-    }
     this.#listeners.add(fn);
+    if (this.#handle) fn(this.#handle);
     return () => this.#listeners.delete(fn);
+  }
+
+  /**
+   * Runs `fn` each time the view must leave its document, still there ({@link takeBack}): an editor gives it, in
+   * that call, the keys it still held, and edits this text again. What `fn` returns runs once the text is here
+   * again: an anchor is taken anew there. Returns a function that stops it.
+   */
+  onTakenBack(fn: TakenBack): () => void {
+    this.#leaving.add(fn);
+    return () => this.#leaving.delete(fn);
+  }
+
+  /**
+   * FD-4: the document will not be the file's. In this call its text is read for the last time and it takes no other
+   * edit: the next ones wait here for the document `make` builds. Returns that text, which the caller gives back to
+   * the file. An anchor on the document left is refused from then on (an undo of the grid that needs it too). A
+   * document not in place yet held none of the waiting edits: they wait on, after the text returned.
+   */
+  takeBack(make: MakeDoc<D>): string {
+    this.#leaveDocument();
+    this.#urgent = this.#queue.length > 0;
+    this.#make = make;
+    this.#build();
+    return this.#read;
+  }
+
+  /** The view leaves the document, if one is in place: its text is this pending's from now on. */
+  #leaveDocument(): void {
+    const after = [...this.#leaving].map((fn) => fn());
+    if (this.#handle) this.#takeText();
+    for (const run of after) run?.();
+  }
+
+  /** The document's text becomes this one's, and every anchor on that document is refused. */
+  #takeText(): void {
+    this.#text = this.text();
+    this.#read = this.#text;
+    this.#document++;
+    this.#handle = undefined;
+    this.#shown = undefined;
+    this.#queue = [];
+    this.#cursors.clear();
+  }
+
+  /** Whether the view left ({@link leave}) and was not shown again since ({@link back}). */
+  get left(): boolean {
+    return this.#left;
+  }
+
+  /** The view is shown again. */
+  back(): void {
+    this.#left = false;
   }
 
   /**
@@ -156,16 +234,19 @@ export class PendingText<D = { text: string }> {
   }
 
   /**
-   * FD-6, FD-11: the file turns out opted out here, so no document will ever take these keystrokes
-   * (a document of its bytes is a peer's). Synchronously: the waiting edits are dropped from the
-   * queue and returned as the text they make, the view is told (it turns read-only before any
-   * await) and every later edit is ignored. The caller writes that text to the file.
+   * FD-6, FD-11: the file turns out opted out here, or changes name (FD-7), so no document will ever take these
+   * keystrokes (a document of its bytes is a peer's). Synchronously: the view leaves the document it may be on
+   * ({@link takeBack}), the waiting edits are dropped from the queue and returned as the text they make, the view is
+   * told (it turns read-only before any await) and every later edit is ignored. The caller writes that text to the
+   * file.
    */
   close(): string {
-    const text = this.text();
-    if (this.#handle || this.#closed) return text;
-    this.#closed = true;
+    if (this.#closed) return this.#text;
+    this.#leaveDocument();
+    const text = this.#text;
     this.#queue = [];
+    this.#builds++;
+    this.#closed = true;
     for (const fn of this.#closing) fn();
     this.#closing.clear();
     return text;
@@ -196,17 +277,23 @@ export class PendingText<D = { text: string }> {
     this.#text = text;
     this.#queue.push(...edits);
     this.#hurry();
+    if (this.#ended) this.#build(); // the view had left with nothing typed: it was still on the screen
   }
 
-  /** A stable anchor on the character at `pos`, following later edits. */
+  /** A stable anchor on the character at `pos`, following later edits of this document. */
   cursor(pos: number): string {
     const handle = this.#handle;
-    if (handle) return A.getCursor(handle.doc(), PATH, pos);
-    return `~${this.#queue.length}:${pos}`;
+    const at = handle ? A.getCursor(handle.doc(), PATH, pos) : `~${this.#queue.length}:${pos}`;
+    return `${this.#document}|${at}`;
   }
 
-  /** Where `cursor` is now. */
-  resolve(cursor: string): number {
+  /**
+   * Where `anchor` is now. One of another document is refused: every genesis of a project has the same author, so it
+   * would name some other character here.
+   */
+  resolve(anchor: string): number {
+    const [, number, cursor = ""] = ANCHOR.exec(anchor) ?? [];
+    if (Number(number) !== this.#document) throw new Error("an anchor of another document");
     const handle = this.#handle;
     const m = PROVISIONAL.exec(cursor);
     if (!m) return handle ? A.getCursorPosition(handle.doc(), PATH, cursor) : 0;
@@ -215,7 +302,7 @@ export class PendingText<D = { text: string }> {
     const doc = handle.doc();
     let real = this.#cursors.get(cursor);
     if (real === undefined) {
-      const then = this.#written ? A.view(doc, this.#written) : doc;
+      const then = this.#shown ? A.view(doc, this.#shown) : doc;
       if (at >= (textOf(then)?.length ?? 0)) return textOf(doc)?.length ?? 0;
       real = A.getCursor(then, PATH, at);
       this.#cursors.set(cursor, real);
@@ -288,12 +375,10 @@ export class PendingText<D = { text: string }> {
   #land({ handle, base }: Made<D>): DocHandle<D> {
     const queue = this.#queue;
     if (queue.length > 0 && textOf(handle.doc()) !== undefined) {
-      this.#written = writeAtHandle(handle, base, splicePieces<D>(queue, PATH)) ?? base;
-    }
-    this.#shown = this.#written ?? base;
+      this.#shown = writeAtHandle(handle, base, splicePieces<D>(queue, PATH)) ?? base;
+    } else this.#shown = base;
     this.#handle = handle;
     for (const fn of this.#listeners) fn(handle);
-    this.#listeners.clear();
     return handle;
   }
 }

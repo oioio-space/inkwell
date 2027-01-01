@@ -63,8 +63,8 @@ replacement = "                const written = { doc, heads: undefined as A.Head
 [[mutant]]
 id = "pending"
 file = "frontend/src/store/pendingText.ts"
-anchor = "      this.#written = writeAtHandle(handle, base, splicePieces<D>(queue, PATH)) ?? base;\n"
-replacement = "      let heads: A.Heads | undefined;\n      handle.update((doc) => {\n        let next = doc;\n        for (const piece of splicePieces<D>(queue, PATH)) {\n          const made = A.changeAt(next, heads ?? base, piece);\n          next = made.newDoc;\n          if (made.newHeads) heads = made.newHeads;\n        }\n        return next;\n      });\n      this.#written = heads ?? base;\n"
+anchor = "      this.#shown = writeAtHandle(handle, base, splicePieces<D>(queue, PATH)) ?? base;\n"
+replacement = "      let heads: A.Heads | undefined;\n      handle.update((doc) => {\n        let next = doc;\n        for (const piece of splicePieces<D>(queue, PATH)) {\n          const made = A.changeAt(next, heads ?? base, piece);\n          next = made.newDoc;\n          if (made.newHeads) heads = made.newHeads;\n        }\n        return next;\n      });\n      this.#shown = heads ?? base;\n"
 
 # Inkwell's own write of the merge is read back as an outside edit
 [[mutant]]

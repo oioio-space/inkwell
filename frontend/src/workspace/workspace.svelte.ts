@@ -346,7 +346,15 @@ class Workspace {
    * Whether the member list names this device, as Go says (`Session.Standing`); undefined until
    * Go has answered. Asked again whenever the roles event arrives.
    */
-  standing = $state<Standing | undefined>();
+  get standing(): Standing | undefined {
+    return this.#standing;
+  }
+  set standing(value: Standing | undefined) {
+    if (value === this.#standing) return;
+    this.#standing = value;
+    this.#rightsMoved();
+  }
+  #standing = $state<Standing | undefined>();
   /**
    * Whether Go can take a document over here (`Session.CanTakeOver`): only where Inkwell can
    * restart itself (PC1, residual R-8). Asked with the standing.
@@ -359,7 +367,23 @@ class Workspace {
   listPending = $state(false);
   #standingTicket = 0;
   /** True once the member list is full: this device signs no more, so edits stay local. */
-  sealed = $state(false);
+  get sealed(): boolean {
+    return this.#sealed;
+  }
+  set sealed(value: boolean) {
+    if (value === this.#sealed) return;
+    this.#sealed = value;
+    this.#rightsMoved();
+  }
+  #sealed = $state(false);
+
+  /**
+   * What `rightsKnown` and `locked` are read from changed: FileDocs judges her rights again (the banner of a text that
+   * waits for them, FD-4). The roles event says it too; these two change apart from it.
+   */
+  #rightsMoved(): void {
+    this.#fileDocs?.rightsChanged();
+  }
   handle = $state.raw<DocHandle<Doc> | undefined>();
   /** The variants open instead of their file (B2), by the path of the file each was forked from. */
   #variants = $state.raw<ReadonlyMap<string, DocHandle<Doc>>>(new Map());
@@ -444,11 +468,24 @@ class Workspace {
    */
   #show(result: Opened): void {
     this.opened = result;
-    markDocBuilt(result);
-    result.pending?.onReady((handle) => {
-      if (this.opened === result) this.opened = { ...result, handle };
-    });
+    const { pending } = result;
+    const shown = (handle?: DocHandle<Doc>): undefined => {
+      if (!pending || this.opened?.pending !== pending) return;
+      const { handle: _, ...rest } = this.opened;
+      this.opened = handle ? { ...rest, handle } : rest;
+    };
+    this.#unshow?.();
+    const stops = [
+      markDocBuilt(result),
+      pending?.onReady(shown),
+      pending?.onTakenBack(() => shown()),
+    ];
+    this.#unshow = () => {
+      for (const stop of stops) stop?.();
+    };
   }
+
+  #unshow: (() => void) | undefined;
 
   /** Only the latest file click may install its projection. */
   async openFile(path: string): Promise<void> {
@@ -532,7 +569,8 @@ class Workspace {
     }
     this.current = path;
     this.#node = node;
-    this.viewId++;
+    // The very view shown already (a first edit came back to its file, FD-4): it stays, caret and all.
+    if (!result.pending || result.pending !== this.opened?.pending) this.viewId++;
     this.#show(result);
     this.#version = version;
     this.#size.follow(this.file.handle);
@@ -558,10 +596,10 @@ class Workspace {
     if (docs) await docs.ready;
     // The text read once (OP1): FileDocs opens on it, never reads the file again.
     const view = docs && loaded.text !== undefined ? await docs.open(path, loaded.text) : undefined;
-    if (view?.handle)
-      return { opening: loaded.opening, handle: view.handle, readOnly: view.readOnly };
     if (view?.pending)
       return { opening: loaded.opening, pending: view.pending, readOnly: view.readOnly };
+    if (view?.handle)
+      return { opening: loaded.opening, handle: view.handle, readOnly: view.readOnly };
     if (view?.optedOut) return { ...loaded, readOnly: true, optedOut: true };
     return view ? { ...loaded, readOnly: true } : loaded;
   }
@@ -1390,6 +1428,7 @@ class Workspace {
       onSeeded: (id, heads) => this.#journal?.known(id, heads),
       admitted: this.#admitted,
       locked: () => this.locked,
+      rightsKnown: () => this.rightsKnown,
       manual: () => settings.saveMode === "manual",
       saveDelayMs: () => settings.saveDelay * 1000,
       policy: () => settings.externalPolicy,

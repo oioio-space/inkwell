@@ -618,6 +618,22 @@ export class SheetController {
     }
   }
 
+  /**
+   * The document under the sheet is left for another (FD-4), which refuses its anchors: the open cell is found again in
+   * the one left, and the returned function anchors it in the next.
+   */
+  reanchorEdit(): () => void {
+    const rec = this.editing?.anchor ? this.#recordOfEdit(this.editing) : undefined;
+    return () => {
+      if (rec === undefined || !this.editing) return;
+      this.editing = {
+        ...this.editing,
+        r: this.displayOf(rec) ?? this.editing.r,
+        anchor: this.#anchorOf(rec),
+      };
+    };
+  }
+
   setEditValue(value: string) {
     if (this.editing) this.editing = { ...this.editing, value };
   }

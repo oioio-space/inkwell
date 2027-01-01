@@ -308,6 +308,8 @@ export type FileBanner =
   | { kind: "diverged"; path: string; kept: boolean; canShare: boolean }
   /** FO-9: her text, of the file at `path` she had not shared, is in the document of a node now shown at `at`. */
   | { kind: "elsewhere"; path: string; at: string }
+  /** FD-4, ED-11: what she typed in `path` waits on this device for the right to write in it. */
+  | { kind: "waiting"; path: string }
   /** A node of G names a document that is not a file document (`{text: string}`): never projected. */
   | { kind: "invalid"; path: string }
   /** A node's path is one Go refuses (not portable, or colliding as a folder): never written here. */
@@ -357,6 +359,8 @@ export interface FileDocsOptions {
   admitted: AdmittedSet;
   /** ED-11: true while this device may not change anything (reader, suspended, removed, sealed). */
   locked: () => boolean;
+  /** Whether {@link locked} says her rights, and not only that they are not known yet (true when absent). */
+  rightsKnown?: () => boolean;
   /** Saving waits for Ctrl+S (ED-10). */
   manual: () => boolean;
   saveDelayMs: () => number;
@@ -438,8 +442,16 @@ interface Opened {
   stage: "idle" | "claim" | "node" | "aside";
   /** The view it was built for, whose waiting keystrokes land in it next. */
   view: PendingText<FileDoc> | undefined;
+  /** Whether a change of its document publishes it: from {@link on} to {@link off}, shown or not. */
+  live: boolean;
+  /** Published, or gone back to its file: nothing ends it a second time. */
+  ended: boolean;
+  on: () => void;
   off: () => void;
 }
+
+/** A new key for the safety copy of an opening. */
+const openingId = (): string => toHex(crypto.getRandomValues(new Uint8Array(16)));
 
 /** Whether she typed in the opened file `o`: in its document, or in its view, about to land there. */
 const typedIn = (o: Opened): boolean =>
@@ -1145,6 +1157,9 @@ export class FileDocs {
       const at = this.#shownPath(id);
       if (at !== undefined && at !== path) out.push({ kind: "elsewhere", path, at });
     }
+    if (this.#o.locked() && (this.#o.rightsKnown?.() ?? true))
+      for (const path of new Set([...this.#waits.values()].map((k) => this.#waitsAt(k))))
+        if (path !== undefined) out.push({ kind: "waiting", path });
     for (const path of this.#invalid) out.push({ kind: "invalid", path });
     for (const path of this.#unnamed) out.push({ kind: "unnamed", path });
     // FD-8, item 8: a file whose node G grew past ED-13's target after it was published is listed too.
@@ -1162,6 +1177,11 @@ export class FileDocs {
   #elsewhere = new Map<string, string>();
   /** The marked copies a crash left that G does not hold yet, judged when it does ({@link #tellCopy}). */
   #copies = new Set<string>();
+
+  /** FD-4: the records of the outbox that wait for the right to write, by key. */
+  #waits = new Map<string, Kept>();
+  /** The file the text of `k` will join; undefined once G places its document nowhere: nothing is promised then. */
+  #waitsAt = (k: Kept) => (k.to ? this.#shownPath(k.to) : undefined);
 
   /** Where the document `id` is shown here, else the name G gives it. */
   #shownPath(id: string): string | undefined {
@@ -1293,8 +1313,9 @@ export class FileDocs {
     // Judged here for the same reason: at a bound, a file that is a node's is searched for (FO-4).
     const bound = await this.#boundAt(path, text);
     this.current = path;
-    if (this.#pending?.path !== path) this.#leavePending();
     const held = [...this.#bound.values()].find((b) => b.path === path);
+    // A file bound meanwhile has another view: the pending one of that path is left too.
+    if (held || this.#pending?.path !== path) this.#leavePending();
     // A document that is not `{text: string}` opens read-only (ED1 round 4, B2).
     const ro = (h: DocHandle<FileDoc>) => this.#o.locked() || !isFileDoc(h.doc());
     if (held) return { path, handle: held.handle, readOnly: ro(held.handle) };
@@ -1310,14 +1331,22 @@ export class FileDocs {
     // one: its view reads the disk, read-only. Privacy is structural: at the same bytes its genesis's
     // document is a peer's node's (ED-1), and a keystroke in it would leave with it (FD-11).
     if (this.#optedOutAt?.has(fold(path))) {
-      this.#leavePending();
-      if (this.#opened?.path === path) this.#close();
+      const at = (p: string) => p === path;
+      for (const o of this.#firstEdits(at)) void this.#enqueue(() => this.#abandon(o));
+      this.#closeWaiting(at);
       return { path, text, readOnly: true, optedOut: true };
     }
     // The opened file again: the same view, unless the disk changed and nothing was typed in it.
     const o = this.#opened;
-    if (o?.path === path && (o.read === text || typedIn(o)))
-      return { path, handle: o.handle, readOnly: this.#o.locked() };
+    if (o?.path === path && (o.read === text || typedIn(o))) {
+      o.view?.back();
+      // The same view, which a first edit that comes back to its file never changes (FD-4).
+      return {
+        path,
+        ...(o.view ? { pending: o.view } : { handle: o.handle }),
+        readOnly: this.#o.locked(),
+      };
+    }
     const p = this.#pending;
     if (p?.path === path && (p.read === text || p.pt.waiting > 0))
       return { path, pending: p.pt, readOnly: this.#o.locked() };
@@ -1332,11 +1361,12 @@ export class FileDocs {
     if (this.#opened?.path !== path) this.#close();
     this.#leavePending();
     const holder: { pt?: PendingText<FileDoc> } = {};
-    const id = toHex(crypto.getRandomValues(new Uint8Array(16)));
+    const id = openingId();
     const make = this.#builder(path, text, id, () => holder.pt);
     const pt = new PendingText<FileDoc>(text, make, this.#o.idle, this.#o.dwellMs);
     holder.pt = pt;
-    pt.onReady((handle) => this.#landed(id, pt, handle));
+    this.#ids.set(pt, id);
+    pt.onReady((handle) => this.#landed(pt, handle));
     this.#pending = { id, path, read: text, pt };
     return { path, pending: pt, readOnly: this.#o.locked() };
   }
@@ -1444,7 +1474,7 @@ export class FileDocs {
     path: string,
     text: string,
     rank: number,
-    here: ReadonlySet<string>,
+    here: ReadonlySet<string> = new Set(),
   ): { genesis: FileGenesis; is: "free" | "here" | "retired" } | undefined {
     const genesis = fileGenesis(this.#o.projectId, path, text, saltOf(rank));
     const { documentId, nodeId } = genesis;
@@ -1461,16 +1491,28 @@ export class FileDocs {
   }
 
   /** FO-2 for a text file, within FO-3's bounds; undefined past one. */
-  async #rankText(
+  async #rankText(path: string, text: string, clock: SearchClock) {
+    const key = await this.#rankKey(path, text);
+    const r = await this.#search(key, TEXT_RANKS, clock, (k) => this.#judgeText(path, text, k));
+    return typeof r === "object" ? r.found : undefined;
+  }
+
+  /**
+   * FO-2, FO-4: the rank of a file that is here or that she types in, within FO-3's bounds: it goes past the ranks of
+   * removed files. Undefined past a bound. What was passed is remembered by `here`: a search that knows of no document
+   * still loading passes the rank of one, which the search for it must still find.
+   */
+  async #rankPast(
     path: string,
     text: string,
     clock: SearchClock,
     here: ReadonlySet<string> = new Set(),
   ) {
-    const key = await this.#rankKey(path, text);
-    const r = await this.#search(key, TEXT_RANKS, clock, (k) =>
-      this.#judgeText(path, text, k, here),
-    );
+    const key = `p|${[...here].sort().join()}|${await this.#rankKey(path, text)}`;
+    const r = await this.#search(key, TEXT_RANKS, clock, (k) => {
+      const j = this.#judgeText(path, text, k, here);
+      return j?.is === "retired" ? undefined : j;
+    });
     return typeof r === "object" ? r.found : undefined;
   }
 
@@ -1512,7 +1554,7 @@ export class FileDocs {
       }
     }
     if (waiting.size === 0) return undefined;
-    const r = await this.#rankText(path, text, clock, waiting);
+    const r = await this.#rankPast(path, text, clock, waiting);
     return r?.is === "here" ? r.genesis : undefined;
   }
 
@@ -1522,20 +1564,44 @@ export class FileDocs {
     this.#pending = undefined;
     if (!p) return;
     p.pt.leave();
-    if (p.pt.waiting > 0) {
-      const done = p.pt.ready().then(() => undefined);
-      this.#writing.add(done);
-      this.#left.add(p);
-      void done.finally(() => {
-        this.#writing.delete(done);
-        this.#left.delete(p);
-      });
-    }
+    this.#left.add(p);
   }
 
-  /** The builds of pending files left with edits waiting: each ends once its edits are written. */
+  /** The views whose document is not built: those that left, and the one shown. */
+  #waiting(): Waiting[] {
+    return [...this.#left, ...(this.#pending ? [this.#pending] : [])];
+  }
+
+  /**
+   * FD-11: each view of a file under `covers` whose document is not built turns read-only now, and what she typed in it
+   * goes to her file (`to`: its name now).
+   */
+  #closeWaiting(covers: (path: string) => boolean, to?: string): void {
+    for (const p of this.#waiting())
+      if (covers(p.path)) this.#keepTyped(to ?? p.path, p.read, () => p.pt, p.id);
+  }
+
+  /** The first edits under `covers` that did not end: the one shown, and those a view that left may still hold. */
+  #firstEdits(covers: (path: string) => boolean): Opened[] {
+    return [...(this.#opened ? [this.#opened] : []), ...this.#released].filter((o) =>
+      covers(o.path),
+    );
+  }
+
+  /** The first edit whose document is `id`, shown or not. */
+  #firstEditOn(id: string): Opened | undefined {
+    return this.#firstEdits(() => true).find((o) => o.genesis.documentId === id);
+  }
+
+  /** The opening of each view: the key of its safety copy. */
+  readonly #ids = new WeakMap<PendingText<FileDoc>, string>();
+
+  /** The writes under way for her waiting keystrokes: {@link written} waits for them. */
   #writing = new Set<Promise<void>>();
-  /** The pending files left with edits waiting, until their build ends (for {@link writeNow}). */
+  /**
+   * The pending files left: a key may still come until the next view is in place ({@link release}), and what waits is
+   * hers to save until it is in its document ({@link writeNow}, {@link written}).
+   */
   #left = new Set<Waiting>();
 
   /**
@@ -1547,7 +1613,7 @@ export class FileDocs {
    */
   writeNow(): void {
     this.#safety.retry();
-    for (const p of [...this.#left, ...(this.#pending ? [this.#pending] : [])])
+    for (const p of this.#waiting())
       if (p.pt.waiting > 0)
         void this.#safety.write(p.id, { path: p.path, read: p.read, text: p.pt.text() });
   }
@@ -1557,7 +1623,9 @@ export class FileDocs {
    * saves later than this call), so a crash between the two never gives them back a second time; it leaves once the
    * document is stored.
    */
-  #landed(id: string, pt: PendingText<FileDoc>, handle: DocHandle<FileDoc>): void {
+  #landed(pt: PendingText<FileDoc>, handle: DocHandle<FileDoc>): void {
+    for (const p of this.#left) if (p.pt === pt) this.#left.delete(p);
+    const id = this.#ids.get(pt) ?? "";
     const kept = this.#safety.get(id);
     if (!kept) return;
     const landed = { id: handle.documentId, heads: pt.heads ?? [] };
@@ -1588,8 +1656,7 @@ export class FileDocs {
    * other (K9b, WC1's close cut).
    */
   async written(): Promise<void> {
-    const p = this.#pending;
-    if (p && p.pt.waiting > 0) await p.pt.ready();
+    for (const p of this.#waiting()) if (p.pt.waiting > 0) await p.pt.ready();
     await Promise.all(this.#writing);
   }
 
@@ -1646,7 +1713,9 @@ export class FileDocs {
     // FO-4: never the node's document while keystrokes of hers wait in one of her own.
     const found = apart ? undefined : await this.#genesisHere(path, text, clock);
     const here = found && !(await this.#typedApart(path)) ? found : undefined;
-    const ranked = here ? undefined : await this.#rankText(path, text, clock);
+    // A file with the bytes of a removed one is a file of its own once typed in: never that one's document, which a
+    // keystroke would reach with no node to write it back to her file.
+    const ranked = here ? undefined : await this.#rankPast(path, text, clock);
     const genesis = here ?? ranked?.genesis;
     if (!genesis) {
       this.#bounds.set(path, "ranks");
@@ -1684,9 +1753,8 @@ export class FileDocs {
     await this.#mark(genesis.documentId);
     const handle = await openGenesis<FileDoc>(this.#o.repo, genesis, this.#o.storage);
     this.#o.onSeeded?.(handle.documentId, base);
-    if (this.#opened?.path !== path) this.#close();
     const onChange = () => {
-      if (!this.#o.locked() && opened.stage === "idle" && this.#opened === opened) {
+      if (!this.#o.locked() && opened.stage === "idle" && opened.live) {
         opened.stage = "claim";
         void this.#enqueue(() => this.#publish(opened));
       }
@@ -1700,11 +1768,26 @@ export class FileDocs {
       point: encodeSyncPoint(base, text),
       stage: "idle",
       view: self(),
-      off: () => handle.off("change", onChange),
+      live: false,
+      ended: false,
+      on: () => {
+        opened.live = true;
+        handle.on("change", onChange);
+      },
+      off: () => {
+        opened.live = false;
+        handle.off("change", onChange);
+      },
     };
-    handle.on("change", onChange);
-    this.#opened = opened;
-    if (this.#pending?.pt === self()) this.#pending = undefined;
+    const shown = this.#pending?.pt === self();
+    if (shown) this.#close();
+    // An earlier view of that document: this one holds it from now on.
+    for (const o of this.#released) if (o.genesis.documentId === genesis.documentId) this.#end(o);
+    opened.on();
+    if (shown) {
+      this.#opened = opened;
+      this.#pending = undefined;
+    } else this.#released.push(opened); // its view left: what she typed is published, and the file shown stays so
     return { handle, base };
   }
 
@@ -1712,15 +1795,26 @@ export class FileDocs {
    * Closes the view of the unpublished file: nothing of it was shared, and its document leaves the
    * repo at the next {@link release} (it is imported again, from the disk, if the file reopens).
    */
-  #close(published = false): void {
+  #close(): void {
     const o = this.#opened;
     this.#opened = undefined;
     if (!o) return;
     o.off();
-    if (!published) this.#released.push(o);
+    this.#released.push(o);
   }
 
-  /** Unpublished files whose view closed, their documents to leave the repo once no view reads them. */
+  /** The first edit `o` ends, whatever is shown now: nothing typed in its document publishes it any more. */
+  #end(o: Opened): void {
+    o.off();
+    o.ended = true;
+    if (this.#opened === o) this.#opened = undefined;
+    this.#released = this.#released.filter((x) => x !== o);
+  }
+
+  /**
+   * Unpublished files whose view closed or left. Their documents leave the repo once no view reads them; one still
+   * `live` and typed in holds keystrokes that are to be published first.
+   */
   #released: Opened[] = [];
 
   /**
@@ -1729,10 +1823,17 @@ export class FileDocs {
    * an unloaded handle. A file closed beside a node at its path may now be that node's (FO-4).
    */
   release(): void {
+    for (const p of this.#left) if (p.pt.waiting === 0) this.#left.delete(p);
     void this.#enqueue(async () => {
       // main.typ or a shared file is shown; this job runs after a first edit under way.
       if (this.#opened && this.#opened.path !== this.current) this.#close();
-      const left = this.#released.splice(0);
+      const left: Opened[] = [];
+      for (const o of this.#released.splice(0))
+        if (o.live && typedIn(o)) this.#released.push(o);
+        else {
+          o.off();
+          left.push(o);
+        }
       for (const o of left) {
         const id = o.genesis.documentId;
         if (this.#opened?.genesis.documentId === id || this.#o.admitted.has(id)) continue;
@@ -1764,9 +1865,8 @@ export class FileDocs {
 
   /** Whether a view shows the file `path`, not shared: one, or one just left, is on it or will be. */
   #shown(path: string): boolean {
-    return [this.#opened, this.#pending, ...this.#left, ...this.#released].some(
-      (o) => o?.path === path,
-    );
+    const left = [...this.#left].filter((p) => p.pt.waiting > 0);
+    return [this.#opened, this.#pending, ...left, ...this.#released].some((o) => o?.path === path);
   }
 
   /** FO-4: whether keystrokes of hers for the file `path` wait in the outbox, or in a document of her own no node has. */
@@ -1792,7 +1892,7 @@ export class FileDocs {
    * a discovery's: {@link #publishFile}.
    */
   async #publish(o: Opened): Promise<void> {
-    if (this.#stopped || this.#opened !== o || this.#o.locked()) {
+    if (this.#stopped || !o.live || this.#o.locked()) {
       o.stage = "idle";
       return;
     }
@@ -1879,7 +1979,7 @@ export class FileDocs {
       if (it.kind !== "text") continue;
       if (it.opened) {
         it.opened.stage = "idle";
-        if (this.#opened === it.opened) this.#close(true);
+        this.#end(it.opened);
       }
       this.#bind(it.genesis.url, it.path, it.handle as DocHandle<FileDoc>, it.genesis.nodeId);
     }
@@ -1913,13 +2013,18 @@ export class FileDocs {
 
   /**
    * FD-4: a publication that ends with no node leaves its document nowhere: the keystrokes it holds go
-   * back to her file (`abandon`, or the open view's), and a genesis only a discovery seeded leaves the repo.
+   * back to her file (`abandon`, or the first edit's on that document), and a genesis only a discovery seeded leaves the
+   * repo, with what an earlier view may have left in it written back first.
    */
   async #giveBack(it: PubItem): Promise<void> {
     if (it.kind === "blob") return; // no document: nothing of hers is held
+    const o = it.opened ?? this.#firstEditOn(it.genesis.documentId);
     if (it.abandon) await it.abandon();
-    else if (it.opened) await this.#abandon(it.opened);
-    else await this.#dropDoc(it.genesis.documentId as DocumentId);
+    else if (o) await this.#abandon(o);
+    else {
+      if (it.handle) await this.#returnToFile(it.path, it.handle, it.read, it.genesis);
+      await this.#dropDoc(it.genesis.documentId as DocumentId);
+    }
   }
 
   /**
@@ -1978,6 +2083,8 @@ export class FileDocs {
         return { ok: true };
       } catch (err) {
         if (err instanceof RefusedError) {
+          // Her view opens again on a rule this page had not read (FD-6).
+          if (err.reason === "optedOut") await this.#listOptOuts();
           const reason =
             err.reason === "optedOut" || err.reason === "retired" ? err.reason : undefined;
           return { ok: false, refused: true, ...(reason ? { reason } : {}) };
@@ -2138,14 +2245,68 @@ export class FileDocs {
     await (subsystem ? subsystem.removeDoc(id) : this.#o.storage?.removeRange([id]))?.catch(() => {});
   }
 
-  /** A first edit Go refused: her keystrokes go back to her file, the document and the view leave. */
+  /**
+   * A first edit that ends without its node: her keystrokes go back to her file and the document leaves. The view left
+   * it first ({@link #leaveDocument}): what she types on waits for the document of the file as it will be.
+   */
   async #abandon(o: Opened): Promise<void> {
-    o.stage = "idle";
-    await this.#returnToFile(o.path, o.handle, o.read, o.genesis);
-    if (this.#opened === o) this.#close();
+    if (o.ended) return;
+    await this.#backFrom(o);
     await this.#dropDoc(o.genesis.documentId);
     this.#o.onChange?.();
     if (this.current === o.path) this.#o.onReopen?.(o.path);
+  }
+
+  /** FD-4: the view leaves the document of `o`, then the keystrokes that document holds go back to her file. */
+  async #backFrom(o: Opened): Promise<void> {
+    o.stage = "idle";
+    let settle: (returned: boolean) => void = () => {};
+    const returned = new Promise<boolean>((resolve) => {
+      settle = resolve;
+    });
+    this.#leaveDocument(o, returned);
+    let ok = false;
+    try {
+      await this.#returnToFile(o.path, o.handle, o.read, o.genesis);
+      ok = true;
+    } finally {
+      settle(ok);
+    }
+  }
+
+  /**
+   * FD-4, the one way a view leaves the document of a first edit: in this call the document is read for the last time
+   * and takes no other key, and the view edits that text again, its next keys waiting for a document built once the
+   * return is over (`returned`). A return that failed gives the view its document back: it still holds the keystrokes.
+   * What decides is the document the view holds (`o.view`), never what is shown: the editor of a view that left stays
+   * on the screen until the next one is in place.
+   */
+  #leaveDocument(o: Opened, returned: Promise<boolean>): void {
+    const pt = o.view;
+    // `#opened` outlives the click to main.typ or to a shared file: `release` ends it later, in the queue.
+    const shown = this.#opened === o && this.current === o.path;
+    this.#end(o);
+    o.view = undefined;
+    if (!pt) return;
+    if (!shown) pt.leave();
+    // Its next keys have a safety copy of their own: the one of the keys in the document is not written over.
+    const p: Waiting = { id: openingId(), path: o.path, read: "", pt };
+    this.#ids.set(pt, p.id);
+    // `takeBack` starts the build, which reads `p.read` only after `returned`, once it is set.
+    p.read = pt.takeBack(async (wait) => {
+      if (await returned) return this.#builder(p.path, p.read, p.id, () => pt)(wait);
+      if (pt.left && pt.waiting === 0) return undefined;
+      o.view = pt;
+      o.ended = false;
+      o.on();
+      if (this.#pending === p) {
+        this.#pending = undefined;
+        this.#opened = o;
+      } else this.#released.push(o);
+      return { handle: o.handle, base: A.getHeads(o.handle.doc() as A.Doc<FileDoc>) };
+    });
+    if (pt.left) this.#left.add(p);
+    else this.#pending = p;
   }
 
   /**
@@ -2233,6 +2394,7 @@ export class FileDocs {
   ): void {
     const pt = self();
     if (this.#pending?.pt === pt) this.#pending = undefined;
+    for (const p of this.#left) if (p.pt === pt) this.#left.delete(p);
     const kept: Kept = { path, read: text, text: pt?.close() ?? text };
     // The safety copy of the opening, written over in one save if the page was hidden meanwhile (FO-3).
     const copied = kept.text === text ? this.#safety.drop(id) : this.#safety.write(id, kept);
@@ -2828,9 +2990,14 @@ export class FileDocs {
       const refused = await this.#backToFile(key, { ...r, kept }, cur);
       if (refused) {
         await this.#keep(key, refused);
+        if (refused.to && this.#o.locked()) {
+          this.#waits.set(key.join("/"), refused);
+          this.#o.onChange?.();
+        }
         return;
       }
     }
+    this.#waits.delete(key.join("/"));
     await this.#o.storage?.removeRange(key).catch(() => {});
   }
 
@@ -3063,13 +3230,12 @@ export class FileDocs {
           return;
         }
       }
-      const o = this.#opened;
-      if (o && covers(o.path) && o.stage === "idle") {
-        await this.#returnToFile(o.path, o.handle, o.read, o.genesis);
-        this.#close();
+      for (const o of this.#firstEdits(covers)) {
+        if (o.ended || o.stage !== "idle") continue; // ended while an earlier one went back
+        await this.#backFrom(o);
         await this.#dropDoc(o.genesis.documentId);
       }
-      if (this.#pending && covers(this.#pending.path)) this.#leavePending();
+      this.#closeWaiting(covers);
       try {
         await this.#o.disk.setOptOut(path, true, folder);
       } catch (err) {
@@ -3206,9 +3372,11 @@ export class FileDocs {
     const o = this.#opened;
     const followed =
       o && o.stage !== "aside" && this.isFileDocument(o.genesis.documentId) ? o : undefined;
-    if (followed) {
-      this.#followed(followed);
-      this.#close(true);
+    // So does one whose view left before it was published.
+    const late = this.#released.filter((x) => x.live && this.isFileDocument(x.genesis.documentId));
+    for (const x of followed ? [followed, ...late] : late) {
+      this.#followed(x);
+      this.#end(x);
     }
     for (const id of this.#copies) if (this.#o.admitted.has(id)) await this.#tellCopy(id);
     // ED-13: a node admitted earlier stays (sticky), past the first 256 it is shown as at the bound.
@@ -4202,14 +4370,15 @@ export class FileDocs {
         // Her file was never adopted: Go moves it aside, unshared, under a local name, if it is
         // still what she had when the banner was raised. Her view of it publishes nothing meanwhile.
         if (told.text === undefined) return;
-        const o = this.#opened?.path === path ? this.#opened : undefined;
-        if (o) o.stage = "aside";
+        const at = (p: string) => p === path;
+        const hers = this.#firstEdits(at);
+        for (const o of hers) o.stage = "aside";
         const sum = await sha256(told.text);
         const done = await this.#o.disk
           .setAside(path, ASIDE_TAG, sum)
           .catch(() => ({ outcome: "failed" as const, name: "" }))
           .finally(() => {
-            if (o?.stage === "aside") o.stage = "idle";
+            for (const o of hers) if (o.stage === "aside") o.stage = "idle";
           });
         if (done.outcome !== "moved") {
           // Go did not move it: nothing changes, and the banner says why (never only a log).
@@ -4217,8 +4386,15 @@ export class FileDocs {
           this.#o.onChange?.();
           return;
         }
-        // Her view of it closes with the move: no keystroke into it can start a publication.
-        if (o && this.#opened === o) this.#close();
+        // Each view of it closes with the move, shown or not: no keystroke into one can start a publication.
+        for (const o of this.#firstEdits(at)) {
+          if (o.ended) continue; // ended while an earlier one went back
+          this.#end(o);
+          o.view?.close();
+          await this.#returnToFile(done.name, o.handle, o.read, o.genesis);
+          await this.#dropDoc(o.genesis.documentId);
+        }
+        this.#closeWaiting(at, done.name);
         this.#markMoved(done.name, path);
       }
       this.#asides.delete(path);

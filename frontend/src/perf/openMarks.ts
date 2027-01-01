@@ -28,14 +28,16 @@ const shown = (path: string) =>
 
 /**
  * `ex0:doc` for an opened file: at once when its document is already built (a file already shared,
- * FM1a2), else once its pending document is.
+ * FM1a2), else once its pending document is. Returns what stops waiting for it.
  */
 export function markDocBuilt(opened: {
   handle?: unknown;
-  pending?: { onReady(fn: () => void): unknown } | undefined;
-}): void {
+  pending?: { onReady(fn: () => void): () => void } | undefined;
+}): (() => void) | undefined {
+  let stop: (() => void) | undefined;
   if (opened.handle) markStep(OPEN_STEPS.doc);
-  else opened.pending?.onReady(() => markStep(OPEN_STEPS.doc));
+  else stop = opened.pending?.onReady(() => markStep(OPEN_STEPS.doc));
+  return stop;
 }
 
 export function markOpen(path: string): void {

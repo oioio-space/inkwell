@@ -256,6 +256,16 @@ export function createEditor(
   const stopClosing = pending?.onClosed(() =>
     view?.dispatch({ effects: access.reconfigure(readOnlyFacets(true)) }),
   );
+  // FD-4: its document will not be the file's: the editor edits the pending text again, in this call.
+  const stopLeaving = pending?.onTakenBack(() => {
+    if (!handle || !view) return;
+    handle.off("change", guard);
+    handle = undefined;
+    presence?.stop();
+    presence = undefined;
+    // The sync ends here: the keys it still held reach the document before its text is read.
+    view.dispatch({ effects: bound.reconfigure(onText(pending)) });
+  });
   const stopWaiting = pending?.onReady((h) => {
     if (handle || !view) return;
     handle = h;
@@ -284,6 +294,7 @@ export function createEditor(
     },
     destroy: () => {
       stopWaiting?.();
+      stopLeaving?.();
       stopClosing?.();
       handle?.off("change", guard);
       presence?.stop();

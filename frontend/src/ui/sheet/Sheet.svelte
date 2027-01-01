@@ -141,6 +141,7 @@ $effect(() => {
   const tab = table;
   let alive = true;
   let off: (() => void) | undefined;
+  let detach: (() => void) | undefined;
   function start(c: SheetController, doc: DocHandle<Doc> | undefined) {
     if (startOffset !== undefined) c.placeAtOffset(startOffset);
     if (doc) attach(c, doc);
@@ -149,7 +150,16 @@ $effect(() => {
       const stop = pd.onReady((made) => {
         if (alive) attach(c, made);
       });
-      off = stop;
+      // FD-4: the document is left, and the grid and its presence with it; `onReady` attaches the next one.
+      const leave = pd.onTakenBack(() => {
+        detach?.();
+        detach = undefined;
+        return c.reanchorEdit();
+      });
+      off = () => {
+        stop();
+        leave();
+      };
       // Its document is built once the grid is painted, in idle time.
       requestAnimationFrame(() => pd.shown());
     }
@@ -162,7 +172,11 @@ $effect(() => {
     const onChange = ({ patches }: { patches: Parameters<typeof patchWindow>[0] }) =>
       sheetDoc.receive(patchWindow(patches));
     doc.on("change", onChange);
-    off = () => doc.off("change", onChange);
+    detach = () => {
+      doc.off("change", onChange);
+      presence?.stop();
+      presence = undefined;
+    };
     presence = sheetPresence(doc, { ...me, node: workspace.nodeOf(path) }, c, (people) => {
       workspace.hearNames(people, doc);
       // While someone else has this file open, cells are written in the form that merges safely.
@@ -229,8 +243,7 @@ $effect(() => {
   return () => {
     alive = false;
     off?.();
-    presence?.stop();
-    presence = undefined;
+    detach?.();
   };
 });
 

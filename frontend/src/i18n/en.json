@@ -964,6 +964,7 @@
   "files.aside.notHers": "{$name} is already a file of the project: nothing was moved",
   "files.aside.failed": "{$name} could not be moved: nothing was changed",
   "files.elsewhere": "Your text is in “{$at}”, no longer in “{$name}”.",
+  "files.waiting": "What you typed in {$name} is kept on this device: it will join the file as soon as you can edit this project again.",
   "files.aside.moved": "Your version of {$name} is kept as {$aside}, not shared",
   "files.notShared": ".input {$count :number}\n.match $count\none {{{$count} file in the folder is not shared: {$names}}}\n* {{{$count} files in the folder are not shared: {$names}}}",
   "files.notShared.ranks": "{$name} (too many files of that name)",

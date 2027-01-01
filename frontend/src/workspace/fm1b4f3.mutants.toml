@@ -20,8 +20,8 @@ replacement = ""
 [[mutant]]
 id = "keepstays"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "    }\n    await this.#o.storage?.removeRange(key).catch(() => {});\n  }\n"
-replacement = "    }\n  }\n"
+anchor = "    this.#waits.delete(key.join(\"/\"));\n    await this.#o.storage?.removeRange(key).catch(() => {});\n  }\n"
+replacement = "    this.#waits.delete(key.join(\"/\"));\n  }\n"
 
 # K: a record is replayed onto a file that already holds its text, so its keystrokes are written twice
 [[mutant]]

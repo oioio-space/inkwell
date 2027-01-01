@@ -119,6 +119,18 @@ function post(id: string, path: string, banner: FileBanner): Posted {
           actions: [{ label: t("external.close"), run: () => workspace.dismissElsewhere(path) }],
         },
       };
+    case "waiting":
+      // FD-4, ED-11: nothing to ask; it ends once her text is in the file. A state of a file she cannot write (K8, as
+      // « bound »): about the file shown it comes before the access or sealed banner (L-8), and is announced. Never
+      // before the access banner of a person the list does not name: that one carries her way back.
+      return {
+        id,
+        cls:
+          workspace.access === "removed" || workspace.access === "notNamed"
+            ? "information"
+            : "blocking",
+        banner: { text: t("files.waiting", { name: path }) },
+      };
     case "homonym":
       return question(
         id,

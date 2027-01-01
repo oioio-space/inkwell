@@ -964,6 +964,7 @@
   "files.aside.notHers": "{$name} est déjà un fichier du projet : rien n'a été déplacé",
   "files.aside.failed": "{$name} n'a pas pu être déplacé : rien n'a changé",
   "files.elsewhere": "Votre texte est dans « {$at} », et non plus dans « {$name} ».",
+  "files.waiting": "Ce que vous avez tapé dans {$name} est gardé sur cet appareil : le texte rejoindra le fichier dès que vous pourrez de nouveau modifier ce projet.",
   "files.aside.moved": "Votre version de {$name} est gardée sous {$aside}, sans être partagée",
   "files.notShared": ".input {$count :number}\n.match $count\none {{{$count} fichier du dossier n'est pas partagé : {$names}}}\n* {{{$count} fichiers du dossier ne sont pas partagés : {$names}}}",
   "files.notShared.ranks": "{$name} (trop de fichiers de ce nom)",

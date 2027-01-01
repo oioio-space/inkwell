@@ -966,6 +966,7 @@ interface InkwellMessageArgs {
   "files.aside.notHers": { name: string | number };
   "files.aside.failed": { name: string | number };
   "files.elsewhere": { at: string | number; name: string | number };
+  "files.waiting": { name: string | number };
   "files.aside.moved": { aside: string | number; name: string | number };
   "files.notShared": { count: number; names: string | number };
   "files.notShared.ranks": { name: string | number };
