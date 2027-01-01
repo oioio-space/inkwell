@@ -41,6 +41,9 @@ regexes = ['''^\s*"(key|log_sha256)": "[0-9a-f]{64}",?$''']
 # PQ1d2b (2026-12-06): protocol/vectors/lobby2.json, same test keys (A, B, J, Q), tickets with test secrets.
 # FM1b-4j4 (2026-12-20): protocol/vectors/hybrid_seal.json, the sealed list of hybrid.json's tests in its own file: same
 # test keys, and `key_sha256` (the SHA-256 of a test public key) read by generic-api-key as a key.
+# FM1c-4a (2027-01-01): trustquery.json, the questions a journal asks the member list, same test keys (A to D); its draft
+# has the same bytes. The scan also reads Orca's local snapshots of the worktrees (refs/orca, never pushed), so a file of
+# a block being written stopped the push of main: the two names are declared as soon as the files exist.
 [[allowlists]]
 description = "published RFC 9180 and python-spake2 test vectors (public reference data)"
-paths = ['''^protocol/testdata/hpke-rfc9180-psk\.json$''', '''^protocol/testdata/spake2-python\.json$''', '''^third_party/gospake2/README\.md$''', '''^protocol/vectors/hybrid\.json$''', '''^protocol/vectors/linkproof\.json$''', '''^protocol/vectors/lobby2\.json$''', '''^protocol/vectors/hybrid_seal\.json$''']
+paths = ['''^protocol/testdata/hpke-rfc9180-psk\.json$''', '''^protocol/testdata/spake2-python\.json$''', '''^third_party/gospake2/README\.md$''', '''^protocol/vectors/hybrid\.json$''', '''^protocol/vectors/linkproof\.json$''', '''^protocol/vectors/lobby2\.json$''', '''^protocol/vectors/hybrid_seal\.json$''', '''^protocol/vectors/trustquery\.json$''', '''^docs/plans/drafts/fm1c4a/trustquery\.json$''']
