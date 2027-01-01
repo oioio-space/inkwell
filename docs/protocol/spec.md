@@ -638,6 +638,17 @@ d'un fichier à venir).
     la projection gagnante est écrite au chemin (§14, point 8).
 
   Aucun octet n'est perdu dans l'une ou l'autre branche (plan ED1, ED-14).
+  **Une réponse est suivie d'effet ou d'une raison** (FM1b-4m1). « Prendre la leur » **DOIT** d'abord écrire les
+  dernières frappes dans les fichiers qu'elle déplace, même si l'enregistrement est manuel. Si le déplacement n'a pas
+  lieu, le bandeau reste et **DOIT** dire pourquoi, en nommant le fichier en cause ; il est posé de nouveau sur les
+  fichiers tels qu'ils sont alors. Un fichier supprimé hors d'Inkwell ne revient pas par cette réponse. Il en va de même
+  de « Garder le mien » que Go refuse. Pour un fichier jamais adopté, ce qu'elle a tapé **DOIT** retourner dans son
+  fichier (FD-4) **avant** que Go le déplace, et son document partir ; si le texte n'y parvient pas, Go **NE DOIT PAS**
+  déplacer le fichier. Il **NE DOIT PAS** non plus le déplacer tant qu'une de ses vues a été lue sur d'autres octets que
+  ceux du fichier, changé entre-temps hors d'Inkwell : une frappe pendant le déplacement nommerait ces octets, qui sont
+  peut-être ceux sur lesquels l'autre a fondé le sien. La vue **DOIT** alors s'ouvrir de nouveau, et le clic suivant
+  suffit. Un fichier qui n'est pas du texte n'est pas déplacé, et la raison est un échec, non un changement. Ce qu'elle
+  tape pendant un déplacement refusé est publié comme toute première modification.
 - **Fichiers trouvés dans le dossier (bloc FM1a, [ADR 0050] ; plan `docs/plans/2026-12-12-fm1a-discovered-files.md`
   §4, §10).** Un fichier du dossier du projet est partagé dès qu'il est trouvé, sauf exclusion sur cet appareil
   (décision de l'utilisatrice, 2026-12-12). L'exclusion est la couche personnelle de la règle « non synchronisé »
@@ -744,6 +755,15 @@ d'un fichier à venir).
     - **Un retour n'écrit jamais sous un document partagé.** Le retour d'un fichier partagé vise son **document**,
       jamais un chemin ; le chemin ne sert qu'à un fichier qui n'est pas partagé. Ce qu'un retour écrit, Go le tient en
       effet pour l'œuvre d'Inkwell : la projection d'un document le remplacerait.
+      - **À son fichier seul** (FM1b-4m1). Ce qu'elle a tapé dans un fichier jamais partagé ne retourne que dans ce
+        fichier, **jamais** dans un document que quelqu'un d'autre partage à son chemin. Un document placé au chemin de
+        l'enregistrement est son fichier s'il y a été fondé (ED-1) sur les octets mêmes où elle tapait (ED-15), ou par
+        cet appareil. Sinon ce document est celui d'un autre fichier, le sien ayant d'ordinaire quitté ce chemin (mis de
+        côté, renommé ou supprimé hors d'Inkwell) : le retour **DOIT** viser le fichier que Go a mis de côté avec ces
+        octets, s'il y en a un, et sinon attendre dans l'enregistrement. Un document que G place à ce chemin, pas encore
+        chargé ici, fait attendre de même. Ce jugement a un seul lieu, pour tout enregistrement (retour, copie de
+        sûreté, copie marquée), au démarrage comme page ouverte ; il se lit dans ce qui est déjà stocké, et vaut donc
+        pour un enregistrement d'avant ce bloc.
       - **Attente.** Si cet appareil ne peut pas écrire dans ce document à ce moment (ED-11 : droits pas encore connus
         au démarrage, lecteur, suspendu, retiré, liste scellée), le retour **DOIT** attendre dans son enregistrement,
         sans rien écrire au fichier, jusqu'à la première passe où l'appareil le peut. L'enregistrement **DOIT** alors
@@ -754,9 +774,10 @@ d'un fichier à venir).
         sous son nom du moment, sans bouton, « Ce que vous avez tapé dans notes.md est gardé sur cet appareil : le texte
         rejoindra le fichier dès que vous pourrez de nouveau modifier ce projet. », jusqu'à ce que le texte y soit
         (FM1b-4k).
-      - **Fichier pas encore partagé.** Si ses droits partent avant la publication d'une première modification, ou
-        pendant son retour, ce qu'elle a tapé reste dans la vue et le document, et ne part qu'à la frappe ou au
-        démarrage suivants, sans bandeau : bloc FM1b-4m.
+      - **Fichier pas encore partagé** (FM1b-4m1). Si ses droits partent avant la publication d'une première
+        modification, ou pendant son retour, ce qu'elle a tapé reste dans son document, que sa vue soit encore montrée
+        ou non. Le même bandeau **DOIT** le lui dire, sous la même condition (droits connus), une fois par fichier. Dès
+        qu'elle peut de nouveau écrire, la publication **DOIT** être demandée, sans attendre une frappe ni un démarrage.
       - **Fichier retiré du projet pendant l'attente.** Le retour vise toujours ce document. Si la page le tient encore,
         les frappes y vont, et une restauration les montre. Sinon l'enregistrement reste, rien n'est écrit ailleurs, et
         le retour reprend si G place de nouveau ce document. Le bandeau d'attente s'en va avec le nœud, car sa promesse
@@ -848,6 +869,10 @@ d'un fichier à venir).
       (ni importé, ni ouvert comme document) ; sa vue lit le disque, en lecture seule. La confidentialité est ainsi
       structurelle, pas affaire de vue : le document de sa genèse est, aux mêmes octets, celui du nœud d'un pair
       (ED-1), et toute frappe qui s'y ferait partirait avec lui.
+    - **Une vue montre ce que son fichier est** (FM1b-4m1) : elle n'est modifiable que si aucune règle lue ne l'exclut.
+      Quand une lecture du listage montre exclu un fichier non partagé déjà ouvert (il vient d'apparaître, et elle l'a
+      ouvert avant la passe), ce qu'elle y a tapé retourne dans son fichier (FD-4) et sa vue **DOIT** s'ouvrir de
+      nouveau, en lecture seule, sans attendre une frappe.
     - **L'exclusion attend, puis vide le dépôt.** « Ne pas synchroniser » passe par la file de FileDocs : il attend la
       fin d'une publication de ce fichier en cours (revendication demandée, pas encore réglée ni refusée), sans
       l'interrompre. Si elle a publié, l'exclusion est refusée (IG-5, ci-dessous), comme le veut « partagé par
@@ -1931,7 +1956,8 @@ l'époque de l'émetteur. Jusqu'à la session 2.0, la règle P-18 (§8.7.3) dit 
 propre session, et la poignée de main (§9.3) fait redémarrer l'autre côté. Un redémarrage du seul receveur fait donc
 renvoyer l'émetteur **dans ce protocole**, parce que l'`arrive` du receveur fait vider à l'émetteur son état de
 synchronisation (test `receiver-restart.test.ts`, sur les vrais adaptateurs) ; avec automerge-repo nu, sans cette
-poignée de main, il ne fait rien renvoyer (test `restart-resends.test.ts`).
+poignée de main, il ne fait rien renvoyer (test `restart-resends.test.ts`). Un refus dont la cause est un **droit
+manquant** suit la même règle quand ce droit revient (§9.4, « Droit rendu »).
 
 **Règle H (ce que le receveur ne garde pas, il le redemande).** Un message que le receveur a
 bien reçu mais ne remet pas au `Repo` — refusé (admission, garde), non couvert ou sans tuple
@@ -4565,6 +4591,26 @@ Un message de document n'atteint le `Repo` qu'après **toutes** ces étapes, dan
 Un message pour un document admis pas encore chargé **PEUT** attendre, dans la file d'attente
 du pair décrite par AH-3 ; au-delà, la file est vidée et le pair réinitialisé avec une pause
 qui double de 30 s à 600 s (AH-3).
+
+**Droit rendu** (bloc FM1b-4m1 ; modèle [tla/CoverageHold.tla](tla/CoverageHold.tla), configuration `Regain`). Une
+modification refusée à l'étape 3 parce que son auteur ne pouvait pas écrire ne revient pas d'elle-même : l'émetteur la
+tient pour envoyée (`sentHashes`, règle L), et Go a refusé ses attestations entre-temps. Quand la liste signée dit qu'un
+appareil peut écrire alors qu'il ne le pouvait pas (lecteur, suspendu, absent), chaque membre **DOIT** :
+- oublier ses refus mémorisés : une modification refusée pour ce motif attend de nouveau sa couverture, au lieu d'être
+  retirée aussitôt ;
+- redémarrer sa propre session (P-18) avec chaque pair annoncé dont il a refusé une modification dans cette session, et
+  avec eux seuls ; son `arrive` fait renvoyer le pair. Une modification refusée **de nouveau, de mémoire**, compte
+  aussi, sans attente ni expiration : c'est le cas après une coupure du lien ;
+- si c'est lui, attester de nouveau les têtes de ses documents et, s'il en avait de nouvelles à attester sans en avoir
+  le droit, redémarrer sa session avec chaque pair annoncé : les autres ont pu cesser d'attendre avant qu'il l'apprenne.
+
+L'ordre dans lequel les appareils apprennent le retour est libre : ce qui arrive avant l'attestation attend (étape 3),
+30 s au plus ; au-delà, c'est un refus noté de plus, que répare ce dernier redémarrage. La règle H n'y peut rien : aucun
+appareil ne répond encore à un `history-request` (§9.6).
+Rien n'est accepté sans la couverture d'un appareil qui écrit : le retour de l'un ne laisse passer aucune modification
+d'un autre lecteur. Un changement signé de la liste donne au plus un redémarrage **de chaque côté** d'une paire : un
+pair hostile ne peut pas en provoquer. Le budget d'`arrive` (§9.3 : 3, puis un toutes les 20 s) vaut pour eux aussi : si
+des coupures du lien l'ont épuisé, ce qui attend, et ce qu'elle tape entre-temps, arrive avec environ 20 s de retard.
 
 **Message indécidable** (bloc E2E3b ; plan `docs/plans/2026-12-01-e2e3b-admission-hold.md` ;
 modèle [tla/AdmissionHold.tla](tla/AdmissionHold.tla), section « AdmissionHold » de

@@ -2257,3 +2257,33 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
 - Gap: a test given by a reviewer waited on the simulated clock from a method, which the clock check cannot follow. Kept: the
   quick checks run as soon as a fix round ends, before the rehearsal; the simulated compiler of a block is reused.
 - Pushing the candidate to GitHub while the end-of-block check runs here saved about 20 min; both were green.
+
+## 2027-01-01 — Two open questions settled by the owner (W132)
+
+- File deletion stays in R1 (seven blocks, FM1c-4a to 8b; the option of leaving it out is closed).
+- WC1j is confirmed, before R1: a close asked again after a failed one starts a new attempt and never drops text in silence.
+- Estimate given the same day: R1 between 2027-01-22 and 2027-02-05, from about 63 blocks left and 3 blocks a day on the last
+  two days, plus up to two weeks for the blocks that blocks reveal. To be compared with the real pace at each summary.
+
+## 2027-01-01 — FM1b-4m1: choices made while its rules were reviewed
+
+- Decision: FM1b-4m is split. This half is what a person meets by a gesture or by rights that change on an open file; FM1b-4m2
+  keeps the renames, the merges and the crashes.
+- Decision: a kept text goes back only to the file it was typed in, judged at one place from what is already stored. Reason: two
+  patches for two findings would have left three older leaks of private text that the same rule closes. Set aside: an identity
+  stored in each record, which changes a format and says nothing about the records already on disk.
+- Decision: a right given back starts the sessions again with the peers that refused something, as Automerge does, rather than
+  sending each refused change a second way.
+- Decision: a file excluded while it opens (FM1a-E2E-10) enters the block as its seventh defect: same surface, and the gate would
+  have failed on it by chance. A click lost while the shown file opens again goes to FM1b-4m2 (W131).
+- Decision: the window of about 2 s in which a late key could still reach the other person's file is closed, not stated.
+- Two blind reviews: REJECT (4 must-fix), then ACCEPT.
+- Override: one finding, this change: the model runner gains one configuration and one mutant and loses none.
+
+## 2027-01-01: FM1b-4n before FM1b-4m2
+
+- The walkthrough of FM1b-4m1 replayed two severity 4 defects on `main`: an excluded file renamed on disk is sent to the other
+  person, and typing goes on in the shared `main.typ` once the open file is renamed on disk.
+- Choice: FM1b-4m1 merges without them (it does not make them worse) and a small block FM1b-4n fixes both right after it, before the
+  nine defects of FM1b-4m2: text sent to someone it was not meant for comes before text misplaced in one's own files.
+- Rejected: widening FM1b-4m1 (accepted rules, walked code); leaving them inside FM1b-4m2 (they would wait for nine others).

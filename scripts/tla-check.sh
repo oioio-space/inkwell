@@ -871,7 +871,7 @@ MUTANTS
 # in the hold, is pulled by ATTEST_WANT and is refused at 30 s. A sibling of AdmissionHold, whose runs and state counts
 # stay; named NI2a*, outside every frozen gate's '^…' pattern; sharded as NI2a*. Lossy checks rule H's history-request (five
 # losses); All checks every event at once on one document, invariants only.
-for c in Honest Lossy Phantom Revoke Cap; do
+for c in Honest Lossy Phantom Revoke Regain Cap; do
   run "NI2a$c" "CoverageHold$c.cfg" CoverageHold sound
 done
 run NI2aAll CoverageHoldAll.cfg CoverageHold safety
@@ -889,6 +889,7 @@ WantUncapped WantCapped
 OutOfOrder PairOrder
 HoldUnbounded HoldBounded
 RevokeLeavesHold RevokedNotHeld
+RegainNoRestart Converges
 NoRejudge JudgedAtOnce
 NoHistoryRequest Converges
 HistoryUncapped HistoryCapped

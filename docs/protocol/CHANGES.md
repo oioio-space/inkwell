@@ -1246,3 +1246,22 @@ pendant que la vue reste sur l'ancien document. Note : `docs/plans/2027-01-01-fm
 
 Aucun message entre pairs, aucune opération du pont et aucun format stocké ne change. Modèle : `FileDocs.tla`, frappe
 pendant le retour (configurations `FileDocsReturn`, `FileDocsReturnCrash` et `FileDocsReturnRemovedCrash`).
+
+# Bloc FM1b-4m1 : un geste ou un droit qui change, sur un fichier ouvert (2027-01-01, proposé)
+
+Constat : revue et parcours de FM1b-4k. Note : `docs/plans/2027-01-01-fm1b-4m1-open-file-gestures.md` ; porte :
+`gates/FM1b-4m1.toml` (à geler).
+
+| Constat | Changement | Où |
+|---|---|---|
+| Un droit d'écrire retiré puis rendu : ce qui a été refusé entre-temps n'arrive plus avant un redémarrage | au retour du droit, chaque membre oublie ses refus et redémarre sa session avec les pairs dont il a refusé une modification, même de mémoire ; l'appareil concerné atteste de nouveau ses têtes et redémarre ses sessions s'il a modifié sans en avoir le droit | §5.5 (règle L) ; §9.4, « Droit rendu » |
+| Une première modification dont le droit part avant la publication ne part plus, et rien ne le dit | le bandeau d'attente la couvre ; elle est publiée au retour du droit | §4.10.1 (FD-4, « Attente ») |
+| « Prendre la leur » : un arrêt entre le déplacement et le retour du texte fusionne ses frappes privées dans le fichier partagé de l'autre | le texte retourne dans son fichier avant le déplacement ; pas de déplacement tant qu'une vue a été lue sur d'autres octets que ceux du fichier | §4.10.1 (bandeau d'ED-14) |
+| Un texte gardé (retour, copie de sûreté, copie marquée) nomme un chemin ; si son fichier l'a quitté et qu'un autre est partagé là, ses frappes privées y partent | un document au chemin n'est son fichier que s'il y a été fondé sur ces octets ou par cet appareil ; sinon le texte va au fichier mis de côté, ou attend | §4.10.1 (« À son fichier seul ») |
+| Un fichier exclu ouvert avant que la page ait lu qu'il l'est reste modifiable sous un bandeau qui le dit non synchronisé, jusqu'à la première frappe | la lecture qui montre l'exclusion rend le texte à son fichier et rouvre la vue, en lecture seule | §4.10.1 (FD-6, « Une vue montre ce que son fichier est ») |
+| « Prendre la leur » juste après une frappe ne fait rien et ne dit rien | les dernières frappes sont écrites d'abord ; un refus est dit sur le bandeau | §4.10.1 (bandeau d'ED-14) |
+
+Aucun message entre pairs, aucune opération du pont et aucun format stocké ne change (un enregistrement gardé d'avant ce bloc est
+jugé comme les autres, sur son chemin et son texte lu) : un pair d'avant ce bloc répond au
+redémarrage comme à tout autre. Modèle : `CoverageHold.tla`, configuration `CoverageHoldRegain`, mutant
+`CoverageHoldRegainNoRestart`.

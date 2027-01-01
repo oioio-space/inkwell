@@ -46,6 +46,9 @@ NoHistoryOnExpiry == FALSE
 \* M-HistoryUncapped: a history-request at every expiry, whatever the last one's age.
 HreqAlways(p, d) == TRUE
 
+\* M-RegainNoRestart (FM1b-4m1): a right given back starts no session again: what was refused is never sent again.
+NoRestartOnRegain == FALSE
+
 \* M-EqualCaps: the serving cap equal to the want cap (64 and 64 per 15 s).
 ServeAtWantCap(n) == n < WantCap
 ==============================================================================

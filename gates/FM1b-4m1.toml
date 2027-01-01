@@ -1,0 +1,278 @@
+# FM1b-4m1 (standard; complete for §9.4): a gesture or a right that changes on an open file never costs her place, a key
+# or a click (docs/plans/2027-01-01-fm1b-4m1-open-file-gestures.md; docs/protocol/spec.md §4.10.1, §5.5, §9.4;
+# docs/design/spec.md §5.7, GF-1 to GF-3).
+# Red on the base for the right reason: the view is mounted again on the same document, nothing acts when a right
+# returns, and « Prendre la leur » moves the file before her keys are in it or leaves without a word. plan, spec, formal
+# and protocol pass on the base (the notes, the rules and the model are in the freeze set). No Go changes, no vector, no
+# text of the interface, no protocol/* package (so no gremlins), no nested gate.
+# Caps (G-1): 20 + 20 + (300 + 20) + (120 + 20) + 400 + (300 + 900) + 300 + 1000 + 60 + 180 + 20 = 3660 s <= 3660 s
+# (max_minutes 61).
+raw_results = ["gates/FM1b-4m1/*", "docs/plans/2027-01-01-fm1b-4m1-open-file-gestures.md", "docs/objectif-en-cours.md"]
+max_minutes = 61
+
+[[criteria]]
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2027-01-01-fm1b-4m1-open-file-gestures.md")
+t = p.read_text() if p.is_file() else ""
+need = ["## Root causes", "## Invariants", "## Options", "## What the person sees", "## Surface of the code",
+        "## Not covered"]
+miss = [h for h in need if h not in t]
+if "| FM1b-4m1 |" not in pathlib.Path("docs/objectif-en-cours.md").read_text():
+    miss.append("the FM1b-4m1 row of docs/objectif-en-cours.md")
+sys.exit(f"FM1B4M1 plan: {p} lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# The rules, no promise left to this block, the change log and the model's README.
+id = "spec"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+flat = lambda p: re.sub(r"\s+", " ", pathlib.Path(p).read_text())
+s, d = flat("docs/protocol/spec.md"), flat("docs/design/spec.md")
+bad = [f"protocol spec lacks « {n} »" for n in (
+    "**Fichier pas encore partagé** (FM1b-4m1)", "la publication **DOIT** être demandée, sans attendre une frappe",
+    "**Une réponse est suivie d'effet ou d'une raison** (FM1b-4m1)", "(FD-4) **avant** que Go le déplace",
+    "tant qu'une de ses vues a été lue sur d'autres octets", "au plus un redémarrage **de chaque côté** d'une paire",
+    "**À son fichier seul** (FM1b-4m1)", "**DOIT** viser le fichier que Go a mis de côté avec ces octets",
+    "**Une vue montre ce que son fichier est** (FM1b-4m1)", "**Droit rendu** (bloc FM1b-4m1",
+    "Une modification refusée **de nouveau, de mémoire**, compte",
+    "suit la même règle quand ce droit revient") if n not in s]
+bad += [f"protocol spec still says « {n} »" for n in ("sans bandeau : bloc FM1b-4m",) if n in s]
+bad += [f"design spec lacks {n}" for n in ("**GF-1**", "**GF-2**", "**GF-3**") if n not in d]
+if "Bloc FM1b-4m1" not in flat("docs/protocol/CHANGES.md"):
+    bad.append("CHANGES.md has no FM1b-4m1 entry")
+readme = flat("docs/protocol/tla/README.md")
+bad += [f"tla/README.md lacks {n}" for n in ("NI2aRegain", "RegainNoRestart") if n not in readme]
+sys.exit(f"FM1B4M1 spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The configuration of the block, its mutant, and the one it extends, by verdict. CI and « done » run them all.
+id = "formal"
+expect = "pass"
+command = '''set -eu
+mkdir -p .task/fm1b4m1
+rc=0
+INKWELL_FORMAL_NO_CACHE=1 INKWELL_TLA_ONLY='^NI2a(Revoke|Regain|RegainNoRestart)$' \
+  ./scripts/heavy.sh --timeout -k 10 300 ./scripts/tla-check.sh > .task/fm1b4m1/tla.log 2>&1 || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import pathlib, sys
+log = pathlib.Path(".task/fm1b4m1/tla.log").read_text()
+need = [f"✓ NI2a{c}: no error (exhaustive, liveness checked)" for c in ("Revoke", "Regain")]
+need += ["✓ NI2aRegainNoRestart: violation detected (Converges)"]
+bad = [n for n in need if n not in log]
+if bad or sys.argv[1] != "0":
+    sys.exit(f"FM1B4M1 formal: exit {sys.argv[1]}, missing {bad}")
+PY'''
+
+[[criteria]]
+# The right that returns, on the wire (N1-N9) and for a file not shared yet (R1-R5); « Prendre la leur » and « Garder
+# le mien » (T1-T15, T18-T21); a file excluded while it is open (T16, T17); the view kept (W1-W3); the keyboard
+# (F1-F3, B2, B3, G1, G2); the banners up together, and the file they name (B1, B4). B1, B3, F2, F3, G2, N3, R5, T12,
+# T17 and W3 pass on the base: each fixes what the change must not break. X1-X10 are the guards files' (the sister
+# paths the blind review of the code asked a test for). The existing suites the block can break are
+# fe-check's: workspace/files.fm1b4k, workspace.fm1b4k, files.homonym, files.kept, net/coverage, net/restart-resends,
+# ui/shell/focusBack, ui/sheet/sheet, ui/FileBanners.fm1b4k.
+id = "vitest"
+expect = "red"
+red_because = "FM1B4M1 vitest: exit 1, missing \\[.*FM1b4m1-R1'"
+command = '''set -eu
+mkdir -p .task/fm1b4m1
+rm -f .task/fm1b4m1/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 120 pnpm --config.verifyDepsBeforeRun=false exec vitest run \
+  --configLoader runner src/workspace/files.fm1b4m1.test.ts src/workspace/workspace.fm1b4m1.test.ts \
+  src/net/rights-return.fm1b4m1.test.ts src/ui/FileBanners.fm1b4m1.test.ts \
+  src/ui/shell/focusBack.fm1b4m1.test.ts src/ui/sheet/Sheet.fm1b4m1.test.ts \
+  src/workspace/files.fm1b4m1.guards.test.ts src/workspace/workspace.fm1b4m1.guards.test.ts \
+  src/net/rights-return.fm1b4m1.guards.test.ts \
+  --reporter=json --outputFile=../.task/fm1b4m1/vitest.json > /dev/null) || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/fm1b4m1/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+seen = {}
+for f in r["testResults"]:
+    for a in f["assertionResults"]:
+        seen.setdefault(a["title"].split(" ")[0], []).append(a["status"])
+want = {f"FM1b4m1-{k}{n}": 1 for k, m in (("N", 9), ("R", 5), ("T", 21), ("W", 3), ("F", 3), ("B", 4), ("G", 2), ("X", 10))
+        for n in range(1, m + 1)}
+want |= {"FM1b4m1-N1": 3, "FM1b4m1-N5": 3, "FM1b4m1-T13": 2, "FM1b4m1-T14": 3, "FM1b4m1-T15": 2,
+         "FM1b4m1-T16": 3, "FM1b4m1-T17": 2, "FM1b4m1-T18": 2}
+missing = [k for k, n in want.items() if seen.get(k, []) != ["passed"] * n]
+if missing or sys.argv[1] != "0":
+    sys.exit(f"FM1B4M1 vitest: exit {sys.argv[1]}, missing {missing}")
+PY'''
+
+[[criteria]]
+# Code mutants, one catalogue the implementation writes (anchors exist only then), frontend/src/workspace/
+# fm1b4m1.mutants.toml, one Vitest run each on a copy of frontend/; ids and killers fixed here, proposed anchors in
+# docs/plans/drafts/fm1b4m1/mutants.toml:
+#   ReturnAsksNothing     her right comes back and nobody asks for the publication                               R1
+#   PublishesUntyped      a file only opened is shared when the right returns                                    R3
+#   FirstEditUntold       the banner reads the outbox only                                                       R2
+#   LeftIsForgotten       a file she left stops waiting for the right                                            R3
+#   LateKeyDropped        Go refuses the move, and the view she types in closes all the same                     T1
+#   MovesThenReturns      Go moves her file first, her keys go back after                                        T7
+#   LastKeyNotWritten     the file is judged before its last key is in it                                        T3
+#   LeavesSilently        the move cannot be done, and the banner does not say why                               T4
+#   AnotherViewOnceShared the same document, now shared, is another view                                         W1
+#   PendingOnly           only a text not shared yet keeps its view                                              W2
+#   NoDocumentIsTheSame   two read-only texts are taken for one view                                             W3
+#   MenuForgetsTable      after a menu only the text editor gets the keyboard                                    F1
+#   AnswerLeavesKeyboard  her answer takes the button away, and the keyboard with it                             B2
+#   AnswerTakesKeyboard   an answer takes the keyboard from where she went meanwhile                             B3
+#   TableWaitsForClick    a table put on the screen does not take the keyboard                                   G1
+#   TableTakesKeyboard    it takes it from the row she opened it from                                            G2
+#   SessionGoesOn         the session where changes were refused is not started again                            N1
+#   RefusalsRemembered    what was refused is refused again, though its author may write                         N9
+#   HeadsNotAttested      the device whose right is back does not attest its heads again                         N1
+#   RestartsEveryone      a return with nothing refused starts every session again                               N3
+#   MovesUnreturned       Go moves her file though her text did not reach it                                     T7
+#   AsideNotSought        a text typed during the move is not looked for under the new name                      T8
+#   PathIsTheFile         whatever is shared at the path of a record is taken for her file                       T9
+#   OpenPageIsNotJudged   the same, for the file shown on an open page                                           T10
+#   NotHereIsNobodys      a document placed at her path and not here yet is passed over                          T11
+#   FailureUntold         a failure of the disk leaves the question silent                                       T6
+#   QuestionNotAskedAgain the question is not judged again on the file as it is now                              T12
+#   DeletedComesBack      the last keys are forced into a file she deleted outside                               T13
+#   RefusalLogged         an image Go refuses: a log, no word to her                                             T14
+#   NamesHers             the question names her file when the other one changed                                 B4
+#   OnlyEndOfWait         only a refusal at the end of a wait counts                                             N5
+#   LateNewsIsEnough      the device that learns its return last starts nothing again                            N7
+#   ExclusionUnseen       a pass learns that the file shown is excluded, and its view stays editable             T16
+#   StaleViewMoves        her file moves though her view was read on other bytes, perhaps the other file's       T18
+#   AnyAsideWillDo        her text goes to whatever file was set aside before, whatever it holds                 T19
+#   OwedNeverReturned     a text that could not reach her file blocks every later click                          T20
+#   StraysKept            a refusal made before any attestation outlives the return                              X5
+#   SuspensionUnseen      a suspension lifted is no right given back                                             X6
+#   UnheardKept           every later return starts every session over                                           X7
+#   CutOutlivesPeer       a session is started with a peer that left                                             X8
+#   NameNotRestored       a file Go did not move is named to Go where it is not                                  X9
+id = "code-mutants"
+expect = "red"
+red_because = "FM1B4M1 code-mutants: .*fm1b4m1\\.mutants\\.toml absent"
+command = '''set -eu
+mkdir -p .task/fm1b4m1
+timeout -k 10 400 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+TS = {"ReturnAsksNothing": "R1", "PublishesUntyped": "R3", "FirstEditUntold": "R2", "LeftIsForgotten": "R3",
+      "LateKeyDropped": "T1", "MovesThenReturns": "T7", "LastKeyNotWritten": "T3", "LeavesSilently": "T4",
+      "AnotherViewOnceShared": "W1", "PendingOnly": "W2", "NoDocumentIsTheSame": "W3", "MenuForgetsTable": "F1",
+      "AnswerLeavesKeyboard": "B2", "AnswerTakesKeyboard": "B3", "TableWaitsForClick": "G1",
+      "TableTakesKeyboard": "G2", "SessionGoesOn": "N1", "RefusalsRemembered": "N9", "HeadsNotAttested": "N1",
+      "RestartsEveryone": "N3", "MovesUnreturned": "T7", "AsideNotSought": "T8", "PathIsTheFile": "T9",
+      "NotHereIsNobodys": "T11",
+      "OpenPageIsNotJudged": "T10", "FailureUntold": "T6", "QuestionNotAskedAgain": "T12", "DeletedComesBack": "T13",
+      "RefusalLogged": "T14", "NamesHers": "B4", "OnlyEndOfWait": "N5", "LateNewsIsEnough": "N7",
+      "ExclusionUnseen": "T16",
+      "StaleViewMoves": "T18", "AnyAsideWillDo": "T19", "OwedNeverReturned": "T20",
+      "StraysKept": "X5", "SuspensionUnseen": "X6", "UnheardKept": "X7", "CutOutlivesPeer": "X8",
+      "NameNotRestored": "X9"}
+tsp = pathlib.Path("frontend/src/workspace/fm1b4m1.mutants.toml")
+if not tsp.is_file():
+    sys.exit(f"FM1B4M1 code-mutants: {tsp} absent")
+bad = []
+cat = tomllib.loads(tsp.read_text()).get("mutant", [])
+if sorted(m.get("id", "") for m in cat) != sorted(TS):
+    sys.exit(f"FM1B4M1 code-mutants: catalogue ids {sorted(m.get('id', '') for m in cat)}, want {sorted(TS)}")
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+TESTS = ["src/workspace/files.fm1b4m1.test.ts", "src/workspace/workspace.fm1b4m1.test.ts",
+         "src/net/rights-return.fm1b4m1.test.ts", "src/ui/FileBanners.fm1b4m1.test.ts",
+         "src/ui/shell/focusBack.fm1b4m1.test.ts", "src/ui/sheet/Sheet.fm1b4m1.test.ts",
+         "src/workspace/files.fm1b4m1.guards.test.ts", "src/workspace/workspace.fm1b4m1.guards.test.ts",
+         "src/net/rights-return.fm1b4m1.guards.test.ts"]
+with tempfile.TemporaryDirectory(dir=".task/fm1b4m1") as d:
+    base = pathlib.Path(d).resolve()
+    root = base / "frontend"
+    shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns(
+        "node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+    for x in ("node_modules", "packages/protocol/node_modules"):
+        (root / x).symlink_to(pathlib.Path("frontend", x).resolve())
+    for x in ("protocol", "internal", "docs"):
+        (base / x).symlink_to(pathlib.Path(x).resolve())
+    def vitest(names):
+        out = base / "v.json"
+        out.unlink(missing_ok=True)
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "90", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *TESTS, "-t", f"FM1b4m1-({names}) ",
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        ran = sorted((a["status"], a["title"].split(" ")[0]) for t in r["testResults"] for a in t["assertionResults"])
+        return rc, {n: s for s, n in reversed(ran) if s in ("passed", "failed")}  # of one name, a failure wins
+    rc, got = vitest("|".join(sorted(set(TS.values()))))
+    if rc != 0 or any(got.get(f"FM1b4m1-{k}") != "passed" for k in TS.values()):
+        sys.exit(f"FM1B4M1 code-mutants: the control run is not green (exit {rc}, {got})")
+    for m in cat:
+        f = pathlib.Path(str(m.get("file", "")))
+        text = f.read_text() if f.is_file() and f.parts[:2] == ("frontend", "src") else ""
+        if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m.get("anchor")):
+            bad.append(f"{m['id']}: anchor not found once in {f}, or no real replacement")
+            continue
+        copy = base / f
+        copy.write_text(text.replace(m["anchor"], m["replacement"]))
+        rc, got = vitest(TS[m["id"]])
+        copy.write_text(text)
+        if got.get(f"FM1b4m1-{TS[m['id']]}") != "failed":
+            bad.append(f"{m['id']} survived {TS[m['id']]} (exit {rc})")
+        else:
+            print(f"{m['id']} killed by {TS[m['id']]}", flush=True)
+sys.exit(f"FM1B4M1 code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The block's own file (red on the base: the caret, the table's keyboard, the one click), then the existing ones it can
+# break: homonyms and « Prendre la leur » (ed1), the opt-out (fm1a), a file opened (files), the keyboard after a menu
+# (shell, sheet), a role that changes (people), a renamed file that keeps its view (fm1c2a1), a file's publication
+# (fm1a5), a view announced once its file is published (fm1b4j2-place) and what a restart finds (persistence). Chromium.
+id = "e2e"
+expect = "red"
+red_because = "FM1b4m1-E2E-1"
+exclusive = true
+command = '''set -eu
+mkdir -p .task/fm1b4m1
+./scripts/heavy.sh --timeout -k 10 300 mise run e2e:build > .task/fm1b4m1/build.log 2>&1
+(cd frontend && INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 900 \
+  ./node_modules/.bin/playwright test e2e/fm1b4m1.spec.ts e2e/ed1.spec.ts e2e/fm1a.spec.ts e2e/files.spec.ts \
+  e2e/shell.spec.ts e2e/sheet.spec.ts e2e/people.spec.ts e2e/fm1c2a1.spec.ts e2e/fm1a5.spec.ts \
+  e2e/fm1b4j2-place.spec.ts e2e/persistence.spec.ts --workers=1 --retries=0 \
+  --reporter=line) > .task/fm1b4m1/chromium.log 2>&1 || { tail -40 .task/fm1b4m1/chromium.log; exit 1; }'''
+
+[[criteria]]
+# Rule G-2: the block changes spec.md.
+id = "protocol"
+expect = "pass"
+command = '''cd protocol && ../scripts/heavy.sh --timeout -k 10 300 go test -count=1 ./...'''
+
+[[criteria]]
+id = "fe-check"
+expect = "red"
+red_because = "FM1b4m1-R1"
+command = '''timeout -k 10 1000 mise run fe:check'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py FM1b-4m1'''
+
+[[criteria]]
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1b-4m1/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Applied", "## Set aside", "## Verified") if h not in t]
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in t.splitlines()):
+    miss.append("Reviewer: line")
+sys.exit(f"FM1B4M1 simplify-report: {p} lacks {miss}" if miss else 0)
+PY'''

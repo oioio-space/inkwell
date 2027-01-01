@@ -1,0 +1,449 @@
+# FM1b-4m1 code mutants, proposed anchors (criterion code-mutants of gates/FM1b-4m1.toml fixes the ids and their
+# killers). The anchors are those of the prototype; the implementation writes the catalogue at
+# frontend/src/workspace/fm1b4m1.mutants.toml with its own. Each one undoes one rule of docs/protocol/spec.md §4.10.1
+# (FD-4, ED-14) or §9.4 (« Droit rendu »), or of docs/design/spec.md §5.7 (GF-1, GF-2).
+
+[[mutant]]
+id = "ReturnAsksNothing" # R1: her right comes back and nobody asks for the publication
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    for (const o of this.#firstEdits(() => true)) if (typedIn(o)) this.#publishSoon(o);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "PublishesUntyped" # R3: a file only opened is shared when the right returns
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    for (const o of this.#firstEdits(() => true)) if (typedIn(o)) this.#publishSoon(o);
+'''
+replacement = '''
+    for (const o of this.#firstEdits(() => true)) this.#publishSoon(o);
+'''
+
+[[mutant]]
+id = "FirstEditUntold" # R2: the banner reads the outbox only
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    for (const o of this.#firstEdits(() => true)) if (typedIn(o)) paths.add(o.path);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "LeftIsForgotten" # R3: a file she left stops waiting for the right
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (!(this.#o.locked() && typedIn(o))) o.off();
+'''
+replacement = '''
+    o.off();
+    o.live = false;
+'''
+
+[[mutant]]
+id = "LateKeyDropped" # T1: Go refuses the move, and the view she types in closes all the same
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (outcome !== "moved") return { outcome, name };
+'''
+replacement = '''
+      if (outcome !== "moved") {
+        this.#closeWaiting(at, path);
+        return { outcome, name };
+      }
+'''
+
+[[mutant]]
+id = "MovesThenReturns" # T7: Go moves her file first, her keys go back after
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      for (const o of this.#firstEdits(at)) {
+        if (o.ended) continue; // ended while an earlier one went back
+        await this.#backFrom(o);
+        await this.#dropDoc(o.genesis.documentId);
+      }
+      if (await this.#owed(path)) return { outcome: "changed", name: "" };
+      // A view read on other bytes than the file holds would name them for a key typed during the move, and they may
+      // be the ones the other file was founded on: it opens again first.
+      const now = await this.#o.disk.readText(path);
+      const stale = this.#waiting().some((p) => p.path === path && p.read !== now);
+      if (stale) this.#closeWaiting(at);
+      if (stale || found !== told.text) return { outcome: "changed", name: "" };
+      const sum = await sha256(now ?? "");
+      const { outcome, name } = await this.#o.disk.setAside(path, ASIDE_TAG, sum);
+'''
+replacement = '''
+      if (await this.#owed(path)) return { outcome: "changed", name: "" };
+      // A view read on other bytes than the file holds would name them for a key typed during the move, and they may
+      // be the ones the other file was founded on: it opens again first.
+      const now = await this.#o.disk.readText(path);
+      const stale = this.#waiting().some((p) => p.path === path && p.read !== now);
+      if (stale) this.#closeWaiting(at);
+      if (stale || found !== told.text) return { outcome: "changed", name: "" };
+      const sum = await sha256(now ?? "");
+      const { outcome, name } = await this.#o.disk.setAside(path, ASIDE_TAG, sum);
+      for (const o of this.#firstEdits(at)) {
+        if (o.ended) continue; // ended while an earlier one went back
+        await this.#backFrom(o);
+        await this.#dropDoc(o.genesis.documentId);
+      }
+'''
+
+[[mutant]]
+id = "LastKeyNotWritten" # T3: the file is judged before its last key is in it
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    await b?.follower?.projection.flush();
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "LeavesSilently" # T4: the move cannot be done, and the banner does not say why
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (why) return this.#stays(path, why);
+'''
+replacement = '''
+      if (why) return;
+'''
+
+[[mutant]]
+id = "AnotherViewOnceShared" # W1: the same document, now shared, is another view
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+      this.#show(was?.pending ? { ...result, pending: was.pending } : result);
+'''
+replacement = '''
+      this.#show(result);
+'''
+
+[[mutant]]
+id = "PendingOnly" # W2: only a text not shared yet keeps its view
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+    if (
+      result.pending
+        ? result.pending === was?.pending
+        : result.handle && result.handle === was?.handle
+    )
+'''
+replacement = '''
+    if (result.pending && result.pending === was?.pending)
+'''
+
+[[mutant]]
+id = "NoDocumentIsTheSame" # W3: two read-only texts are taken for one view
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+    if (
+      result.pending
+        ? result.pending === was?.pending
+        : result.handle && result.handle === was?.handle
+    )
+'''
+replacement = '''
+    if (result.pending ? result.pending === was?.pending : result.handle === was?.handle)
+'''
+
+[[mutant]]
+id = "MenuForgetsTable" # F1: after a menu only the text editor gets the keyboard
+file = "frontend/src/ui/shell/focusBack.ts"
+anchor = '''
+  if (!overlay || !focusInto(overlay)) focusContent();
+'''
+replacement = '''
+  if ((!overlay || !focusInto(overlay)) && !document.querySelector("[role=grid]")) focusContent();
+'''
+
+[[mutant]]
+id = "AnswerLeavesKeyboard" # B2: her answer takes the button away, and the keyboard with it
+file = "frontend/src/ui/FileBanners.svelte"
+anchor = '''
+    if (document.activeElement === document.body) focusContent();
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "AnswerTakesKeyboard" # B3: an answer takes the keyboard from where she went meanwhile
+file = "frontend/src/ui/FileBanners.svelte"
+anchor = '''
+    if (document.activeElement === document.body) focusContent();
+'''
+replacement = '''
+    focusContent();
+'''
+
+[[mutant]]
+id = "TableWaitsForClick" # G1: a table put on the screen does not take the keyboard
+file = "frontend/src/ui/sheet/Sheet.svelte"
+anchor = '''
+  if (gridHost && document.activeElement === document.body) untrack(focusGrid);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "TableTakesKeyboard" # G2: it takes it from the row she opened it from
+file = "frontend/src/ui/sheet/Sheet.svelte"
+anchor = '''
+  if (gridHost && document.activeElement === document.body) untrack(focusGrid);
+'''
+replacement = '''
+  if (gridHost) untrack(focusGrid);
+'''
+
+[[mutant]]
+id = "SessionGoesOn" # N1: the session where changes were refused is not started again
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+anchor = '''
+    for (const peer of [...again]) if (this.#announced.has(peer)) this.#restart(peer);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "RefusalsRemembered" # N9: what was refused is refused again, though its author may write
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+anchor = '''
+    this.#coverage.regained();
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "HeadsNotAttested" # N1: the device whose right is back does not attest its heads again
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+anchor = '''
+    if (mine) this.#reattest();
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "RestartsEveryone" # N3: a return with nothing refused starts every session again
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+anchor = '''
+    for (const peer of [...again]) if (this.#announced.has(peer)) this.#restart(peer);
+'''
+replacement = '''
+    for (const peer of this.#announced) this.#restart(peer);
+'''
+
+[[mutant]]
+id = "MovesUnreturned" # T7: Go moves her file though her text did not reach it
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (await this.#owed(path)) return { outcome: "changed", name: "" };
+'''
+replacement = '''
+
+'''
+
+[[mutant]]
+id = "AsideNotSought" # T8: a text typed during the move is not looked for under the new name
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      const kept = read && (await this.#aside(read, byPath));
+'''
+replacement = '''
+      const kept = read;
+'''
+
+[[mutant]]
+id = "PathIsTheFile" # T9: whatever is shared at the path of a record is taken for her file
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (b) return to || this.#isOf(b, k) ? { path: b.path, shared: b.handle } : undefined;
+'''
+replacement = '''
+    if (b) return { path: b.path, shared: b.handle };
+'''
+
+[[mutant]]
+id = "OpenPageIsNotJudged" # T10: the same, for the file shown on an open page
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (b) return to || this.#isOf(b, k) ? { path: b.path, shared: b.handle } : undefined;
+'''
+replacement = '''
+    const shown = this.current === k.path;
+    if (b) return to || shown || this.#isOf(b, k) ? { path: b.path, shared: b.handle } : undefined;
+'''
+
+[[mutant]]
+id = "NotHereIsNobodys" # T11: a document placed at her path and not here yet is passed over
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    return awaited ? undefined : { path: k.path };
+'''
+replacement = '''
+    return { path: k.path };
+'''
+
+[[mutant]]
+id = "FailureUntold" # T6: a failure of the disk leaves the question silent
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+        return { outcome: "failed" as const, name: "" };
+'''
+replacement = '''
+        return undefined;
+'''
+
+[[mutant]]
+id = "QuestionNotAskedAgain" # T12: the question is not judged again on the file as it is now
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    this.#asides.set(path, why);
+    this.#o.onChange?.();
+    await this.#reconcile();
+'''
+replacement = '''
+    this.#asides.set(path, why);
+    this.#o.onChange?.();
+'''
+
+[[mutant]]
+id = "DeletedComesBack" # T13: the last keys are forced into a file she deleted outside
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    await b?.follower?.projection.flush();
+'''
+replacement = '''
+    await b?.follower?.projection.flush(true);
+'''
+
+[[mutant]]
+id = "RefusalLogged" # T14: an image Go refuses: a log, no word to her
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      await this.#readBlobState(path);
+      if (isReported(r.reason)) this.#refusedEdits.set(path, r.reason);
+'''
+replacement = '''
+      await this.#readBlobState(path);
+'''
+
+[[mutant]]
+id = "NamesHers" # B4: the question names her file when the other one changed
+file = "frontend/src/ui/FileBanners.svelte"
+anchor = '''
+    : t(`files.aside.${aside.outcome}`, { name: aside.file ?? path });
+'''
+replacement = '''
+    : t(`files.aside.${aside.outcome}`, { name: path });
+'''
+
+[[mutant]]
+id = "OnlyEndOfWait" # N5: only a refusal at the end of a wait counts
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+anchor = '''
+    if (data !== msg.data) this.#cut.add(msg.senderId); // at the end of a wait, or at once, from memory
+'''
+replacement = '''
+    if (final) this.#cut.add(msg.senderId);
+'''
+
+[[mutant]]
+id = "LateNewsIsEnough" # N7: the device that learns its return last starts nothing again
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+anchor = '''
+    const again = mine && this.#unheard ? this.#announced : this.#cut;
+'''
+replacement = '''
+    const again = this.#cut;
+'''
+
+[[mutant]]
+id = "ExclusionUnseen" # T16: a pass learns that the file shown is excluded, and its view stays editable
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    void this.#enqueue(() => this.#unbind((path) => this.#optedOutAt?.has(fold(path)) === true));
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "StaleViewMoves" # T18: the file moves though her view was read on other bytes, which may be the other file's
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      const stale = this.#waiting().some((p) => p.path === path && p.read !== now);
+      if (stale) this.#closeWaiting(at);
+      if (stale || found !== told.text) return { outcome: "changed", name: "" };
+'''
+replacement = '''
+      if (found !== told.text) return { outcome: "changed", name: "" };
+'''
+
+[[mutant]]
+id = "AnyAsideWillDo" # T19: her text goes to whatever file was set aside under that name, whatever it holds
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (f?.optOut && !f.owned && (await this.#textAt(f.path)) === k.read)
+'''
+replacement = '''
+      if (f?.optOut && !f.owned)
+'''
+
+[[mutant]]
+id = "OwedNeverReturned" # T20: a text that could not reach her file blocks every later click
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    for (const { key, kept } of await owed())
+      await this.#replay(key, replayOf(this.#o.projectId, kept));
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "StraysKept" # X5: a refusal made before any attestation outlives the return
+file = "frontend/src/net/coverage.ts"
+anchor = '''
+    for (const d of this.#docs.values()) d.forgive();
+    this.#strays.clear();
+'''
+replacement = '''
+    for (const d of this.#docs.values()) d.forgive();
+'''
+
+[[mutant]]
+id = "SuspensionUnseen" # X6: a suspension lifted is no right given back
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+anchor = '''
+  m !== undefined && m.role !== "reader" && !m.suspended;
+'''
+replacement = '''
+  m !== undefined && m.role !== "reader";
+'''
+
+[[mutant]]
+id = "UnheardKept" # X7: every later return starts every session over
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+anchor = '''
+    if (mine) this.#unheard = false;
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "CutOutlivesPeer" # X8: a session is started with a peer that left
+file = "frontend/src/net/WailsNetworkAdapter.ts"
+anchor = '''
+    this.#cut.delete(peerId);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "NameNotRestored" # X9: a file Go did not move is named to Go where it is not
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (!moved) mine.path = path;
+'''
+replacement = '''
+      if (moved) mine.path = hers.path;
+'''

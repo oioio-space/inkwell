@@ -175,6 +175,12 @@ RevokeRefuses == TRUE
 HistoryOnExpiry == TRUE
 \* Rule H, §16.1: at most one history-request per (peer, document) per 60 s.
 HreqOK(p, d) == hreqWait[p][d] = 0
+\* §9.4 « Droit rendu » (FM1b-4m1): a revoked writer may get its right back; only CoverageHoldRegain turns it on, so
+\* the other configurations keep their state space. Until then B drops the attestations of a revoked signer.
+Regains == FALSE
+RegainsOn == TRUE
+\* §9.4 « Droit rendu »: B restarts its session, so A sends again what B refused, and its attestations.
+RestartsOnRegain == TRUE
 
 CovPart(chg, cv, rv) == {c \in chg : c[1] \notin rv /\ cv[c[1]] >= c[2]}
 
@@ -334,7 +340,8 @@ ReceiveB(p) ==
   /\ ZB' = IF p = Z THEN Tail(ZB) ELSE ZB
   /\ CASE m.t = "att" ->
             \* §6.2 « Garde »: kept, then the document's hold is re-judged in the same step.
-            LET cv == [cov EXCEPT ![m.d] = [s \in Authors |-> Max2(cov[m.d][s], AttK(m.a, s))]] IN
+            LET cv == [cov EXCEPT ![m.d] = [s \in Authors |->
+                         IF Regains /\ s \in revoked THEN cov[m.d][s] ELSE Max2(cov[m.d][s], AttK(m.a, s))]] IN
             /\ cov' = cv
             /\ IF RejudgeOnAttest THEN Settle(held, cv, revoked, wantDue)
                ELSE UNCHANGED <<held, docB, lastDel, wantDue, repaired>>
@@ -449,6 +456,18 @@ Revoke(s) ==
   /\ UNCHANGED <<hVars, aVars, chans, cov, wantN, servedB, tickNext, losses, relays, phantoms, byzWants,
                  expired, ovf>>
 
+\* §9.4 « Droit rendu » (FM1b-4m1): s may write again. What B refused meanwhile is in A's sent_hashes: only a new
+\* session sends it again. The code restarts only with a peer a message of whom it cut; here always (test FM1b4m1-N3).
+Regain(s) ==
+  /\ Regains /\ s \in revoked
+  /\ revoked' = revoked \ {s}
+  /\ IF RestartsOnRegain
+       THEN /\ sentA' = [d \in Docs |-> {}]
+            /\ attSent' = [d \in Docs |-> [x \in Authors |-> 0]]
+       ELSE UNCHANGED <<sentA, attSent>>
+  /\ UNCHANGED <<hVars, docA, nseq, servedA, chans, docB, cov, held, wantDue, wantN, servedB, lastDel, tickNext,
+                 counters, expired, repaired, revRefused, ovf>>
+
 \* The Go side loses an attestation or a want silently (the NI-2 paths), bounded.
 Lose ==
   /\ losses < MaxLoss
@@ -463,7 +482,7 @@ Next ==
   \/ \E p \in Peers, d \in Docs : SendWant(p, d) \/ SendHreq(p, d)
   \/ ReceiveA \/ \E p \in Peers : ReceiveB(p)
   \/ TickA \/ TickB
-  \/ \E s \in Authors : Revoke(s)
+  \/ \E s \in Authors : Revoke(s) \/ Regain(s)
   \/ Lose
 
 \* Edits, relays, losses, Z's frames and revocations are bounded and unfair: the

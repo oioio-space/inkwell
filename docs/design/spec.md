@@ -3433,6 +3433,17 @@ Le Go fournit déjà tout cela (`internal/app/invites.go`).
 - **Modifications hors d'Inkwell :** toast « 3 lignes intégrées depuis le disque · Annuler ».
   Les lignes intégrées restent teintées 12s, ce qui remplace « Voir ». L'annulation durable est
   Ctrl+Z (TO-1). En mode « Demander » : bandeau-question (§5.16).
+- **Un geste sur le fichier ouvert** (menu d'une ligne de Fichiers, bandeau ; bloc FM1b-4m1) ne coûte ni sa place, ni
+  une frappe, ni un clic :
+  - **GF-1** La vue ne quitte l'écran que pour un autre contenu. Rouvrir le document qu'elle modifie déjà (un partage
+    que Go refuse d'arrêter, un fichier devenu partagé entre-temps, un clic sur sa propre ligne) garde l'éditeur ou la
+    grille : curseur, défilement, annulation et composition en cours compris.
+  - **GF-2** Après un menu ou la réponse à un bandeau, le clavier revient dans le contenu montré, **texte ou tableau**,
+    sauf si un panneau superposé le couvre (le focus y reste). Un éditeur ou une grille montés à neuf le prennent si
+    rien ne le tient.
+  - **GF-3** Un clic sur « Garder la version du projet » suffit, même juste après une frappe : il est suivi d'effet,
+    ou le bandeau dit pourquoi, en nommant le fichier en cause (protocole §4.10.1, bandeau d'ED-14). « Garder le
+    mien » de même. Jamais un clic sans suite ni explication.
 - **Zoom du texte** (50–300 %) : Ctrl+= / - / 0, et l'indicateur dans la barre d'état.
 - **Rechercher :** Ctrl+F et Ctrl+H dans le fichier (barre au-dessus de l'éditeur) ;
   Ctrl+Maj+F dans le projet (destination Rechercher du tiroir). Le module existe mais n'est pas

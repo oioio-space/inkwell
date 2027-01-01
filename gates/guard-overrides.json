@@ -5719,6 +5719,11 @@
       "id": "36a1b25093e56306e6f3a401500232030b33c64fcf9f2e971d88ade5b6dbd6b0",
       "reason": "scripts/wc1_native_check_test.py: its complete walk gains the new required case; no test removed (SES1)",
       "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "be1351035f1ace17d0a1f32939cd2313bafccbcb4cbf04ebd1d2a6dbdc231d23",
+      "reason": "scripts/tla-check.sh: one configuration and one mutant of FM1b-4m1 added; none removed (FM1b-4m1)",
+      "decision": "docs/autonomous-decisions.md"
     }
   ]
 }

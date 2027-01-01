@@ -110,7 +110,12 @@ export class SimNet {
         encodeRoles(
           [...this.#sockets.keys()]
             .filter((peer) => !this.#revokedFor(id).get(peer))
-            .map((peer) => ({ peer, role: this.#roles.get(peer) ?? "writer", suspended: false })),
+            .map((peer) => ({
+              peer,
+              // As this device knows it: a right given back reaches one device after the other.
+              role: this.#revokedFor(id).has(peer) ? "reader" : (this.#roles.get(peer) ?? "writer"),
+              suspended: false,
+            })),
         ),
       );
     }
@@ -166,6 +171,16 @@ export class SimNet {
     this.#revokeWrite(peer, by, false);
   }
 
+  /**
+   * An admin, `by`, gives `peer` the right to write back. Everyone `by` is connected to learns it at once, or only
+   * `told`: call it again for the others. What Go refused or dropped meanwhile is not signed again by itself.
+   */
+  promote(peer: string, by: string, told: string[] = this.#component(by)): void {
+    this.setRole(peer, "writer");
+    for (const member of told) this.#revokedFor(member).delete(peer);
+    this.announceMembers();
+  }
+
   /** Go reports that `peer`'s member list is full: it signs no more. */
   seal(peer: string): void {
     this.#sealed.add(peer);
@@ -202,7 +217,8 @@ export class SimNet {
 
   /** Go signs the heads of a writer and gossips them; it refuses anyone else. */
   attest(from: string, h: DocHeads): void {
-    if (this.#roles.get(from) === "reader" || this.#sealed.has(from)) {
+    const reader = this.#roles.get(from) === "reader" || this.#revokedFor(from).has(from);
+    if (reader || this.#sealed.has(from)) {
       this.refused.push(from);
       return;
     }
