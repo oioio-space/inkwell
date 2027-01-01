@@ -74,6 +74,11 @@ class DocCoverage {
     return this.#rejected.has(hash);
   }
 
+  /** Forgets the refusals: the right that was missing came back. */
+  forgive(): void {
+    this.#rejected.clear();
+  }
+
   /** Whether a writer still has attested heads for this document. */
   get attested(): boolean {
     return this.#heads.size > 0;
@@ -265,6 +270,12 @@ export class Coverage {
         this.#counted.delete(name);
       }
     }
+  }
+
+  /** A device may write again (§9.4): what was refused for want of its right is waited for again, once sent again. */
+  regained(): void {
+    for (const d of this.#docs.values()) d.forgive();
+    this.#strays.clear();
   }
 
   /** Forgets what is kept about `peer` (it disconnected: its sync state starts over). */

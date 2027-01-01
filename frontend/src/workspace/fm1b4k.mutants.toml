@@ -61,19 +61,18 @@ replacement = '''
 id = "OptOutLeavesPending" # A7: an excluded file, its document not built, still takes keys
 file = "frontend/src/workspace/files.svelte.ts"
 anchor = '''
-      this.#closeWaiting(covers);
+    this.#closeWaiting(covers);
 '''
-replacement = '''
-'''
+replacement = ""
 
 [[mutant]]
 id = "OptOutShownOnly" # A12: an exclusion ends the first edit shown, not the one still on the screen
 file = "frontend/src/workspace/files.svelte.ts"
 anchor = '''
-      for (const o of this.#firstEdits(covers)) {
+    for (const o of this.#firstEdits(covers)) await this.#giveUp(o);
 '''
 replacement = '''
-      for (const o of this.#firstEdits(covers).filter((x) => x === this.#opened)) {
+    for (const o of this.#firstEdits(covers).filter((x) => x === this.#opened)) await this.#giveUp(o);
 '''
 
 [[mutant]]
@@ -89,19 +88,24 @@ replacement = '''
 id = "AsideDropsTyped" # A8: « Prendre la leur » closes the view and returns nothing
 file = "frontend/src/workspace/files.svelte.ts"
 anchor = '''
-          await this.#returnToFile(done.name, o.handle, o.read, o.genesis);
+    for (const o of this.#firstEdits(at)) await this.#giveUp(o);
 '''
 replacement = '''
+    for (const o of this.#firstEdits(at)) {
+      this.#end(o);
+      o.view?.close();
+      await this.#dropDoc(o.genesis.documentId);
+    }
 '''
 
 [[mutant]]
 id = "TheirsShownOnly" # A13: « Prendre la leur » ends the first edit shown, not the one still on the screen
 file = "frontend/src/workspace/files.svelte.ts"
 anchor = '''
-        for (const o of this.#firstEdits(at)) {
+    for (const o of this.#firstEdits(at)) await this.#giveUp(o);
 '''
 replacement = '''
-        for (const o of this.#firstEdits(at).filter((x) => x === this.#opened)) {
+    for (const o of this.#firstEdits(at).filter((x) => x === this.#opened)) await this.#giveUp(o);
 '''
 
 [[mutant]]
@@ -196,37 +200,37 @@ replacement = '''
 id = "SaidPerRecord" # D5: one banner for each record, not for each file
 file = "frontend/src/workspace/files.svelte.ts"
 anchor = '''
-      for (const path of new Set([...this.#waits.values()].map((k) => this.#waitsAt(k))))
+      for (const path of this.#waitingPaths()) out.push({ kind: "waiting", path });
 '''
 replacement = '''
-      for (const path of [...this.#waits.values()].map((k) => this.#waitsAt(k)))
+      for (const k of this.#waits.values()) out.push({ kind: "waiting", path: (k.to ? this.#shownPath(k.to) : undefined) ?? k.path });
 '''
 
 [[mutant]]
 id = "SaidOldName" # D5: the banner keeps the name the file had
 file = "frontend/src/workspace/files.svelte.ts"
 anchor = '''
-  #waitsAt = (k: Kept) => (k.to ? this.#shownPath(k.to) : undefined);
+      const path = k.to ? this.#shownPath(k.to) : undefined;
 '''
 replacement = '''
-  #waitsAt = (k: Kept) => (k.to && this.#shownPath(k.to) ? k.path : undefined);
+      const path = k.to && this.#shownPath(k.to) ? k.path : undefined;
 '''
 
 [[mutant]]
 id = "SaidOnceRemoved" # D5: the banner promises a file that is gone
 file = "frontend/src/workspace/files.svelte.ts"
 anchor = '''
-  #waitsAt = (k: Kept) => (k.to ? this.#shownPath(k.to) : undefined);
+      const path = k.to ? this.#shownPath(k.to) : undefined;
 '''
 replacement = '''
-  #waitsAt = (k: Kept) => (k.to && this.#shownPath(k.to)) || k.path;
+      const path = (k.to && this.#shownPath(k.to)) || k.path;
 '''
 
 [[mutant]]
 id = "Remounts" # W1: the same pending text shown again is another view
 file = "frontend/src/workspace/workspace.svelte.ts"
 anchor = '''
-    if (!result.pending || result.pending !== this.opened?.pending) this.viewId++;
+    if (!same) this.viewId++;
 '''
 replacement = '''
     this.viewId++;

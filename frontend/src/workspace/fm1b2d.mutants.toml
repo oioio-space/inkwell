@@ -69,8 +69,12 @@ replacement = "const life = this.#life(60_000, () => {\n      this.#undo = undef
 [[mutant]]
 id = "refusedquiet"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "if (isReported(r.reason)) this.#refusedEdits.set(path, r.reason);"
-replacement = "if (isReported(r.reason)) void 0;"
+anchor = '''
+if (isReported(r.reason)) this.#refusedEdits.set(path, r.reason);
+      else'''
+replacement = '''
+if (isReported(r.reason)) void 0;
+      else'''
 
 # BN-11: the adapter drops the base of an « edited » state
 [[mutant]]

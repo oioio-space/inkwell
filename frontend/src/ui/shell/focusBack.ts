@@ -4,7 +4,7 @@
  * open overlay, and to the text only when none is open. Opening a file still focuses the text (`session.focus()`),
  * which closes the overlay on purpose.
  */
-import { session } from "../editorSession.svelte";
+import { focusContent } from "../focusContent";
 
 const CONTROLS =
   'button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
@@ -21,5 +21,5 @@ export function focusInto(side: HTMLElement): boolean {
 /** Gives the focus back after a menu or a dialog: into the open overlay, else to the text. */
 export function focusBack(): void {
   const overlay = document.querySelector<HTMLElement>("aside.overlay");
-  if (!overlay || !focusInto(overlay)) session.focus();
+  if (!overlay || !focusInto(overlay)) focusContent();
 }

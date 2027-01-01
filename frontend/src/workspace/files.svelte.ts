@@ -48,6 +48,7 @@ import {
   ownLostContents,
   type Placed,
   referencedOf,
+  suffixedName,
   writeContent,
   writeNodes,
 } from "../store/fileIndex";
@@ -275,7 +276,12 @@ const SAVE_WINDOW_MS = 150;
 export const MAX_FILE_CHARS = 8 * 1024 * 1024;
 
 /** Why « Prendre la leur » did not move her file aside (`failed`: an error), and the name Go answered. */
-export type AsideAnswer = { outcome: Exclude<AsideOutcome, "moved"> | "failed"; name: string };
+export type AsideAnswer = {
+  outcome: Exclude<AsideOutcome, "moved"> | "failed";
+  name: string;
+  /** The file found changed or not written, hers or the other one; hers when absent. */
+  file?: string;
+};
 
 /** What the person is told about one file, as a banner (never a toast: ED-14, ED-17). */
 export type FileBanner =
@@ -359,7 +365,7 @@ export interface FileDocsOptions {
   admitted: AdmittedSet;
   /** ED-11: true while this device may not change anything (reader, suspended, removed, sealed). */
   locked: () => boolean;
-  /** Whether {@link locked} says her rights, and not only that they are not known yet (true when absent). */
+  /** Whether {@link locked} says her rights: not that they are unknown, nor that the page is going (true when absent). */
   rightsKnown?: () => boolean;
   /** Saving waits for Ctrl+S (ED-10). */
   manual: () => boolean;
@@ -438,8 +444,7 @@ interface Opened {
   /** The disk text the document last agreed with, and where. */
   read: string;
   point: string;
-  /** `aside` while Go moves her file away (« Prendre la leur »): no keystroke publishes it. */
-  stage: "idle" | "claim" | "node" | "aside";
+  stage: "idle" | "claim" | "node";
   /** The view it was built for, whose waiting keystrokes land in it next. */
   view: PendingText<FileDoc> | undefined;
   /** Whether a change of its document publishes it: from {@link on} to {@link off}, shown or not. */
@@ -606,6 +611,8 @@ const nodeIdOf = (id: string): string => documentOf(`automerge:${id}`)?.nodeId ?
 
 /** ED-14: the tag of the name Go gives her file set aside, « notes (ma version).md ». */
 const ASIDE_TAG = "ma version";
+/** The names Go tries for it (internal/project maxAsideNames). */
+const ASIDE_NAMES = 99;
 
 /**
  * BN-11: the replacement just published from her file, which « Annuler » takes back; with `restored`, BN-13: the
@@ -1158,8 +1165,7 @@ export class FileDocs {
       if (at !== undefined && at !== path) out.push({ kind: "elsewhere", path, at });
     }
     if (this.#o.locked() && (this.#o.rightsKnown?.() ?? true))
-      for (const path of new Set([...this.#waits.values()].map((k) => this.#waitsAt(k))))
-        if (path !== undefined) out.push({ kind: "waiting", path });
+      for (const path of this.#waitingPaths()) out.push({ kind: "waiting", path });
     for (const path of this.#invalid) out.push({ kind: "invalid", path });
     for (const path of this.#unnamed) out.push({ kind: "unnamed", path });
     // FD-8, item 8: a file whose node G grew past ED-13's target after it was published is listed too.
@@ -1180,8 +1186,21 @@ export class FileDocs {
 
   /** FD-4: the records of the outbox that wait for the right to write, by key. */
   #waits = new Map<string, Kept>();
-  /** The file the text of `k` will join; undefined once G places its document nowhere: nothing is promised then. */
-  #waitsAt = (k: Kept) => (k.to ? this.#shownPath(k.to) : undefined);
+  /**
+   * FD-4: the files whose text waits for the right to write, each once: a return's record (none once G places its
+   * document nowhere: nothing is promised then), a first edit's document, and the keys a view still holds while its
+   * document is not built.
+   */
+  #waitingPaths(): Set<string> {
+    const paths = new Set<string>();
+    for (const k of this.#waits.values()) {
+      const path = k.to ? this.#shownPath(k.to) : undefined;
+      if (path !== undefined) paths.add(path);
+    }
+    for (const o of this.#firstEdits(() => true)) if (typedIn(o)) paths.add(o.path);
+    for (const p of this.#waiting()) if (p.pt.waiting > 0) paths.add(p.path);
+    return paths;
+  }
 
   /** Where the document `id` is shown here, else the name G gives it. */
   #shownPath(id: string): string | undefined {
@@ -1330,12 +1349,7 @@ export class FileDocs {
     // FD-6: a file opted out on this device is never bound to a document, not even an unpublished
     // one: its view reads the disk, read-only. Privacy is structural: at the same bytes its genesis's
     // document is a peer's node's (ED-1), and a keystroke in it would leave with it (FD-11).
-    if (this.#optedOutAt?.has(fold(path))) {
-      const at = (p: string) => p === path;
-      for (const o of this.#firstEdits(at)) void this.#enqueue(() => this.#abandon(o));
-      this.#closeWaiting(at);
-      return { path, text, readOnly: true, optedOut: true };
-    }
+    if (this.#optedOutAt?.has(fold(path))) return { path, text, readOnly: true, optedOut: true };
     // The opened file again: the same view, unless the disk changed and nothing was typed in it.
     const o = this.#opened;
     if (o?.path === path && (o.read === text || typedIn(o))) {
@@ -1581,6 +1595,16 @@ export class FileDocs {
       if (covers(p.path)) this.#keepTyped(to ?? p.path, p.read, () => p.pt, p.id);
   }
 
+  /**
+   * FD-6, FD-11: no file under `covers` keeps a document nobody shares. What she typed there goes back to her file, and
+   * the view of the one shown opens again, on what the file is now.
+   */
+  async #unbind(covers: (path: string) => boolean): Promise<void> {
+    // In the queue, so no publication is under way here; one queued after finds its view gone.
+    for (const o of this.#firstEdits(covers)) await this.#giveUp(o);
+    this.#closeWaiting(covers);
+  }
+
   /** The first edits under `covers` that did not end: the one shown, and those a view that left may still hold. */
   #firstEdits(covers: (path: string) => boolean): Opened[] {
     return [...(this.#opened ? [this.#opened] : []), ...this.#released].filter((o) =>
@@ -1753,12 +1777,7 @@ export class FileDocs {
     await this.#mark(genesis.documentId);
     const handle = await openGenesis<FileDoc>(this.#o.repo, genesis, this.#o.storage);
     this.#o.onSeeded?.(handle.documentId, base);
-    const onChange = () => {
-      if (!this.#o.locked() && opened.stage === "idle" && opened.live) {
-        opened.stage = "claim";
-        void this.#enqueue(() => this.#publish(opened));
-      }
-    };
+    const onChange = () => this.#publishSoon(opened);
     const opened: Opened = {
       path,
       genesis,
@@ -1791,6 +1810,13 @@ export class FileDocs {
     return { handle, base };
   }
 
+  /** Asks for the publication of the first edit `o`, unless one is asked already or this device may not write. */
+  #publishSoon(o: Opened): void {
+    if (this.#o.locked() || o.stage !== "idle" || !o.live) return;
+    o.stage = "claim";
+    void this.#enqueue(() => this.#publish(o));
+  }
+
   /**
    * Closes the view of the unpublished file: nothing of it was shared, and its document leaves the
    * repo at the next {@link release} (it is imported again, from the disk, if the file reopens).
@@ -1799,7 +1825,8 @@ export class FileDocs {
     const o = this.#opened;
     this.#opened = undefined;
     if (!o) return;
-    o.off();
+    // What waits for the right to write waits on, its view left or not (FD-4).
+    if (!(this.#o.locked() && typedIn(o))) o.off();
     this.#released.push(o);
   }
 
@@ -1853,14 +1880,49 @@ export class FileDocs {
   /**
    * FD-4: where the return of `k` goes. To its document once it names one G holds, wherever its file is now (`path` ""
    * when it has none here), never to another file at its old path; else to the file at its path, or to the document of
-   * that file if it is shared. Undefined: the document it names is not here, so the record waits.
+   * that file if it is shared ({@link #isOf}). Undefined: the record waits, for the document it names is not here, or
+   * the one at its path is another file's, or not here yet either.
    */
-  #aimOf(k: Kept): { path: string; shared?: DocHandle<FileDoc> } | undefined {
-    const landed = k.landed?.id ?? "";
-    const to = k.to ?? (this.#standings(this.#index?.doc()).named.has(landed) ? landed : undefined);
+  async #aimOf(k: Kept): Promise<{ path: string; shared?: DocHandle<FileDoc> } | undefined> {
+    const to = this.#docOf(k);
     const b = [...this.#bound.values()].find((x) => (to ? idOf(x.url) === to : x.path === k.path));
-    if (b) return { path: b.path, shared: b.handle };
-    return to ? undefined : { path: k.path };
+    if (b) return to || this.#isOf(b, k) ? { path: b.path, shared: b.handle } : undefined;
+    if (to) return undefined;
+    // Inkwell's file, of a document placed there and not here yet: whose it is is judged then.
+    const awaited = this.#placed.has(k.path) && (await this.#o.disk.owned(k.path));
+    return awaited ? undefined : { path: k.path };
+  }
+
+  /** FD-4: the document the record `k` names, if it is one of G or a return named it. */
+  #docOf(k: Kept): string | undefined {
+    const landed = k.landed?.id ?? "";
+    return k.to ?? (this.#standings(this.#index?.doc()).named.has(landed) ? landed : undefined);
+  }
+
+  /**
+   * FD-4, the one judge: whether the document `b`, shared at the path of `k`, is the file she typed in. It is when it was
+   * founded at that path, on the very bytes she typed on (ED-15) or by this device, which shares there the file she
+   * has. Any other took a name her file left: what she typed is hers alone, and never goes to it.
+   */
+  #isOf(b: Bound, k: Kept): boolean {
+    const doc = b.handle.doc() as A.Doc<FileDoc> | undefined;
+    const founded = doc && genesisTextOf(this.#o.projectId, k.path, doc, idOf(b.url));
+    return founded !== undefined && (founded === k.read || this.#isMine(b.nodeId));
+  }
+
+  /**
+   * ED-14: the record `k` under the name of her file now, when Go set it aside and the page went before the answer: of
+   * the names Go gives, the private file that holds the bytes she typed on. Any other record is given as it is.
+   */
+  async #underAsideName(k: Kept, files: ReadonlyMap<string, ProjectFile>): Promise<Kept> {
+    const here = files.get(k.path);
+    if ((here && !here.owned) || this.#docOf(k) || (await this.#aimOf(k))?.shared) return k;
+    for (let n = 1; n <= ASIDE_NAMES; n++) {
+      const f = files.get(suffixedName(k.path, ASIDE_TAG, n));
+      if (f?.optOut && !f.owned && (await this.#textAt(f.path)) === k.read)
+        return { ...k, path: f.path };
+    }
+    return k;
   }
 
   /** Whether a view shows the file `path`, not shared: one, or one just left, is on it or will be. */
@@ -2178,7 +2240,7 @@ export class FileDocs {
     for (let attempt = 0; attempt < 4; attempt++) {
       // The file is a shared document's by now: what she typed goes to that document, which its projection writes. Go
       // records what a return writes as Inkwell's own, so the document would write over it.
-      const aim = this.#aimOf(r.kept);
+      const aim = await this.#aimOf(r.kept);
       const shared = aim?.shared;
       // This device may not write in it (ED-11: its rights not known yet, a reader, or lost since the file was read).
       const its = shared && !this.#o.locked() ? textOf(shared.doc()) : undefined;
@@ -2251,10 +2313,16 @@ export class FileDocs {
    */
   async #abandon(o: Opened): Promise<void> {
     if (o.ended) return;
-    await this.#backFrom(o);
-    await this.#dropDoc(o.genesis.documentId);
+    await this.#giveUp(o);
     this.#o.onChange?.();
     if (this.current === o.path) this.#o.onReopen?.(o.path);
+  }
+
+  /** FD-4: {@link #backFrom}, then the document of `o` leaves. Nothing for one ended meanwhile. */
+  async #giveUp(o: Opened): Promise<void> {
+    if (o.ended) return;
+    await this.#backFrom(o);
+    await this.#dropDoc(o.genesis.documentId);
   }
 
   /** FD-4: the view leaves the document of `o`, then the keystrokes that document holds go back to her file. */
@@ -2939,14 +3007,20 @@ export class FileDocs {
   async #replayKept(storage: FileStorage, byPath: ReadonlyMap<string, ProjectFile>): Promise<void> {
     const left: { key: string[]; kept: Kept }[] = [];
     for (const { key, data } of await storage.loadRange([KEPT]).catch(() => [])) {
-      const kept = keptOf(data);
-      const aim = kept && this.#aimOf(kept);
+      const read = keptOf(data);
+      const kept = read && (await this.#underAsideName(read, byPath));
+      const aim = kept && (await this.#aimOf(kept));
       if (kept && !aim) this.#keptLeft = true;
       if (!aim || (!aim.shared && !byPath.has(aim.path))) continue;
       if (aim.path && (await this.#o.disk.readText(aim.path)) === kept.text)
         await storage.removeRange(key);
       else left.push({ key, kept });
     }
+    await this.#replayAll(left);
+  }
+
+  /** Each record of the outbox in `left` goes back to its file, one after the other ({@link #replay}). */
+  async #replayAll(left: readonly { key: string[]; kept: Kept }[]): Promise<void> {
     for (const { key, kept } of left) await this.#replay(key, replayOf(this.#o.projectId, kept));
   }
 
@@ -2969,7 +3043,7 @@ export class FileDocs {
    */
   async #replay(key: string[], r: Replay): Promise<void> {
     const { path } = r.kept;
-    const aim = this.#aimOf(r.kept);
+    const aim = await this.#aimOf(r.kept);
     if (aim && !aim.shared) {
       // A publication of that file was cut short: what Go claimed is the text it had then, and once attested its document
       // would write over a return. A node has it: the record waits for that document (a later pass, {@link #keptLeft}).
@@ -3205,6 +3279,9 @@ export class FileDocs {
   async #listOptOuts(): Promise<ProjectFile[]> {
     const listing = await this.#o.disk.listFiles();
     this.#optedOutAt = new Set(listing.filter((f) => f.optOut).map((f) => fold(f.path)));
+    // FD-6: a file not shared may be shown, or typed in, since before these rules were read. After the queue: a
+    // publication under way there is refused by Go first.
+    void this.#enqueue(() => this.#unbind((path) => this.#optedOutAt?.has(fold(path)) === true));
     return listing;
   }
 
@@ -3230,12 +3307,7 @@ export class FileDocs {
           return;
         }
       }
-      for (const o of this.#firstEdits(covers)) {
-        if (o.ended || o.stage !== "idle") continue; // ended while an earlier one went back
-        await this.#backFrom(o);
-        await this.#dropDoc(o.genesis.documentId);
-      }
-      this.#closeWaiting(covers);
+      await this.#unbind(covers);
       try {
         await this.#o.disk.setOptOut(path, true, folder);
       } catch (err) {
@@ -3370,8 +3442,7 @@ export class FileDocs {
     // placement below adopts it in place (ED-15) or keeps her file (ED-14). Before admission AH-2
     // drops every frame of it, so a change then was her own first edit.
     const o = this.#opened;
-    const followed =
-      o && o.stage !== "aside" && this.isFileDocument(o.genesis.documentId) ? o : undefined;
+    const followed = o && this.isFileDocument(o.genesis.documentId) ? o : undefined;
     // So does one whose view left before it was published.
     const late = this.#released.filter((x) => x.live && this.isFileDocument(x.genesis.documentId));
     for (const x of followed ? [followed, ...late] : late) {
@@ -4201,6 +4272,8 @@ export class FileDocs {
     for (const d of this.#diverged.values()) if (d.kept) d.canShare = !this.#o.locked();
     // BN-11: a reader promoted publishes the edit she held, a writer demoted holds it.
     for (const path of this.#readerHeld) void this.#enqueue(() => this.#readBlobState(path));
+    // FD-4 « Attente »: what she typed in a file not shared yet leaves now, without another key.
+    for (const o of this.#firstEdits(() => true)) if (typedIn(o)) this.#publishSoon(o);
     this.#o.onChange?.();
   }
 
@@ -4219,8 +4292,17 @@ export class FileDocs {
    * bytes replace the node's `content` ({@link #keepMineBlob}).
    */
   keepMine(path: string): Promise<void> {
-    if (this.#held.has(path)) return this.#enqueue(() => this.#keepMineBlob(path));
+    if (this.#held.has(path))
+      return this.#enqueue(() =>
+        this.#keepMineBlob(path).catch((err: unknown) => {
+          // GF-3: the question stays, and says that her answer had no effect.
+          this.#asides.set(path, { outcome: "failed", name: "" });
+          this.#o.onChange?.();
+          throw err;
+        }),
+      );
     this.#homonyms.delete(path);
+    this.#asides.delete(path); // the reason of the answer it replaces: asked again, it is not said
     this.#o.onChange?.();
     return Promise.resolve();
   }
@@ -4237,7 +4319,11 @@ export class FileDocs {
     if (!index || !node || this.#stopped) return;
     const r = await this.#o.disk.putBlob(path, node.id);
     if (!r.ok) {
-      console.warn("files: her file was not taken for the node:", path, r.reason);
+      // GF-3: what Go refuses for good is said as for any file it does not share (FD-8); else the file changed.
+      if (!isReported(r.reason)) this.#asides.set(path, { outcome: "changed", name: "" });
+      await this.#readBlobState(path);
+      if (isReported(r.reason)) this.#refusedEdits.set(path, r.reason);
+      this.#o.onChange?.();
       return;
     }
     const content = blobContentString({ hash: toHex(r.hash), size: r.size });
@@ -4344,64 +4430,116 @@ export class FileDocs {
     if (this.#held.has(path)) return this.#enqueue(() => this.#takeTheirsBlob(path));
     return this.#enqueue(async () => {
       const told = this.#homonyms.get(path);
-      if (told === undefined) return;
-      const mine = [...this.#bound.values()].find((b) => b.path === path);
-      if (mine) {
-        // Her published document moves to its own suffixed name first, then the winner takes the
-        // path: only while both files are what Inkwell wrote (model `SwapOK`).
-        const winner = [...this.#bound.values()].find((b) => b.path === told.theirs);
-        const [here, there] = await Promise.all([
-          this.#o.disk.readText(path),
-          this.#o.disk.readText(told.theirs),
-        ]);
-        if (here !== textOf(mine.handle.doc()) || there !== textOf(winner?.handle.doc())) return;
-        const hers = this.#materialize(this.#index?.doc()).find((p) => p.url === mine.url);
-        if (!hers || hers.refused || hers.path === told.theirs) return;
-        mine.path = hers.path;
-        await this.#sendTree();
-        // Go's move is the fact: her file left the path and is at its new one.
-        const on = await this.#o.disk.listPaths();
-        if (on.includes(path) || !on.includes(hers.path)) {
-          mine.path = path; // Go kept it where it was: changed meanwhile
-          await this.#sendTree();
-          return;
-        }
-      } else {
-        // Her file was never adopted: Go moves it aside, unshared, under a local name, if it is
-        // still what she had when the banner was raised. Her view of it publishes nothing meanwhile.
-        if (told.text === undefined) return;
-        const at = (p: string) => p === path;
-        const hers = this.#firstEdits(at);
-        for (const o of hers) o.stage = "aside";
-        const sum = await sha256(told.text);
-        const done = await this.#o.disk
-          .setAside(path, ASIDE_TAG, sum)
-          .catch(() => ({ outcome: "failed" as const, name: "" }))
-          .finally(() => {
-            for (const o of hers) if (o.stage === "aside") o.stage = "idle";
-          });
-        if (done.outcome !== "moved") {
-          // Go did not move it: nothing changes, and the banner says why (never only a log).
-          this.#asides.set(path, { outcome: done.outcome, name: done.name });
-          this.#o.onChange?.();
-          return;
-        }
-        // Each view of it closes with the move, shown or not: no keystroke into one can start a publication.
-        for (const o of this.#firstEdits(at)) {
-          if (o.ended) continue; // ended while an earlier one went back
-          this.#end(o);
-          o.view?.close();
-          await this.#returnToFile(done.name, o.handle, o.read, o.genesis);
-          await this.#dropDoc(o.genesis.documentId);
-        }
-        this.#closeWaiting(at, done.name);
-        this.#markMoved(done.name, path);
-      }
+      if (told === undefined) return; // no question any more
+      const why = await this.#leave(path, told).catch((err: unknown) => {
+        console.warn("files: her file not moved:", err instanceof Error ? err.name : "failed");
+        return { outcome: "failed" as const, name: "" };
+      });
+      if (why) return this.#stays(path, why);
       this.#asides.delete(path);
       this.#homonyms.delete(path);
       await this.#reconcile();
       if (this.current === path) this.#o.onReopen?.(path);
     });
+  }
+
+  /**
+   * ED-14: her file leaves `path` for the document that won the name. Gives why it did not: the one way out without a
+   * move, which the banner says (GF-3); a failure is told too.
+   */
+  #leave(path: string, told: { theirs: string; text?: string }): Promise<AsideAnswer | undefined> {
+    const mine = [...this.#bound.values()].find((b) => b.path === path);
+    return mine ? this.#leaveShared(mine, told.theirs) : this.#leaveUnshared(path, told.text);
+  }
+
+  /**
+   * Her published document moves to its own suffixed name first, then the winner takes the path: only while both
+   * files are what Inkwell wrote (model `SwapOK`).
+   */
+  async #leaveShared(mine: Bound, theirs: string): Promise<AsideAnswer | undefined> {
+    const path = mine.path;
+    const winner = [...this.#bound.values()].find((b) => b.path === theirs);
+    const not = (await this.#projectNow(mine, path)) ?? (await this.#projectNow(winner, theirs));
+    if (not) return not;
+    const hers = this.#materialize(this.#index?.doc()).find((p) => p.url === mine.url);
+    if (!hers || hers.refused || hers.path === theirs) return { outcome: "failed", name: "" };
+    mine.path = hers.path;
+    let moved = false;
+    try {
+      await this.#sendTree();
+      // Go's move is the fact: her file left the path and is at its new one.
+      const on = await this.#o.disk.listPaths();
+      moved = !on.includes(path) && on.includes(hers.path);
+    } finally {
+      if (!moved) mine.path = path;
+    }
+    if (moved) return undefined;
+    await this.#sendTree(); // Go kept it where it was: changed meanwhile
+    return { outcome: "changed", name: "" };
+  }
+
+  /**
+   * Her file was never adopted: Go moves it aside, unshared, under a local name, if it is still what she had when the
+   * question was asked (`asked`).
+   */
+  async #leaveUnshared(path: string, asked: string | undefined): Promise<AsideAnswer | undefined> {
+    if (asked === undefined) return { outcome: "failed", name: "" }; // not text: it never moves this way
+    const found = await this.#o.disk.readText(path);
+    if (found === undefined) return { outcome: "changed", name: "" };
+    const at = (p: string) => p === path;
+    // FD-4: what she typed is in her file before Go moves it. A stop right after the move finds it whole under its new
+    // name, and no document left whose path is the other file's by then.
+    for (const o of this.#firstEdits(at)) await this.#giveUp(o);
+    if (await this.#returnOwed(path)) return { outcome: "changed", name: "" };
+    // A view read on other bytes than the file holds would name them for a key typed during the move, and they may be
+    // the ones the other file was founded on: it opens again first.
+    const now = await this.#o.disk.readText(path);
+    const stale = this.#waiting().some((p) => p.path === path && p.read !== now);
+    if (stale) this.#closeWaiting(at);
+    if (stale || found !== asked) return { outcome: "changed", name: "" };
+    const { outcome, name } = await this.#o.disk.setAside(path, ASIDE_TAG, await sha256(now ?? ""));
+    // Go did not move it: the banner says why, and what she typed meanwhile is published as any first edit.
+    if (outcome !== "moved") return { outcome, name };
+    // Each view of it closes with the move, shown or not: no keystroke into one can start a publication.
+    this.#closeWaiting(at, name);
+    this.#markMoved(name, path);
+    return undefined;
+  }
+
+  /** FD-4: text of the outbox owed to her file at `path` goes to it now; says whether some still does not reach it. */
+  async #returnOwed(path: string): Promise<boolean> {
+    const owed = async () => {
+      const left: { key: string[]; kept: Kept }[] = [];
+      for (const { key, data } of (await this.#o.storage?.loadRange([KEPT])) ?? []) {
+        const kept = this.#safety.has(key[2] ?? "") ? undefined : keptOf(data);
+        const aim = kept && (await this.#aimOf(kept));
+        if (kept && aim && !aim.shared && aim.path === path) left.push({ key, kept });
+      }
+      return left;
+    };
+    await this.#replayAll(await owed());
+    return (await owed()).length > 0;
+  }
+
+  /**
+   * ED-14: writes the last keys of `b` to its file at `path` now, whatever the save setting: they are never a reason to
+   * ignore her answer. A file deleted outside waits for her decision: it does not come back this way. Gives why the file
+   * is not its document's text all the same: changed outside, or not written.
+   */
+  async #projectNow(b: Bound | undefined, path: string): Promise<AsideAnswer | undefined> {
+    const known = b?.follower?.projection.holds();
+    await b?.follower?.projection.flush();
+    const written = textOf(b?.handle.doc()); // a key that comes while the file is read leaves with the next write
+    const here = await this.#o.disk.readText(path);
+    if (here !== undefined && here === written) return undefined;
+    return { outcome: here === known ? "failed" : "changed", name: "", file: path };
+  }
+
+  /** ED-14: her file keeps `path`; its banner says why, and is judged again on what the file holds now. */
+  async #stays(path: string, why: AsideAnswer): Promise<void> {
+    this.#asides.set(path, why);
+    this.#o.onChange?.();
+    await this.#reconcile();
   }
 
   /** The save settings changed: every file follows them. */

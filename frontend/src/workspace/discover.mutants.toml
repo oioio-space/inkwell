@@ -54,15 +54,22 @@ replacement = "if (false) {"
 [[mutant]]
 id = "keepdoc"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "        await this.#dropDoc(o.genesis.documentId);\n      }\n      this.#closeWaiting(covers"
-replacement = "      }\n      this.#closeWaiting(covers"
+anchor = '''
+    await this.#backFrom(o);
+    await this.#dropDoc(o.genesis.documentId);
+  }
+'''
+replacement = '''
+    await this.#backFrom(o);
+  }
+'''
 
 # an opted-out file's view is bound to a document, editable
 [[mutant]]
 id = "viewdoc"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "if (this.#optedOutAt?.has(fold(path))) {"
-replacement = "if (false) {"
+anchor = "if (this.#optedOutAt?.has(fold(path))) return { path"
+replacement = "if (false) return { path"
 
 # back to her file writes the document's text without merging the disk
 [[mutant]]

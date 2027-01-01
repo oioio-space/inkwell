@@ -1,9 +1,11 @@
 <script lang="ts">
+import { tick } from "svelte";
 import { t } from "../i18n";
 import type { AsideAnswer, FileBanner } from "../workspace/files.svelte";
 import { readOnlyText } from "../workspace/readOnly";
 import { workspace } from "../workspace/workspace.svelte";
 import { type Posted, useBanners } from "./banners/banners.svelte";
+import { focusContent } from "./focusContent";
 import { resync } from "./resync";
 
 /** How many files the banner names before « … »: the rest is in Fichiers. */
@@ -17,6 +19,9 @@ async function run(action: () => Promise<void> | void) {
     await action();
   } finally {
     busy = false;
+    await tick();
+    // GF-2: her answer took the button away: the keyboard is in the text or the table again.
+    if (document.activeElement === document.body) focusContent();
   }
 }
 
@@ -48,7 +53,7 @@ function asideText(path: string, aside: AsideAnswer | undefined): string {
   if (!aside) return "";
   return aside.outcome === "taken"
     ? t("files.aside.taken", { aside: aside.name })
-    : t(`files.aside.${aside.outcome}`, { name: path });
+    : t(`files.aside.${aside.outcome}`, { name: aside.file ?? path });
 }
 
 function question(

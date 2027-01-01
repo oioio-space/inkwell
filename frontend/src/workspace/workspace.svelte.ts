@@ -44,7 +44,7 @@ import {
   SyncDisplay,
   sendingCount,
 } from "../net/syncIndicator";
-import { type SocketLike, WailsNetworkAdapter } from "../net/WailsNetworkAdapter";
+import { mayWrite, type SocketLike, WailsNetworkAdapter } from "../net/WailsNetworkAdapter";
 import { markDocBuilt, markStep, OPEN_STEPS } from "../perf/openMarks";
 import { type LeaveKind, markLeave } from "../restart/mark";
 import type { ExternalSync, Notice } from "../store/externalSync";
@@ -379,7 +379,8 @@ class Workspace {
 
   /**
    * What `rightsKnown` and `locked` are read from changed: FileDocs judges her rights again (the banner of a text that
-   * waits for them, FD-4). The roles event says it too; these two change apart from it.
+   * waits for them, and the publication of it, FD-4). The roles event says it too; the standing, the sealed list and a
+   * close or a project change given up change apart from it.
    */
   #rightsMoved(): void {
     this.#fileDocs?.rightsChanged();
@@ -569,9 +570,14 @@ class Workspace {
     }
     this.current = path;
     this.#node = node;
-    // The very view shown already (a first edit came back to its file, FD-4): it stays, caret and all.
-    if (!result.pending || result.pending !== this.opened?.pending) this.viewId++;
-    this.#show(result);
+    // GF-1: the very text shown already (a first edit came back to its file, or was shared meanwhile) keeps its view.
+    const was = this.opened;
+    const same = result.pending
+      ? result.pending === was?.pending
+      : result.handle !== undefined && result.handle === was?.handle;
+    if (!same) this.viewId++;
+    // The editor mounted on her pending text stays bound to it.
+    this.#show(same && was?.pending ? { ...result, pending: was.pending } : result);
     this.#version = version;
     this.#size.follow(this.file.handle);
     const big = this.#bigs.get(path);
@@ -829,6 +835,7 @@ class Workspace {
     this.leaving = true;
     if (!nativeApproval && !(await this.flushBeforeRestart())) {
       this.leaving = false;
+      this.#rightsMoved(); // what her right was thought gone for is shared now (FD-4)
       notice.showLive(() => t("change.flushFailed"), "alert");
       return false;
     }
@@ -953,6 +960,7 @@ class Workspace {
     document.body.inert = false;
     this.#closeFocus?.focus();
     this.#closeFocus = undefined;
+    this.#rightsMoved();
   }
 
   async stop(): Promise<void> {
@@ -1428,7 +1436,8 @@ class Workspace {
       onSeeded: (id, heads) => this.#journal?.known(id, heads),
       admitted: this.#admitted,
       locked: () => this.locked,
-      rightsKnown: () => this.rightsKnown,
+      // A close or a project change locks the files for a moment and takes no right from her.
+      rightsKnown: () => this.rightsKnown && !this.closing && !this.leaving,
       manual: () => settings.saveMode === "manual",
       saveDelayMs: () => settings.saveDelay * 1000,
       policy: () => settings.externalPolicy,
@@ -1720,8 +1729,7 @@ class Workspace {
    */
   canPilot(peer: string): boolean {
     void this.rolesVersion;
-    const member = this.#adapter?.roleOf(peer);
-    return member !== undefined && member.role !== "reader" && !member.suspended;
+    return mayWrite(this.#adapter?.roleOf(peer));
   }
 
   /**

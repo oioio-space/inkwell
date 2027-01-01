@@ -300,6 +300,12 @@ function chooseDelimiter(delimiter: Delimiter) {
 
 const focusGrid = () => gridHost?.querySelector<HTMLElement>('[role="grid"]')?.focus();
 
+// GF-2: as the text editor (editor/setup.ts), a table put in place of what she had takes the keyboard if nothing holds
+// it. A file opened with Space keeps it on its row.
+$effect(() => {
+  if (gridHost && document.activeElement === document.body) untrack(focusGrid);
+});
+
 /** The filter menu of the active column (`tables.filter`), at its header's button. */
 function openFilter() {
   const c = ctrl;

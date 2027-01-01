@@ -81,6 +81,9 @@ const RETRY_MS = 250;
 type Refusal = { peer: PeerId; doc: string; next: number };
 /** A pair that waits for its coverage: when its next ATTEST_WANT is due. */
 type Want = { peer: PeerId; doc: string; due: number };
+/** §5.5: a writer or an admin the signed list names, not suspended. */
+export const mayWrite = (m: MemberRole | undefined): boolean =>
+  m !== undefined && m.role !== "reader" && !m.suspended;
 const pairKey = (peer: string, doc: string) => `${peer}\u0000${doc}`;
 
 /**
@@ -245,6 +248,10 @@ export class WailsNetworkAdapter extends NetworkAdapter {
    * the peer, null while none came (the sync indicator, SI1). Cleared when the peer goes.
    */
   #heard = new Map<string, Map<string, string[] | null>>();
+  /** The announced peers a change of whom was refused in this session, for want of a current writer's attestation. */
+  #cut = new Set<PeerId>();
+  /** This device attested new heads while it might not write: what it sent then was refused, now or from memory. */
+  #unheard = false;
   #syncListeners: (() => void)[] = [];
 
   constructor(open: () => SocketLike, opts: AdapterOptions = {}) {
@@ -465,6 +472,7 @@ export class WailsNetworkAdapter extends NetworkAdapter {
   }
 
   #receiveRoles(payload: Uint8Array): void {
+    const before = this.#roles;
     try {
       this.#roles = new Map(decodeRoles(payload).map((m) => [m.peer, m]));
     } catch {
@@ -479,7 +487,28 @@ export class WailsNetworkAdapter extends NetworkAdapter {
       if (!memberSet.has(peer)) this.#disconnectPeer(peer);
     }
     this.#admission.setMembers(members);
+    this.#regained(before);
     for (const cb of this.#roleListeners) cb();
+  }
+
+  /**
+   * §5.5, §9.4: a device may write again. What was refused for want of its right is never sent again in the same
+   * session (`sentHashes`): the refusals are forgotten, and the session starts over with each peer a message of whom
+   * was cut. This device's own heads are attested again: Go refused them meanwhile; if it changed something without the
+   * right, it starts every session over, for the others may have given up waiting before it heard.
+   */
+  #regained(before: ReadonlyMap<string, MemberRole>): void {
+    const back = [...this.#roles.values()].filter(
+      (m) => mayWrite(m) && !mayWrite(before.get(m.peer)),
+    );
+    if (back.length === 0) return;
+    const mine = back.some((m) => m.peer === this.peerId);
+    if (mine) this.#reattest();
+    this.#coverage.regained();
+    // `#cut` holds announced peers only (one that leaves is forgotten, `#gone`) and a restart takes its peer off it.
+    for (const peer of [...(mine && this.#unheard ? this.#announced : this.#cut)])
+      this.#restart(peer);
+    if (mine) this.#unheard = false;
   }
 
   #member(peer: string): boolean {
@@ -501,6 +530,7 @@ export class WailsNetworkAdapter extends NetworkAdapter {
   /** The repo forgets its sync state with the peer, and so do we (heads heard, SI1). */
   #gone(peerId: PeerId): void {
     this.#heard.delete(peerId);
+    this.#cut.delete(peerId);
     this.emit("peer-disconnected", { peerId });
     this.#notifySync();
   }
@@ -536,6 +566,7 @@ export class WailsNetworkAdapter extends NetworkAdapter {
     if (heads.length === 0) return;
     this.#lastHeads.set(documentId, heads);
     if (sameHeads(this.#attested.get(documentId), heads)) return;
+    if (!mayWrite(this.#roles.get(this.peerId ?? ""))) this.#unheard = true;
     this.#sendAttest(documentId, heads);
   }
 
@@ -755,6 +786,7 @@ export class WailsNetworkAdapter extends NetworkAdapter {
         ? this.#coverage.filter(msg.documentId, msg.senderId, msg.data, final !== undefined)
         : undefined;
     if (data === "uncovered") return "uncovered";
+    if (data !== msg.data) this.#cut.add(msg.senderId); // at the end of a wait, or at once, from memory
     if (final === "expired" && msg.documentId) this.#refuse(msg.senderId, msg.documentId);
     if (!data) {
       this.#drop(final ? `coverage ${final}` : "sync message dropped");

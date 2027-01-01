@@ -627,20 +627,18 @@ replacement = '''
 id = "GoneByPath"
 file = "frontend/src/workspace/files.svelte.ts"
 anchor = '''
-    return to ? undefined : { path: k.path };
+    if (to) return undefined;
 '''
-replacement = '''
-    return { path: k.path };
-'''
+replacement = ""
 
 [[mutant]]
 id = "LandedForgotten"
 file = "frontend/src/workspace/files.svelte.ts"
 anchor = '''
-    const to = k.to ?? (this.#standings(this.#index?.doc()).named.has(landed) ? landed : undefined);
+    return k.to ?? (this.#standings(this.#index?.doc()).named.has(landed) ? landed : undefined);
 '''
 replacement = '''
-    const to = k.to ?? (this.#standings(this.#index?.doc()).named.has(landed) && !k.path ? landed : undefined);
+    return k.to ?? (this.#standings(this.#index?.doc()).named.has(landed) && !k.path ? landed : undefined);
 '''
 
 [[mutant]]
