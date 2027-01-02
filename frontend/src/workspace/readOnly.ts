@@ -13,6 +13,8 @@ export const REASONS = [
   "reader",
   "sealed",
   "malformed",
+  "gone",
+  "replaced",
   "optedOut",
   "boundNodes",
   "boundChars",
@@ -29,6 +31,10 @@ export interface ReadOnlyFacts {
   sealed?: boolean;
   /** Its document is not `{text: string}`. */
   malformed?: boolean;
+  /** GF-4: it is no longer on the disk; its view stays. */
+  gone?: boolean;
+  /** GF-4: another file has its name by now; the view of the one that left stays. */
+  replaced?: boolean;
   /** FD-6: the file is not synced on this device; its view reads the disk, read-only. */
   optedOut?: boolean;
   /** An unpublished file at a bound of ED-13. */
@@ -47,6 +53,8 @@ export function readOnlyReason(f: ReadOnlyFacts): ReadOnlyReason | undefined {
     reader: f.access === "reader",
     sealed: f.sealed === true,
     malformed: f.malformed === true,
+    gone: f.gone === true,
+    replaced: f.replaced === true,
     optedOut: f.optedOut === true,
     boundNodes: f.bound === "nodes",
     boundChars: f.bound === "chars",
@@ -100,6 +108,8 @@ export const READ_ONLY_TEXT: Record<ReadOnlyReason, MessageKey> = {
   reader: "access.reader",
   sealed: "sealed.message",
   malformed: "readOnly.malformed",
+  gone: "readOnly.gone",
+  replaced: "readOnly.replaced",
   optedOut: "files.optedOut.readOnly",
   boundNodes: "files.bound.nodes",
   boundChars: "files.bound.chars",

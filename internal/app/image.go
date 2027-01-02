@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"io/fs"
 	"net/http"
 	"path"
 	"strconv"
@@ -55,7 +56,9 @@ func tokenOK(got, want string) bool {
 // ProjectImages serves project files to the webview on /project-text and
 // /project-image, both guarded by token in [TokenHeader] (403 otherwise). Images
 // are inert data URLs, never active SVG documents. HEAD on either route answers
-// the file's [project.Project.Version] as its ETag, or 404 once it is gone.
+// the file's [project.Project.Version] as its ETag, 404 once it is gone (a link
+// or a folder under its name is not it), and 503 when Go cannot tell: a refused
+// permission or a silent network folder is no proof that the file left.
 func ProjectImages(p *project.Project, token string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/project-image" && r.URL.Path != "/project-text" {
@@ -71,8 +74,12 @@ func ProjectImages(p *project.Project, token string, next http.Handler) http.Han
 			// The version of the file, read from its metadata only: the webview
 			// polls it to follow an open file edited, renamed or deleted outside.
 			version, err := p.Version(rel)
-			if err != nil {
+			switch {
+			case errors.Is(err, fs.ErrNotExist), errors.Is(err, project.ErrLink), errors.Is(err, project.ErrNotRegular):
 				http.NotFound(w, r)
+				return
+			case err != nil:
+				w.WriteHeader(http.StatusServiceUnavailable)
 				return
 			}
 			w.Header().Set("ETag", strconv.Quote(version))

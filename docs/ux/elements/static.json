@@ -3,7 +3,7 @@
     {
       "id": "div|presentation|class=\"scrim files\" onpointerdown={() => (filesOverlay = false)} role=\"presentation\"#1",
       "file": "frontend/src/App.svelte",
-      "line": 819,
+      "line": 826,
       "tag": "div",
       "role": "presentation",
       "el": "shell.scrim",
@@ -13,7 +13,7 @@
     {
       "id": "main||#1",
       "file": "frontend/src/App.svelte",
-      "line": 851,
+      "line": 858,
       "tag": "main",
       "role": "",
       "el": "shell.main",
@@ -23,7 +23,7 @@
     {
       "id": "div|presentation|class=\"scrim\" onpointerdown={() => (history.open = false)} role=\"presentation\"#1",
       "file": "frontend/src/App.svelte",
-      "line": 853,
+      "line": 860,
       "tag": "div",
       "role": "presentation",
       "el": "shell.drawer-scrim",
@@ -33,7 +33,7 @@
     {
       "id": "div|status|class=\"file-view\" role=\"status\" tabindex=\"-1\"#1",
       "file": "frontend/src/App.svelte",
-      "line": 908,
+      "line": 915,
       "tag": "div",
       "role": "status",
       "el": "shell.file-loading",
@@ -1271,6 +1271,36 @@
       "forwards": false
     },
     {
+      "id": "dialog||aria-describedby={`${uid}-body`} aria-labelledby={`${uid}-title`} bind:this={dialog} onclose={(e) => answered(e.currentTarget.returnValue === \"yes\")}#1",
+      "file": "frontend/src/ui/ConfirmDialog.svelte",
+      "line": 43,
+      "tag": "dialog",
+      "role": "",
+      "el": "{`${el}-dialog`}",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class=\"btn\" onclick={() => dialog?.close()} type=\"button\"#1",
+      "file": "frontend/src/ui/ConfirmDialog.svelte",
+      "line": 53,
+      "tag": "button",
+      "role": "",
+      "el": "{`${el}-cancel`}",
+      "each": false,
+      "forwards": false
+    },
+    {
+      "id": "button||class={danger ? \"btn danger\" : \"sug\"} onclick={() => dialog?.close(\"yes\")} type=\"button\"#1",
+      "file": "frontend/src/ui/ConfirmDialog.svelte",
+      "line": 56,
+      "tag": "button",
+      "role": "",
+      "el": "{`${el}-confirm`}",
+      "each": false,
+      "forwards": false
+    },
+    {
       "id": "button||class=\"fb lbl\" onclick={view} type=\"button\"#1",
       "file": "frontend/src/ui/ExternalChangeToast.svelte",
       "line": 87,
@@ -2167,36 +2197,6 @@
       "tag": "button",
       "role": "",
       "el": "files.activity",
-      "each": false,
-      "forwards": false
-    },
-    {
-      "id": "dialog||aria-describedby=\"resync-body\" aria-labelledby=\"resync-title\" bind:this={dialog} onclose={(e) => asked.answer(e.currentTarget.returnValue === \"yes\")}#1",
-      "file": "frontend/src/ui/ResyncDialog.svelte",
-      "line": 26,
-      "tag": "dialog",
-      "role": "",
-      "el": "files.resync-dialog",
-      "each": false,
-      "forwards": false
-    },
-    {
-      "id": "button||class=\"btn\" onclick={() => dialog?.close()} type=\"button\"#1",
-      "file": "frontend/src/ui/ResyncDialog.svelte",
-      "line": 36,
-      "tag": "button",
-      "role": "",
-      "el": "files.resync-cancel",
-      "each": false,
-      "forwards": false
-    },
-    {
-      "id": "button||class=\"sug\" onclick={() => dialog?.close(\"yes\")} type=\"button\"#1",
-      "file": "frontend/src/ui/ResyncDialog.svelte",
-      "line": 39,
-      "tag": "button",
-      "role": "",
-      "el": "files.resync-confirm",
       "each": false,
       "forwards": false
     },

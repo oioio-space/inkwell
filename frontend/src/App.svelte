@@ -144,8 +144,15 @@ const textEditor = registry.essentialViewer("text");
 const viewerStatus = $derived(shown?.ownStatus === true);
 /** The file's formatting language: its grammar's format entry (EX0c3); undefined is plain text. */
 const lang = $derived(registry.format(opening?.type.grammar));
-/** The text of a file read from the disk, one object per read (a grid keeps its session by it). */
-const openedText = $derived(file.text !== undefined ? { text: file.text } : undefined);
+/**
+ * The text of a file read from the disk, one object per opening and text (a grid keeps its session by it): what else
+ * changes in the current file (GF-4: why it is read-only) must not make its view anew, which would lose the keyboard.
+ */
+const diskText = $derived(file.text);
+const openedText = $derived.by(() => {
+  void workspace.viewId; // another file may hold the same text
+  return diskText !== undefined ? { text: diskText } : undefined;
+});
 
 /**
  * After a switch of view, the keyboard goes to the view just shown (UX-EX0-4): the editor, or

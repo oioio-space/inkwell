@@ -23,6 +23,8 @@ export interface Kept {
   landed?: { id: string; heads: A.Heads };
   /** FD-4: the shared document this return goes to, wherever its file is by then. */
   to?: string;
+  /** GF-4: its file was seen gone: another one under its name is not it, unless it holds the text she typed on. */
+  gone?: true;
 }
 
 const fromUtf8 = new TextDecoder();
@@ -33,7 +35,14 @@ function asKept(k: Record<string, unknown> | null | undefined): Kept | undefined
   const at = k.landed as Kept["landed"] | null;
   const landed = typeof at?.id === "string" && Array.isArray(at.heads);
   const to = typeof k.to === "string" ? { to: k.to } : {};
-  return { path: k.path, read: k.read, text: k.text, ...(landed ? { landed: at } : {}), ...to };
+  return {
+    path: k.path,
+    read: k.read,
+    text: k.text,
+    ...(landed ? { landed: at } : {}),
+    ...to,
+    ...(k.gone === true && { gone: true as const }),
+  };
 }
 
 /** A record of the outbox, or undefined for bytes that are not one. */

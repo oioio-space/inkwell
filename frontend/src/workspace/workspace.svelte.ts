@@ -68,6 +68,7 @@ import { safeGet, safeSet } from "../store/safeStorage";
 import { settings } from "../store/settings.svelte";
 import { mineOf, rememberActor } from "../store/visit";
 import { openPanel, PANEL } from "../ui/command/panelSelection.svelte";
+import { holdPlace } from "../ui/focusContent";
 import { notice } from "../ui/notice.svelte";
 import { accessOf, type Member, type Standing } from "../ui/people/roster";
 import type { ToastLife } from "../ui/toastLife";
@@ -92,6 +93,7 @@ import {
   type Resynced,
   type ResyncQuestion,
 } from "./files.svelte";
+import { GoneLooks, LOOK_MS } from "./gone";
 import { BootstrapLoader } from "./loader";
 import { NoticeBoard } from "./notices.svelte";
 import {
@@ -170,9 +172,6 @@ export function assetFetch(url: string, method: "GET" | "HEAD" = "GET"): Promise
   return fetch(url, { method, headers: { "X-Inkwell-Token": token } });
 }
 
-/** How often an open file other than main.typ is checked for changes made outside Inkwell. */
-const WATCH_MS = 2000;
-
 /**
  * A file other than the main document, as it opens: how (its type and viewer, ADR 0027), its text
  * when Go read it as text, or that it could not be read.
@@ -182,6 +181,11 @@ type Opened = {
   text?: string;
   failed?: boolean;
   large?: boolean;
+  /**
+   * The text the file is known by once gone (GF-4): the last read from the disk for this view, or what the view of a
+   * shared file showed when it left. None for a file with no text to type in.
+   */
+  read?: string | undefined;
   /** The file's own document (ED1): its view edits it, unless `readOnly` (a bound of ED-13, rights). */
   handle?: DocHandle<FileDoc>;
   /** Shown on its text, editable, its document built after the paint (OP1); `handle` once built. */
@@ -189,6 +193,11 @@ type Opened = {
   readOnly?: boolean;
   /** FD-6: the file is not synced here: its view reads the disk, bound to no document. */
   optedOut?: boolean;
+  /**
+   * GF-4: the file is no longer on the disk: its view stays, read-only, and no other file takes its place. "replaced":
+   * another file has its name by now.
+   */
+  gone?: "absent" | "replaced";
 };
 /** The answers of `Session.InvitationState` (PC1b, rule J-8). */
 export type InvitationState = "open" | "used" | "expired";
@@ -430,6 +439,8 @@ class Workspace {
         bound: this.#boundOf(path),
         tooBig: this.big !== undefined,
         optedOut: this.opened?.optedOut === true,
+        gone: this.opened?.gone === "absent",
+        replaced: this.opened?.gone === "replaced",
       }),
     });
   }
@@ -461,6 +472,9 @@ class Workspace {
   #watch: ReturnType<typeof setInterval> | undefined;
   /** The version the open file had when last read (its ETag). */
   #version: string | null | undefined;
+  /** GF-4: the looks of the view at the open file, and whether she was told that it is gone. */
+  readonly #looks = new GoneLooks();
+  #goneSaid = false;
   #checking = false;
 
   /**
@@ -518,7 +532,9 @@ class Workspace {
   followNode(): void {
     if (this.current === entryPath()) return;
     // The document shown says it first: a file not shared may have become a node's elsewhere, its old name another's.
-    this.#node ??= this.nodeOfDocument(this.opened?.handle?.url) ?? this.nodeOf(this.current);
+    // Of a file gone (GF-4), the node under its name is another file's.
+    if (!this.opened?.gone)
+      this.#node ??= this.nodeOfDocument(this.opened?.handle?.url) ?? this.nodeOf(this.current);
     if (this.#node === undefined) return;
     const path = this.pathOfNode(this.#node);
     if (path === undefined || path === this.current) return;
@@ -538,10 +554,16 @@ class Workspace {
   }
   #indexHandle: DocHandle<IndexDoc> | undefined;
 
-  async #openAt(at: string, node: string | undefined): Promise<void> {
+  /** `seen`: the version and the text of `at` just read, not read a second time. */
+  async #openAt(
+    at: string,
+    node: string | undefined,
+    seen?: { version: string; read: { text: string } },
+  ): Promise<void> {
     let path = at;
     const ticket = ++this.#openTicket;
     clearInterval(this.#watch);
+    this.#goneSaid = false;
     if (path === entryPath()) {
       this.current = path;
       this.#node = undefined;
@@ -558,8 +580,8 @@ class Workspace {
     }
     // The file shown stays whole until the new one is read: the name and the content change
     // together, so no frame shows no file (the status bar's caret, words and language blinked).
-    let version = await this.#versionOf(path);
-    let result = await this.#view(path);
+    let version = seen ? seen.version : await this.#versionOf(path);
+    let result = await this.#view(path, seen?.read);
     for (;;) {
       if (ticket !== this.#openTicket) return;
       const now = (node && this.pathOfNode(node)) ?? path;
@@ -579,11 +601,12 @@ class Workspace {
     // The editor mounted on her pending text stays bound to it.
     this.#show(same && was?.pending ? { ...result, pending: was.pending } : result);
     this.#version = version;
+    if (typeof version === "string") this.#looks.look(path, true);
     this.#size.follow(this.file.handle);
     const big = this.#bigs.get(path);
     this.big = big === undefined ? undefined : { text: big };
     // Polled for an outside edit or a deletion; a published file's edits are merged instead (ED-8).
-    this.#watch = setInterval(() => void this.#checkOpened(ticket), WATCH_MS);
+    this.#watch = setInterval(() => void this.#checkOpened(ticket), LOOK_MS);
     this.#refreshFiles();
     void this.refreshInfo();
     // The new view is mounted after this tick: a closed unpublished file's document can go.
@@ -595,17 +618,16 @@ class Workspace {
    * own document, editable (ED-12); opening shares nothing (ED-2). A text too big for a document
    * keeps the read-only path of ADR 0026/0028.
    */
-  async #view(path: string): Promise<Opened> {
-    const loaded = await this.#load(path);
+  async #view(path: string, seen?: { text: string }): Promise<Opened> {
+    const loaded = await this.#load(path, seen);
     const docs =
       loaded.text !== undefined && !tooBigToEdit(loaded.text.length) ? this.#fileDocs : undefined;
     if (docs) await docs.ready;
     // The text read once (OP1): FileDocs opens on it, never reads the file again.
     const view = docs && loaded.text !== undefined ? await docs.open(path, loaded.text) : undefined;
-    if (view?.pending)
-      return { opening: loaded.opening, pending: view.pending, readOnly: view.readOnly };
-    if (view?.handle)
-      return { opening: loaded.opening, handle: view.handle, readOnly: view.readOnly };
+    const { opening, read } = loaded;
+    if (view?.pending) return { opening, read, pending: view.pending, readOnly: view.readOnly };
+    if (view?.handle) return { opening, handle: view.handle, readOnly: view.readOnly };
     if (view?.optedOut) return { ...loaded, readOnly: true, optedOut: true };
     return view ? { ...loaded, readOnly: true } : loaded;
   }
@@ -615,17 +637,17 @@ class Workspace {
    * (its viewer reads what it needs), anything else is read as text, and what Go finds in the
    * bytes decides how it opens (ADR 0027 rule 6).
    */
-  async #load(path: string): Promise<Opened> {
+  async #load(path: string, seen?: { text: string }): Promise<Opened> {
     const choice = viewChoice.typeFor(this.project, path);
     if (!registry.needsContent(path, { choice }))
       return { opening: registry.open(path, { choice }) };
-    const read = await this.#readText(path);
+    const read = seen ?? (await this.#readText(path));
     markStep(OPEN_STEPS.read);
     if (typeof read === "object") {
       const firstLine = read.text.slice(0, 512).split("\n", 1)[0];
       const opening = registry.open(path, { choice, content: "text", firstLine });
       this.#learn(path, opening);
-      return { opening, text: read.text };
+      return { opening, text: read.text, read: read.text };
     }
     const opening = registry.open(path, { choice, content: "binary" });
     if (read === "binary") this.#learn(path, opening);
@@ -687,11 +709,13 @@ class Workspace {
   }
 
   /**
-   * Follows the open file: a new version is read again; a file deleted or renamed outside Inkwell
-   * gives a toast (design §4.16) and the main document comes back.
+   * Follows the open file: a new version is read again. A file deleted or renamed outside Inkwell stays in view, and
+   * the keyboard with it (GF-4): what she types on never lands in another file. Judged at each look: one shared here
+   * keeps its document, where her words go; any other is read-only from this call on, until it is back or she opens
+   * another file.
    */
   async #checkOpened(ticket: number): Promise<void> {
-    if (this.#checking) return;
+    if (this.#checking || document.hidden) return; // nobody reads it: looked at again once it is shown
     this.#checking = true;
     try {
       const path = this.current;
@@ -706,26 +730,100 @@ class Workspace {
         // Moving: its new path comes with the tree.
         const doc = this.#indexHandle?.doc();
         if (this.#node && movedFrom(doc, this.handle?.url, this.#node, path)) return;
-        clearInterval(this.#watch);
-        notice.showLive(() => t("file.gone", { name: path }));
+        if (!this.#looks.look(path, false)) return;
+        const shared = this.#fileDocs?.paths.includes(path) === true;
+        // The other file under its name left too: the view says of hers what it said first.
+        if (this.opened?.gone === "replaced") this.#show({ ...this.opened, gone: "absent" });
+        else if (!shared && !this.opened?.gone) this.#holdGone(path);
+        this.#version = null; // back, even as it was, it is a new version
+        // Said once: of a shared one, the banner of its document says it, with « Recréer ».
+        if (this.#goneSaid) return;
+        this.#goneSaid = true;
+        if (!shared) notice.showLive(() => t("file.gone", { name: path }));
         await this.refreshFiles();
-        // Another file may have been opened while the list refreshed.
+        return;
+      }
+      if (version === undefined) return;
+      this.#looks.look(path, true);
+      this.#goneSaid = false;
+      if (version === this.#version) return;
+      if (this.opened?.gone) await this.#knowAgain(ticket, path, version);
+      // Published: Go reports the edit and FileDocs merges it (ED-8), nothing is read here.
+      else if (this.#fileDocs?.paths.includes(path)) this.#version = version;
+      else {
+        const result = await this.#view(path);
         if (ticket !== this.#openTicket) return;
-        await this.openFile(entryPath());
-        return;
+        this.#version = version;
+        this.#show(result);
       }
-      if (version === undefined || version === this.#version) return;
-      if (this.#fileDocs?.paths.includes(path)) {
-        this.#version = version; // published: Go reports the edit and FileDocs merges it (ED-8)
-        return;
-      }
-      const result = await this.#view(path);
-      if (ticket !== this.#openTicket) return;
-      this.#version = version;
-      this.#show(result);
     } finally {
       this.#checking = false;
     }
+  }
+  /**
+   * GF-4: a new `version` under the name of the view of a file gone. Its text is read, once: the file is back when it
+   * holds the text the view knows it by, or the very text the view shows, and opens again. Any other is another file,
+   * which only her own gesture opens. No text, no answer: nothing is decided, and it is looked at again.
+   */
+  async #knowAgain(ticket: number, path: string, version: string): Promise<void> {
+    const known = this.opened?.read;
+    const read = known === undefined ? undefined : await this.#readText(path);
+    if (ticket !== this.#openTicket || !this.opened?.gone) return;
+    if (known !== undefined && read === undefined) return;
+    const now = typeof read === "object" ? read : undefined;
+    if (known !== undefined && now?.text !== known && now?.text !== this.opened.text) {
+      this.#version = version;
+      if (this.opened.gone !== "replaced") this.#show({ ...this.opened, gone: "replaced" });
+      return;
+    }
+    await this.#openAgain(path, now && { version, read: now });
+  }
+  /** Opens the file `path`, gone, in the view that stayed: her place stays too, unless she left meanwhile (GF-4). */
+  async #openAgain(
+    path: string,
+    seen?: { version: string; read: { text: string } },
+  ): Promise<void> {
+    const restore = holdPlace();
+    const opened = this.#openAt(path, this.nodeOf(path), seen);
+    const ticket = this.#openTicket;
+    await opened;
+    if (ticket === this.#openTicket) await restore();
+  }
+  /** GF-4: the view of the file `path`, gone: its text as it is now, read-only; her unsaved keys go to her outbox. */
+  #holdGone(path: string): void {
+    const was = this.opened;
+    if (!was) return;
+    const doc = was.handle?.isReady() ? was.handle.doc() : undefined;
+    const text = was.pending?.text() ?? (isFileDoc(doc) ? doc.text.toString() : was.text);
+    const { handle: _, pending: __, ...rest } = was;
+    // Shared, what was read when it opened is old by now: the file is known by what its view shows.
+    const read = this.#node ? text : (was.read ?? text);
+    const restore = holdPlace();
+    this.#show({
+      ...rest,
+      ...(text !== undefined && { text }),
+      read,
+      readOnly: true,
+      gone: "absent",
+    });
+    void restore();
+    void this.#fileDocs?.fileGone(path);
+  }
+  /** FD-4 « Fichier parti »: « Recréer »: the file `path` is made again with the text of hers that waits for it. */
+  async recreateGone(path: string): Promise<"made" | "taken"> {
+    try {
+      const made = (await this.#fileDocs?.recreateGone(path)) ?? "made";
+      // Her gesture: the file made again opens, whatever it holds (several texts may have been joined).
+      if (made === "made" && path === this.current && this.opened?.gone)
+        await this.#openAgain(path);
+      return made;
+    } finally {
+      await this.refreshFiles();
+    }
+  }
+  /** FD-4 « Fichier parti »: « Oublier ce texte »: the `text` of hers that waits for the file `path` is erased. */
+  async forgetGone(path: string, text: string): Promise<void> {
+    await this.#fileDocs?.forgetGone(path, text);
   }
   /** The project's files, for the sidebar and the Insert menu. */
   files = $state.raw<ProjectFile[]>([]);
@@ -1353,6 +1451,10 @@ class Workspace {
     const session = webSession();
     const disk: FileDisk = {
       readText: (path) => this.readFile(path),
+      there: async (path) => {
+        const version = await this.#versionOf(path);
+        return version === undefined ? undefined : version !== null;
+      },
       listPaths: async () => (await storage.listFiles()).map((f) => f.path),
       readProjection: (name) => storage.readProjection(name),
       writeProjection: (name, text, point) => storage.writeProjection(name, text, point),
@@ -1448,7 +1550,10 @@ class Workspace {
       held: heldForTest,
       onPublished: observePublished(),
       followers: this.#followers,
-      onReopen: (path) => void this.openFile(path),
+      // GF-4: a file gone has nothing to open: its view keeps its text, and the looks open it again once it is back.
+      onReopen: (path) => {
+        if (!this.opened?.gone || path !== this.current) void this.openFile(path);
+      },
       ensure: (id) => this.#loader?.ensure(id),
     });
     this.#fileDocs = docs;

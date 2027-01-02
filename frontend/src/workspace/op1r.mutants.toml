@@ -32,8 +32,8 @@ replacement = "    if (false) {"
 [[mutant]]
 id = "origin"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "      const f = origin === undefined ? undefined : byPath.get(origin);"
-replacement = "      const f = origin === undefined ? undefined : byPath.get(`${origin}~`);"
+anchor = "      const f = byPath.get(origin); //"
+replacement = "      const f = byPath.get(`${origin}~`); if (!f) continue; //"
 
 # C2: an unpublished copy is stored with no mark
 [[mutant]]

@@ -95,6 +95,7 @@ import {
   type NotShared,
   type NotSharedReason,
 } from "./discover";
+import { GoneLooks, LOOK_MS } from "./gone";
 import { covers as ruleCovers } from "./optoutScope";
 import { copyKey, KEPT, type Kept, keptOf, SafetyCopies } from "./outbox";
 import { breathe, SearchClock, saltOf, TEXT_RANKS } from "./ranks";
@@ -118,6 +119,8 @@ export interface FileDisk extends SyncStorage, ProjectionSink {
   setSyncPoint(name: string, point: string): Promise<void>;
   /** Any listed file of the project as text (UTF-8, LF), owned or not; undefined if absent. */
   readText(path: string): Promise<string | undefined>;
+  /** Whether a file is at `path`, text or not; undefined when Go cannot tell (GF-4: that is no look). */
+  there(path: string): Promise<boolean | undefined>;
   /** The paths of the project's files. */
   listPaths(): Promise<string[]>;
   /**
@@ -316,6 +319,8 @@ export type FileBanner =
   | { kind: "elsewhere"; path: string; at: string }
   /** FD-4, ED-11: what she typed in `path` waits on this device for the right to write in it. */
   | { kind: "waiting"; path: string }
+  /** FD-4 « Fichier parti »: `text`, typed in the file `path`, waits: it is gone; `free`, nothing has its name. */
+  | { kind: "waitingGone"; path: string; text: string; free: boolean | undefined }
   /** A node of G names a document that is not a file document (`{text: string}`): never projected. */
   | { kind: "invalid"; path: string }
   /** A node's path is one Go refuses (not portable, or colliding as a folder): never written here. */
@@ -586,6 +591,19 @@ function onlyGenesis(doc: A.Doc<FileDoc>, genesis: { hash: string }): boolean {
 
 /** A record of the outbox as it is replayed: the genesis of its `read`, and its `text` typed on it (a detached copy). */
 type Replay = { kept: Kept; genesis: FileGenesis; doc: A.Doc<FileDoc> };
+
+/**
+ * FD-4 « Fichier parti »: a record of the outbox that waits for a file gone; `free`, nothing has its name here,
+ * undefined while Go cannot tell.
+ */
+interface Parted {
+  key: string[];
+  kept: Kept;
+  free: boolean | undefined;
+}
+
+/** What she typed in one file, over the records that wait for it. */
+const textOfParted = (hers: readonly Parted[]) => hers.map((g) => g.kept.text).join("\n");
 
 /** The replay of `kept`: its genesis and document built once. */
 function replayOf(projectId: Uint8Array, kept: Kept): Replay {
@@ -913,9 +931,9 @@ export class FileDocs {
 
   /**
    * FD-4 (OP1r, FM1b-4b): each marked copy a crash left becomes kept keystrokes, taken by its own genesis whatever her
-   * file became since; one whose file is no longer listed waits (→ FM1c). A copy a view already shows
-   * is skipped, its mark kept; one the tab's journal brought back into the repo (store/journal.ts) is judged as the
-   * others, now: left to a later start, it would come after what this page writes in the file.
+   * file became since; one whose file is no longer listed waits for it there ({@link #waitGone}). A copy a view
+   * already shows is skipped, its mark kept; one the tab's journal brought back into the repo (store/journal.ts) is
+   * judged as the others, now: left to a later start, it would come after what this page writes in the file.
    */
   async #recoverMarked(
     storage: FileStorage,
@@ -938,12 +956,13 @@ export class FileDocs {
         continue;
       }
       const origin = doc.origin?.toString();
-      const f = origin === undefined ? undefined : byPath.get(origin);
-      const genesisText = f && genesisTextOf(this.#o.projectId, f.path, doc, id);
-      if (!f || genesisText === undefined) continue;
+      const genesisText = origin && genesisTextOf(this.#o.projectId, origin, doc, id);
+      if (!origin || genesisText === undefined) continue;
+      const f = byPath.get(origin); // none: her file is gone, and what she typed waits for it in the outbox (FD-4)
       // A copy the pass will publish goes to it, unless a crash left its record already: its file still holds its
       // genesis, no node is at its path, and its id is the rank G gives. The others' keystrokes go back to the file.
       const pass =
+        f !== undefined &&
         !f.owned &&
         !f.optOut &&
         !this.#materialize(this.#index?.doc()).some((p) => p.key === fold(f.path)) &&
@@ -952,9 +971,9 @@ export class FileDocs {
       if (pass && !(await storage.load(await keptKey(id, doc)))) continue;
       const genesis = held && genesisOf(this.#o.projectId, doc, id, genesisText);
       if (genesis) {
-        await this.#returnToFile(f.path, held, outsideText(doc) ?? genesisText, genesis);
+        await this.#returnToFile(origin, held, outsideText(doc) ?? genesisText, genesis);
         await this.#dropDoc(id as DocumentId);
-      } else await this.#retire(f.path, id, genesisText, doc);
+      } else await this.#retire(origin, id, genesisText, doc);
     }
   }
 
@@ -1166,6 +1185,13 @@ export class FileDocs {
     }
     if (this.#o.locked() && (this.#o.rightsKnown?.() ?? true))
       for (const path of this.#waitingPaths()) out.push({ kind: "waiting", path });
+    for (const path of new Set([...this.#parted.values()].map((g) => g.kept.path))) {
+      const hers = this.#partedAt(path);
+      const free = hers.some((g) => g.free === false)
+        ? false
+        : hers.every((g) => g.free) || undefined;
+      out.push({ kind: "waitingGone", path, text: textOfParted(hers), free });
+    }
     for (const path of this.#invalid) out.push({ kind: "invalid", path });
     for (const path of this.#unnamed) out.push({ kind: "unnamed", path });
     // FD-8, item 8: a file whose node G grew past ED-13's target after it was published is listed too.
@@ -1186,6 +1212,17 @@ export class FileDocs {
 
   /** FD-4: the records of the outbox that wait for the right to write, by key. */
   #waits = new Map<string, Kept>();
+  /** FD-4 « Fichier parti »: the records that wait for a file gone, by key. */
+  #parted = new Map<string, Parted>();
+  #partedAt(path: string): Parted[] {
+    return [...this.#parted.values()].filter((g) => g.kept.path === path);
+  }
+  /** GF-4: the looks of the outbox at the files its records wait for. */
+  #looks = new GoneLooks(() => (this.#o.now ?? (() => performance.now()))());
+  /** The records whose file was missed once and is looked at again soon, by key. */
+  #lookAgain = new Set<string>();
+  /** GF-4: the file the view tells gone, while what she typed in it goes to the outbox. */
+  #leftDisk: string | undefined;
   /**
    * FD-4: the files whose text waits for the right to write, each once: a return's record (none once G places its
    * document nowhere: nothing is promised then), a first edit's document, and the keys a view still holds while its
@@ -1605,6 +1642,111 @@ export class FileDocs {
     this.#closeWaiting(covers);
   }
 
+  /** GF-4: the file at `path` left the disk under its view: her keys wait in the outbox for it, never in a document. */
+  fileGone(path: string): Promise<void> {
+    return this.#enqueue(async () => {
+      this.#leftDisk = path;
+      try {
+        await this.#unbind((p) => p === path);
+      } finally {
+        this.#leftDisk = undefined;
+      }
+    });
+  }
+
+  /** The record of what she typed in her file `path` (FD-4), which says so when the view tells that file gone. */
+  #keptAt(path: string, read: string, text: string): Kept {
+    return { path, read, text, ...(this.#leftDisk === path && { gone: true as const }) };
+  }
+
+  /**
+   * « Recréer » (FD-4): the file `path` is made again with what waits for it, the newest last. « taken »: something has
+   * its name by now, a file or a document of the project; nothing is written. Rejects when Go could not write it.
+   */
+  recreateGone(path: string): Promise<"made" | "taken"> {
+    return this.#queued(async () => {
+      const [first, ...more] = this.#partedAt(path);
+      if (!first) return "made"; // it went back to its file meanwhile
+      const aim = await this.#aimOf(first.kept);
+      const taken =
+        !aim ||
+        aim.shared !== undefined ||
+        (await this.#o.disk.writeBack(path, undefined, first.kept.text).then(
+          () => false,
+          (err: unknown) => {
+            if (err instanceof ExternalEditError) return true;
+            throw err;
+          },
+        ));
+      if (taken) {
+        await this.#waitGone(first.key, first.kept, !aim);
+        return "taken";
+      }
+      await this.#ended(first.key);
+      // What she typed on the same text in another view of it merges into it, as an edit of the file (ED-8).
+      await this.#replayAll(more.map(({ key, kept: { gone: _, ...kept } }) => ({ key, kept })));
+      return "made";
+    });
+  }
+
+  /**
+   * « Oublier ce texte » (FD-4): what waits for the file `path` is erased, if it is still the `text` she was shown.
+   * Rejects when a record could not be removed: it is still said.
+   */
+  forgetGone(path: string, text: string): Promise<void> {
+    return this.#queued(async () => {
+      const hers = this.#partedAt(path);
+      if (textOfParted(hers) !== text) return;
+      for (const { key } of hers) {
+        await this.#o.storage?.removeRange(key); // refused, it throws here: the banner stays
+        await this.#ended(key);
+      }
+    });
+  }
+
+  /**
+   * FD-4 « Fichier parti »: the record `kept` waits, for its file is not there, or is not it. She is told once that
+   * file is gone (GF-4, {@link GoneLooks}); `taken`, a document of the project has its name.
+   */
+  async #waitGone(key: string[], kept: Kept, taken = false): Promise<void> {
+    this.#keptLeft = true; // each pass looks again
+    const at = key.join("/");
+    const there = await this.#o.disk.there(kept.path);
+    if (!kept.gone) {
+      if (there === undefined) return; // no answer is no look
+      if (!this.#looks.look(kept.path, there)) {
+        if (!there) this.#lookSoon(key);
+        return;
+      }
+      await this.#keep(key, { ...kept, gone: true });
+    }
+    const free = taken || there === true ? false : there === false || undefined;
+    if (this.#parted.has(at) && this.#parted.get(at)?.free === free) return;
+    this.#parted.set(at, { key, kept: { ...kept, gone: true }, free });
+    this.#o.onChange?.();
+  }
+
+  /** The record at `key` goes back to its file, or is told, at the next look. */
+  #lookSoon(key: string[]): void {
+    const at = key.join("/");
+    if (this.#lookAgain.has(at)) return;
+    this.#lookAgain.add(at);
+    const again = async () => {
+      this.#lookAgain.delete(at);
+      if (this.#stopped) return;
+      const kept = keptOf(await this.#o.storage?.load(key).catch(() => undefined));
+      if (kept) await this.#replayAll([{ key, kept }]);
+    };
+    (this.#o.later ?? pageLater)(() => void this.#enqueue(again), LOOK_MS);
+  }
+
+  /** The record at `key` of the outbox has nothing to give back any more. */
+  async #ended(key: string[]): Promise<void> {
+    this.#waits.delete(key.join("/"));
+    if (this.#parted.delete(key.join("/"))) this.#o.onChange?.();
+    await this.#o.storage?.removeRange(key).catch(() => {});
+  }
+
   /** The first edits under `covers` that did not end: the one shown, and those a view that left may still hold. */
   #firstEdits(covers: (path: string) => boolean): Opened[] {
     return [...(this.#opened ? [this.#opened] : []), ...this.#released].filter((o) =>
@@ -1865,6 +2007,7 @@ export class FileDocs {
         const id = o.genesis.documentId;
         if (this.#opened?.genesis.documentId === id || this.#o.admitted.has(id)) continue;
         // One that holds keystrokes stays: automerge-repo saves the empty document an unload leaves over its copy.
+        if (await this.#leftGone(o)) continue;
         if (typedIn(o)) await this.#o.repo.flush([id]).catch(() => {});
         else await this.#o.repo.removeFromCache(id).catch(() => {});
       }
@@ -1902,12 +2045,13 @@ export class FileDocs {
   /**
    * FD-4, the one judge: whether the document `b`, shared at the path of `k`, is the file she typed in. It is when it was
    * founded at that path, on the very bytes she typed on (ED-15) or by this device, which shares there the file she
-   * has. Any other took a name her file left: what she typed is hers alone, and never goes to it.
+   * has; not once her file is gone, for what she shares there since is another. Any other took a name her file left:
+   * what she typed is hers alone, and never goes to it.
    */
   #isOf(b: Bound, k: Kept): boolean {
     const doc = b.handle.doc() as A.Doc<FileDoc> | undefined;
     const founded = doc && genesisTextOf(this.#o.projectId, k.path, doc, idOf(b.url));
-    return founded !== undefined && (founded === k.read || this.#isMine(b.nodeId));
+    return founded !== undefined && (founded === k.read || (!k.gone && this.#isMine(b.nodeId)));
   }
 
   /**
@@ -1931,11 +2075,14 @@ export class FileDocs {
     return [this.#opened, this.#pending, ...left, ...this.#released].some((o) => o?.path === path);
   }
 
-  /** FO-4: whether keystrokes of hers for the file `path` wait in the outbox, or in a document of her own no node has. */
+  /**
+   * FO-4: whether keystrokes of hers for the file `path` wait in the outbox, or in a document of her own no node has.
+   * Those that wait for a file gone are not for the one under its name now.
+   */
   async #typedApart(path: string): Promise<boolean> {
     for (const { key, data } of (await this.#o.storage?.loadRange([KEPT]).catch(() => [])) ?? []) {
       const kept = this.#safety.has(key[2] ?? "") ? undefined : keptOf(data);
-      if (kept?.path === path && kept.to === undefined) return true;
+      if (kept?.path === path && kept.to === undefined && !kept.gone) return true;
     }
     for (const { key } of (await this.#o.storage?.loadRange([HELD_MARK]).catch(() => [])) ?? []) {
       const id = key[1];
@@ -1982,6 +2129,17 @@ export class FileDocs {
     } finally {
       o.stage = "idle";
     }
+    if (this.#opened !== o) await this.#leftGone(o);
+  }
+
+  /**
+   * FD-4 « Fichier parti »: no view shows the first edit `o`, and its file left before it was shared: what she typed
+   * waits for that file in the outbox, where it is told. Says whether it does.
+   */
+  async #leftGone(o: Opened): Promise<boolean> {
+    if (o.ended || !typedIn(o) || (await this.#o.disk.there(o.path)) !== false) return false;
+    await this.#giveUp(o);
+    return true;
   }
 
   /**
@@ -2249,7 +2407,11 @@ export class FileDocs {
         return shared ? { ...r.kept, to: shared.documentId } : r.kept;
       }
       const cur = its ?? (attempt === 0 ? first : await this.#o.disk.readText(path));
-      if (cur !== undefined && cur !== read) {
+      if (cur === undefined) {
+        this.#keptLeft = true; // it left between two attempts: it does not come back this way (« Fichier parti »)
+        return r.kept;
+      }
+      if (cur !== read) {
         const merged = mergeOutside(handle, point, cur, OUTSIDE);
         if (merged) point = encodeSyncPoint(merged.heads, cur);
         read = cur;
@@ -2267,7 +2429,7 @@ export class FileDocs {
       // Written ahead as it will stand in the file: a crash after Go's write is told by the file holding that text.
       if (text !== r.kept.text) await this.#keep(key, { path, read, text });
       try {
-        await this.#o.disk.writeBack(path, cur === undefined ? undefined : await sha256(cur), text);
+        await this.#o.disk.writeBack(path, await sha256(cur), text);
         return undefined;
       } catch (err) {
         if (!(err instanceof ExternalEditError)) throw err;
@@ -2463,7 +2625,7 @@ export class FileDocs {
     const pt = self();
     if (this.#pending?.pt === pt) this.#pending = undefined;
     for (const p of this.#left) if (p.pt === pt) this.#left.delete(p);
-    const kept: Kept = { path, read: text, text: pt?.close() ?? text };
+    const kept = this.#keptAt(path, text, pt?.close() ?? text);
     // The safety copy of the opening, written over in one save if the page was hidden meanwhile (FO-3).
     const copied = kept.text === text ? this.#safety.drop(id) : this.#safety.write(id, kept);
     const job = this.#enqueue(async () => {
@@ -2496,7 +2658,7 @@ export class FileDocs {
     if (Object.hasOwn(this.#o.repo.handles, id)) await this.#o.repo.flush([id]).catch(() => {});
     const doc = handle.doc() as A.Doc<FileDoc>;
     if (onlyGenesis(doc, genesis)) return;
-    const kept = { path, read, text: textOf(doc) ?? read };
+    const kept = this.#keptAt(path, read, textOf(doc) ?? read);
     const key = await keptKey(id, doc);
     try {
       await this.#saveKept(key, replayOf(this.#o.projectId, kept));
@@ -3002,18 +3164,26 @@ export class FileDocs {
 
   /**
    * FM1b-4b: each record of the outbox goes back to the file ({@link #replay}); one whose file is no longer listed waits
-   * (→ FM1c). The one a crash left after Go's write is told by the file, so before another one is written there.
+   * ({@link #waitGone}). The one a crash left after Go's write is told by the file, so before another one is written
+   * there.
    */
   async #replayKept(storage: FileStorage, byPath: ReadonlyMap<string, ProjectFile>): Promise<void> {
     const left: { key: string[]; kept: Kept }[] = [];
     for (const { key, data } of await storage.loadRange([KEPT]).catch(() => [])) {
       const read = keptOf(data);
       const kept = read && (await this.#underAsideName(read, byPath));
-      const aim = kept && (await this.#aimOf(kept));
-      if (kept && !aim) this.#keptLeft = true;
-      if (!aim || (!aim.shared && !byPath.has(aim.path))) continue;
-      if (aim.path && (await this.#o.disk.readText(aim.path)) === kept.text)
-        await storage.removeRange(key);
+      if (!kept) continue;
+      const aim = await this.#aimOf(kept);
+      if (!aim) {
+        this.#keptLeft = true;
+        if (kept.gone) await this.#waitGone(key, kept, true);
+        continue;
+      }
+      if (!aim.shared && !byPath.has(aim.path)) {
+        await this.#waitGone(key, kept);
+        continue;
+      }
+      if (aim.path && (await this.#o.disk.readText(aim.path)) === kept.text) await this.#ended(key);
       else left.push({ key, kept });
     }
     await this.#replayAll(left);
@@ -3060,7 +3230,13 @@ export class FileDocs {
     // Named from now on: a file renamed while it is read stays the one she typed in.
     const kept = aim?.shared ? { ...r.kept, to: aim.shared.documentId } : r.kept;
     const cur = aim?.path ? await this.#o.disk.readText(aim.path) : undefined;
+    if (cur !== undefined) this.#looks.look(path, true);
     if (cur !== kept.text) {
+      if (aim && !aim.shared && (cur === undefined || (kept.gone && cur !== kept.read))) {
+        // She renamed or removed her file: it does not come back this way, and another one under its name is not it.
+        await this.#waitGone(key, kept);
+        return;
+      }
       const refused = await this.#backToFile(key, { ...r, kept }, cur);
       if (refused) {
         await this.#keep(key, refused);
@@ -3071,8 +3247,7 @@ export class FileDocs {
         return;
       }
     }
-    this.#waits.delete(key.join("/"));
-    await this.#o.storage?.removeRange(key).catch(() => {});
+    await this.#ended(key);
   }
 
   /**

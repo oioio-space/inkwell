@@ -1,3 +1,4 @@
+import { minimalSplice } from "../splice";
 import { type Dialect, detectDialect } from "./dialect";
 import { type Cell, rawCell, type Splice, splitRecord } from "./records";
 import { RowIndex } from "./rowIndex";
@@ -31,25 +32,6 @@ export function windowOf(
   }
   if (!Number.isFinite(from)) return { from: 0, to: 0, insLen: 0 };
   return { from, to, insLen: to - from + (newLen - oldLen) };
-}
-
-/** `[start, end)` of text common to the old and new raw cell, trimmed off, as one splice. */
-function minimalSplice(base: number, oldRaw: string, newRaw: string): Splice | undefined {
-  if (oldRaw === newRaw) return undefined;
-  const max = Math.min(oldRaw.length, newRaw.length);
-  let p = 0;
-  while (p < max && oldRaw.charCodeAt(p) === newRaw.charCodeAt(p)) p++;
-  let s = 0;
-  while (
-    s < max - p &&
-    oldRaw.charCodeAt(oldRaw.length - 1 - s) === newRaw.charCodeAt(newRaw.length - 1 - s)
-  )
-    s++;
-  return {
-    pos: base + p,
-    del: oldRaw.length - p - s,
-    ins: newRaw.slice(p, newRaw.length - s),
-  };
 }
 
 /**

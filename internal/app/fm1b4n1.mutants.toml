@@ -1,0 +1,42 @@
+# FM1b-4n1 mutants of Go. The ids and their killer are fixed by the criterion go-mutants of gates/FM1b-4n1.toml.
+# Each one undoes one sentence of docs/design/spec.md §5.7 (GF-4).
+
+[[mutant]]
+id = "AnyErrorIsGone" # any error says « gone », as before
+file = "internal/app/image.go"
+anchor = '''
+			case errors.Is(err, fs.ErrNotExist), errors.Is(err, project.ErrLink), errors.Is(err, project.ErrNotRegular):
+'''
+replacement = '''
+			case err != nil, errors.Is(err, fs.ErrNotExist), errors.Is(err, project.ErrLink), errors.Is(err, project.ErrNotRegular):
+'''
+
+[[mutant]]
+id = "GoneIsNoAnswer" # a file that does not exist is no answer either: she is never told
+file = "internal/app/image.go"
+anchor = '''
+			case errors.Is(err, fs.ErrNotExist), errors.Is(err, project.ErrLink), errors.Is(err, project.ErrNotRegular):
+'''
+replacement = '''
+			case errors.Is(err, fs.ErrNotExist) && rel == "", errors.Is(err, project.ErrLink), errors.Is(err, project.ErrNotRegular):
+'''
+
+[[mutant]]
+id = "LinkIsNoAnswer" # a link under the name is no answer: she is never told
+file = "internal/app/image.go"
+anchor = '''
+			case errors.Is(err, fs.ErrNotExist), errors.Is(err, project.ErrLink), errors.Is(err, project.ErrNotRegular):
+'''
+replacement = '''
+			case errors.Is(err, fs.ErrNotExist), errors.Is(err, project.ErrNotRegular):
+'''
+
+[[mutant]]
+id = "FolderIsNoAnswer" # a folder under the name is no answer: she is never told
+file = "internal/app/image.go"
+anchor = '''
+			case errors.Is(err, fs.ErrNotExist), errors.Is(err, project.ErrLink), errors.Is(err, project.ErrNotRegular):
+'''
+replacement = '''
+			case errors.Is(err, fs.ErrNotExist), errors.Is(err, project.ErrLink):
+'''

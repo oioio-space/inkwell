@@ -402,7 +402,7 @@ replacement = '''
 id = "CopyNotSeen"
 file = "frontend/src/workspace/files.svelte.ts"
 anchor = '''
-      if (kept?.path === path && kept.to === undefined) return true;
+      if (kept?.path === path && kept.to === undefined && !kept.gone) return true;
 '''
 replacement = '''
       if (!key || !data) return true;
@@ -569,8 +569,7 @@ replacement = '''
 id = "ReturnsInOrder"
 file = "frontend/src/workspace/files.svelte.ts"
 anchor = '''
-      if (aim.path && (await this.#o.disk.readText(aim.path)) === kept.text)
-        await storage.removeRange(key);
+      if (aim.path && (await this.#o.disk.readText(aim.path)) === kept.text) await this.#ended(key);
       else left.push({ key, kept });
 '''
 replacement = '''
@@ -645,10 +644,10 @@ replacement = '''
 id = "WaitingHoldsPath"
 file = "frontend/src/workspace/files.svelte.ts"
 anchor = '''
-      if (kept?.path === path && kept.to === undefined) return true;
+      if (kept?.path === path && kept.to === undefined && !kept.gone) return true;
 '''
 replacement = '''
-      if (kept?.path === path) return true;
+      if (kept?.path === path && !kept.gone) return true;
 '''
 
 [[mutant]]

@@ -5,13 +5,17 @@ import type { AsideAnswer, FileBanner } from "../workspace/files.svelte";
 import { readOnlyText } from "../workspace/readOnly";
 import { workspace } from "../workspace/workspace.svelte";
 import { type Posted, useBanners } from "./banners/banners.svelte";
+import ConfirmDialog from "./ConfirmDialog.svelte";
 import { focusContent } from "./focusContent";
+import { notice } from "./notice.svelte";
 import { resync } from "./resync";
 
 /** How many files the banner names before « … »: the rest is in Fichiers. */
 const NAMED = 3;
 
 let busy = $state(false);
+/** FD-4 « Fichier parti »: what « Oublier ce texte » asks about, while it asks. */
+let forgetting = $state.raw<{ path: string; text: string } | undefined>();
 
 async function run(action: () => Promise<void> | void) {
   busy = true;
@@ -22,6 +26,37 @@ async function run(action: () => Promise<void> | void) {
     await tick();
     // GF-2: her answer took the button away: the keyboard is in the text or the table again.
     if (document.activeElement === document.body) focusContent();
+  }
+}
+
+/** « Recréer » (FD-4 « Fichier parti »): says why when nothing was written. */
+async function recreate(path: string) {
+  try {
+    if ((await workspace.recreateGone(path)) === "taken")
+      notice.show(t("files.waiting.taken", { name: path }), "alert");
+  } catch (err) {
+    console.warn("recreate:", err instanceof Error ? err.message : "failed");
+    notice.show(t("files.waiting.failed", { name: path }), "alert");
+  }
+}
+
+/** « Oublier ce texte », once confirmed: says when the text could not be erased. */
+async function forget(path: string, text: string) {
+  try {
+    await workspace.forgetGone(path, text);
+  } catch (err) {
+    console.warn("forget:", err instanceof Error ? err.message : "failed");
+    notice.show(t("files.waiting.forget.failed", { name: path }), "alert");
+  }
+}
+
+/** « Copier le texte »: she may rely on it to forget the text, so she is told whether it worked. */
+async function copy(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    notice.show(t("share.copied"));
+  } catch {
+    notice.show(t("search.error.copy"), "alert");
   }
 }
 
@@ -136,6 +171,37 @@ function post(id: string, path: string, banner: FileBanner): Posted {
             : "blocking",
         banner: { text: t("files.waiting", { name: path }) },
       };
+    case "waitingGone":
+      // FD-4 « Fichier parti »: her words are on no file: said as long as they wait, with what she can do of them.
+      return {
+        id,
+        cls: "blocking",
+        banner: {
+          text: t(banner.free === false ? "files.waiting.replaced" : "files.waiting.gone", {
+            name: path,
+          }),
+          tone: "warning",
+          actions: [
+            ...(banner.free
+              ? [
+                  {
+                    label: t("external.recreate"),
+                    disabled: busy,
+                    run: () => run(() => recreate(path)),
+                  },
+                ]
+              : []),
+            { label: t("files.waiting.copy"), run: () => copy(banner.text) },
+            {
+              label: t("files.waiting.forget"),
+              disabled: busy,
+              run: () => {
+                forgetting = { path, text: banner.text };
+              },
+            },
+          ],
+        },
+      };
     case "homonym":
       return question(
         id,
@@ -236,3 +302,18 @@ function post(id: string, path: string, banner: FileBanner): Posted {
   }
 }
 </script>
+
+{#if forgetting}
+  <ConfirmDialog
+    el="files.forget"
+    title={t("files.waiting.forget.title", { name: forgetting.path })}
+    body={t("files.waiting.forget.body")}
+    verb={t("files.waiting.forget")}
+    danger
+    answer={(yes) => {
+      const asked = forgetting;
+      forgetting = undefined;
+      if (yes && asked) void run(() => forget(asked.path, asked.text));
+    }}
+  />
+{/if}

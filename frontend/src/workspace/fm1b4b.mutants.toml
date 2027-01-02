@@ -19,8 +19,8 @@ replacement = "      if (refused && false) {\n"
 [[mutant]]
 id = "copycurrent"
 file = "frontend/src/workspace/files.svelte.ts"
-anchor = "const genesisText = f && genesisTextOf(this.#o.projectId, f.path, doc, id);"
-replacement = "const genesisText = f && ((g) => (g.documentId === id ? g.text : undefined))(fileGenesis(this.#o.projectId, f.path, (await this.#textAt(f.path)) ?? \"\"));"
+anchor = "const genesisText = origin && genesisTextOf(this.#o.projectId, origin, doc, id);"
+replacement = "const genesisText = origin && ((g) => (g.documentId === id ? g.text : undefined))(fileGenesis(this.#o.projectId, origin, (await this.#textAt(origin)) ?? \"\"));"
 
 # L2: the way back to her file ignores what four refusals left, and the caller drops the copy
 [[mutant]]

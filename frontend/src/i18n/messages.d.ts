@@ -558,6 +558,8 @@ interface InkwellMessageArgs {
   "readOnly.rightsUnknown": undefined;
   "readOnly.suspended": undefined;
   "readOnly.malformed": undefined;
+  "readOnly.gone": undefined;
+  "readOnly.replaced": undefined;
   "access.suspended": { name: string | number; time: string | number };
   "access.suspended.at": { time: string | number };
   "access.suspended.by": undefined;
@@ -968,6 +970,15 @@ interface InkwellMessageArgs {
   "files.elsewhere": { at: string | number; name: string | number };
   "files.waiting": { name: string | number };
   "files.aside.moved": { aside: string | number; name: string | number };
+  "files.waiting.gone": { name: string | number };
+  "files.waiting.replaced": { name: string | number };
+  "files.waiting.copy": undefined;
+  "files.waiting.forget": undefined;
+  "files.waiting.forget.title": { name: string | number };
+  "files.waiting.forget.body": undefined;
+  "files.waiting.taken": { name: string | number };
+  "files.waiting.failed": { name: string | number };
+  "files.waiting.forget.failed": { name: string | number };
   "files.notShared": { count: number; names: string | number };
   "files.notShared.ranks": { name: string | number };
   "files.bound.ranks": { name: string | number };

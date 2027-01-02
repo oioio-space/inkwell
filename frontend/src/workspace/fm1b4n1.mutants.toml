@@ -1,0 +1,645 @@
+# FM1b-4n1 mutants of the webview. The ids and their killers are fixed by the criterion code-mutants of
+# gates/FM1b-4n1.toml. Each one undoes one sentence of docs/design/spec.md §5.7 (GF-4) or docs/protocol/spec.md §4.10.1
+# (FD-4 « Fichier parti »).
+
+[[mutant]]
+id = "MainTakesItsPlace" # main.typ and the keyboard with it (the code before this block)
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+        await this.refreshFiles();
+        return;
+      }
+      if (version === undefined) return;
+'''
+replacement = '''
+        await this.refreshFiles();
+        await this.openFile(entryPath());
+        return;
+      }
+      if (version === undefined) return;
+'''
+
+[[mutant]]
+id = "SaidAgain" # the toast comes back at every look
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+        if (this.#goneSaid) return;
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "ImageLeaves" # an image, which has no text, is not held
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+    if (!was) return;
+    const doc'''
+replacement = '''
+    if (was?.text === undefined || path.endsWith(".png")) return;
+    const doc'''
+
+[[mutant]]
+id = "GoneStaysOpen" # a file not shared, gone, can still be written in: its keys have no file
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+else if (!shared && !this.opened?.gone) this.#holdGone(path);'''
+replacement = '''
+else void shared;'''
+
+[[mutant]]
+id = "TextLost" # the view shows what the file held when it was opened, not what she typed
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+const text = was.pending?.text() ?? (isFileDoc(doc) ? doc.text.toString() : was.text);'''
+replacement = '''
+const text = was.text;
+    void doc;'''
+
+[[mutant]]
+id = "KeysNotKept" # her keys not written yet are not put in the outbox
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+    void this.#fileDocs?.fileGone(path);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "SharedIsHeld" # a shared file becomes read-only too, though its document is there to write in
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+const shared = this.#fileDocs?.paths.includes(path) === true;'''
+replacement = '''
+const shared = false;'''
+
+[[mutant]]
+id = "BackUnseen" # the file is back, shared meanwhile, and its view stays closed to her
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+    await this.#openAgain(path, now && { version, read: now });
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "JudgedOnce" # shared or not is judged once: removed from the project since, it still takes her words
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+if (!shared && !this.opened?.gone)'''
+replacement = '''
+if (!shared && !this.#goneSaid && !this.opened?.gone)'''
+
+[[mutant]]
+id = "OneLook" # a file away for the instant of a save is gone
+file = "frontend/src/workspace/gone.ts"
+anchor = '''
+return this.now() - first >= APART_MS;'''
+replacement = '''
+return true;'''
+
+[[mutant]]
+id = "FirstEditPublished" # the first edit of a file that is gone stays bound to its document
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+        await this.#unbind((p) => p === path);
+      } finally {'''
+replacement = '''
+      } finally {'''
+
+[[mutant]]
+id = "GoneFileComesBack" # her keys make the file she removed again, under its old name
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (aim && !aim.shared && (cur === undefined ||'''
+replacement = '''
+      if (aim && !aim.shared && cur === undefined)
+        await this.#o.disk.writeBack(path, undefined, kept.text);
+      else if (aim && !aim.shared && (cur === undefined ||'''
+
+[[mutant]]
+id = "NeverGivenBack" # the file is back, and the text that waits for it waits on until the next start
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    this.#keptLeft = true; // each pass looks again
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "AnotherTakesHerWords" # another file under the name takes the text that waits
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+(cur === undefined || (kept.gone && cur !== kept.read))'''
+replacement = '''
+cur === undefined'''
+
+[[mutant]]
+id = "GoneForgotten" # that the file was gone is lost at a restart: another one under its name takes her text
+file = "frontend/src/workspace/outbox.ts"
+anchor = '''
+    ...(k.gone === true && { gone: true as const }),
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "NotSaid" # her text waits, and nothing says so
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+of new Set([...this.#parted.values()].map((g) => g.kept.path))) {'''
+replacement = '''
+of new Set<string>()) {'''
+
+[[mutant]]
+id = "RecreatedEmpty" # « Recréer » makes the file again without her words
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+writeBack(path, undefined, first.kept.text)'''
+replacement = '''
+writeBack(path, undefined, first.kept.read)'''
+
+[[mutant]]
+id = "CopyIsMissing" # « Copier le texte » copies the name
+file = "frontend/src/ui/FileBanners.svelte"
+anchor = '''
+run: () => copy(banner.text)'''
+replacement = '''
+run: () => copy(path)'''
+
+[[mutant]]
+id = "RecreateOverAnother" # « Recréer » is offered while another file has the name
+file = "frontend/src/ui/FileBanners.svelte"
+anchor = '''
+            ...(banner.free
+'''
+replacement = '''
+            ...(banner.path
+'''
+
+[[mutant]]
+id = "NotSaidForAShared" # the toast also appears over the banner of a shared file
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+if (!shared) notice.showLive('''
+replacement = '''
+notice.showLive('''
+
+[[mutant]]
+id = "BackAsItWasIsNotSeen" # the file is back unchanged, and its view stays closed
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+        this.#version = null; // back, even as it was, it is a new version
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "NetworkErrorIsALook" # no answer counts as « gone »
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+if (response.status === 404) return null;'''
+replacement = '''
+if (!response.ok) return null;'''
+
+[[mutant]]
+id = "SharedBackNotJudged" # the looks that missed a file are not forgotten when it returns
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+      this.#looks.look(path, true);
+      this.#goneSaid'''
+replacement = '''
+      this.#goneSaid'''
+
+[[mutant]]
+id = "AskedWhileHidden" # the disk is asked each second for a window nobody sees
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+ || document.hidden'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "FoundedFromAnother" # a file this device founded from another one is taken for hers
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+(!k.gone && this.#isMine(b.nodeId))'''
+replacement = '''
+this.#isMine(b.nodeId)'''
+
+[[mutant]]
+id = "RecreatedUnderADocument" # « Recréer » is offered under the name of a shared document
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+if (kept.gone) await this.#waitGone(key, kept, true);'''
+replacement = '''
+if (kept.gone) await this.#waitGone(key, kept);'''
+
+[[mutant]]
+id = "ForgottenUntilRestart" # « Oublier ce texte » hides the text, which is back at the next start
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+        await this.#o.storage?.removeRange(key); // refused, it throws here: the banner stays
+        await this.#ended(key);
+'''
+replacement = '''
+        this.#parted.delete(key.join("/"));
+'''
+
+[[mutant]]
+id = "ForgetsUnseen" # « Oublier ce texte » erases words she was not shown
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (textOfParted(hers) !== text) return;
+'''
+replacement = '''
+      void text;
+'''
+
+[[mutant]]
+id = "OutboxLooksOnce" # the outbox takes one look for « gone »
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+if (!this.#looks.look(kept.path, there)) {'''
+replacement = '''
+if (there) {'''
+
+[[mutant]]
+id = "NoAnswerIsALook" # the outbox takes no answer for a look
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (there === undefined) return; // no answer is no look
+'''
+replacement = '''
+      if (there === undefined) this.#lookSoon(key);
+'''
+
+[[mutant]]
+id = "NoSecondLook" # nothing looks again at a file missed once: she is never told
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+        if (!there) this.#lookSoon(key);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "RecreateWritesOverAnother" # « Recréer » overwrites a file that took the name meanwhile
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+writeBack(path, undefined, first.kept.text)'''
+replacement = '''
+writeBack(path, await sha256((await this.#o.disk.readText(path)) ?? ""), first.kept.text)'''
+
+[[mutant]]
+id = "RefusedIsMade" # « Recréer » is refused, and her text is dropped as if it were written
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+            if (err instanceof ExternalEditError) return true;'''
+replacement = '''
+            if (err instanceof ExternalEditError) return false;'''
+
+[[mutant]]
+id = "RecreateKeepsTheFirstTextOnly" # « Recréer » loses what she typed in her second view
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      await this.#replayAll(more.map(({ key, kept: { gone: _, ...kept } }) => ({ key, kept })));
+'''
+replacement = '''
+      for (const { key } of more) await this.#ended(key);
+'''
+
+[[mutant]]
+id = "OnlyOneTextIsCopied" # the banner, and « Copier le texte », leave one of her two texts out
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+hers.map((g) => g.kept.text).join("\n");'''
+replacement = '''
+hers[0]?.kept.text ?? "";'''
+
+[[mutant]]
+id = "ToldTooLate" # a file that takes the name before her keys reach the outbox gets them
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+...(this.#leftDisk === path && { gone: true as const })'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "ComesBackBetweenTries" # the file leaves between two tries of a return, which makes it again
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      if (cur === undefined) {
+        this.#keptLeft = true; // it left'''
+replacement = '''
+      if (cur === undefined) {
+        await this.#o.disk.writeBack(path, undefined, r.kept.text);
+        return undefined; // it left'''
+
+[[mutant]]
+id = "CopyFailsSilently" # the copy is refused, and she relies on it
+file = "frontend/src/ui/FileBanners.svelte"
+anchor = '''
+notice.show(t("search.error.copy"), "alert");'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "RefusalIsSilent" # « Recréer » wrote nothing, and nothing says why
+file = "frontend/src/ui/FileBanners.svelte"
+anchor = '''
+=== "taken")'''
+replacement = '''
+=== "nothing")'''
+
+[[mutant]]
+id = "ForgottenUnasked" # « Oublier ce texte » destroys her words at the first click
+file = "frontend/src/ui/FileBanners.svelte"
+anchor = '''
+forgetting = { path, text: banner.text };'''
+replacement = '''
+void workspace.forgetGone(path, banner.text);'''
+
+[[mutant]]
+id = "NoIsYes" # « Annuler » forgets the text
+file = "frontend/src/ui/FileBanners.svelte"
+anchor = '''
+if (yes && asked)'''
+replacement = '''
+if (asked)'''
+
+[[mutant]]
+id = "LeftViewNotGivenUp" # she opens another file at once: her words stay in the document of the one gone
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+        if (await this.#leftGone(o)) continue;
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "PublicationLeftNotGivenUp" # a view left while its publication fails keeps her words in its document
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (this.#opened !== o) await this.#leftGone(o);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "CrashedCopyDropped" # the page went before the two looks: the copy of a file gone waits for nothing
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      const f = byPath.get(origin); // none:'''
+replacement = '''
+      const f = byPath.get(origin); if (!f) continue; // none:'''
+
+[[mutant]]
+id = "GoneTextCountsHere" # her text that waits for a file gone counts against the file now under its name
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+kept.to === undefined && !kept.gone) return true;'''
+replacement = '''
+kept.to === undefined) return true;'''
+
+[[mutant]]
+id = "FailedRecreateIsMade" # Go could not write « Recréer », and her record is erased all the same
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+            if (err instanceof ExternalEditError) return true;
+            throw err;
+'''
+replacement = '''
+            if (err instanceof ExternalEditError) return true;
+            return false;
+'''
+
+[[mutant]]
+id = "ForgetKeepsOneText" # « Oublier » erases one of the two texts it showed
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      for (const { key } of hers) {
+'''
+replacement = '''
+      for (const { key } of hers.slice(0, 1)) {
+'''
+
+[[mutant]]
+id = "ForgetFailureSwallowed" # the record stays, and the banner says it left
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+        await this.#o.storage?.removeRange(key); // refused'''
+replacement = '''
+        await this.#o.storage?.removeRange(key).catch(() => {}); // refused'''
+
+[[mutant]]
+id = "GoneAtFileGoneForAll" # every record kept while one file is told gone says its own file is gone
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+...(this.#leftDisk === path && {'''
+replacement = '''
+...(this.#leftDisk !== undefined && {'''
+
+[[mutant]]
+id = "ForgetFailsUnsaid" # the text could not be erased, and nothing says so
+file = "frontend/src/ui/FileBanners.svelte"
+anchor = '''
+notice.show(t("files.waiting.forget.failed", { name: path }), "alert");
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "LooksNeverForgotten" # the outbox's looks that missed a file are not forgotten when it is found
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+    if (cur !== undefined) this.#looks.look(path, true);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "LooksAfterClose" # the page of a project closed between two looks judges the file all the same
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+      this.#lookAgain.delete(at);
+      if (this.#stopped) return;
+'''
+replacement = '''
+      this.#lookAgain.delete(at);
+'''
+
+[[mutant]]
+id = "LookResetAtOpenDropped" # a look that missed the file counts at its next opening
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+    if (typeof version === "string") this.#looks.look(path, true);
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "RecreateNotRefreshed" # the file made again is not in the sidebar
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+      return made;
+    } finally {
+      await this.refreshFiles();
+'''
+replacement = '''
+      return made;
+    } finally {
+'''
+
+[[mutant]]
+id = "ReopenedWhileGone" # the view of a file gone opens it again, and shows nothing of it
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+if (!this.opened?.gone || path !== this.current) void'''
+replacement = '''
+void'''
+
+[[mutant]]
+id = "AnyContentIsBack" # whatever is under the name is the file back
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+if (known !== undefined && now?.text !== known && now?.text !== this.opened.text) {'''
+replacement = '''
+if (known !== undefined && !now) {'''
+
+[[mutant]]
+id = "TextNotKept" # the view forgets the text it read
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+return { opening, text: read.text, read: read.text };'''
+replacement = '''
+return { opening, text: read.text };'''
+
+[[mutant]]
+id = "NoTextIsAnother" # a text that cannot be read says « another file »
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+    if (known !== undefined && read === undefined) return;
+'''
+replacement = '''
+'''
+
+[[mutant]]
+id = "SameNameDoesNothing" # she chooses the name in the list and nothing opens
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+await this.#openAt(path, path === entryPath() ? undefined : this.nodeOf(path));'''
+replacement = '''
+if (path !== this.current) await this.#openAt(path, path === entryPath() ? undefined : this.nodeOf(path));'''
+
+[[mutant]]
+id = "FirstLineNeverBack" # the other file leaves and the view still speaks of it
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+this.#show({ ...this.opened, gone: "absent" });'''
+replacement = '''
+void shared;'''
+
+[[mutant]]
+id = "ImageNeverBack" # a file with no text is never known again
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+if (known !== undefined && now?.text !== known && now?.text !== this.opened.text) {'''
+replacement = '''
+if (known === undefined || (now?.text !== known && now?.text !== this.opened.text)) {'''
+
+[[mutant]]
+id = "FocusDropped" # the keyboard falls to the page when the view is made anew
+file = "frontend/src/ui/focusContent.ts"
+anchor = '''
+if (had) focusContent();'''
+replacement = '''
+if (had) return;'''
+
+[[mutant]]
+id = "FocusTaken" # the file back takes a keyboard that was elsewhere
+file = "frontend/src/ui/focusContent.ts"
+anchor = '''
+else if (inView()) (document.activeElement as HTMLElement).blur();'''
+replacement = '''
+else focusContent();'''
+
+[[mutant]]
+id = "OtherFileNotSaid" # her banner does not say that another file has the name
+file = "frontend/src/ui/FileBanners.svelte"
+anchor = '''
+banner.free === false ? "files.waiting.replaced" : "files.waiting.gone"'''
+replacement = '''
+"files.waiting.gone"'''
+
+[[mutant]]
+id = "UnknownSaidAsTaken" # no answer from Go is said as another file
+file = "frontend/src/workspace/files.svelte.ts"
+anchor = '''
+const free = taken || there === true ? false : there === false || undefined;'''
+replacement = '''
+const free = there === false && !taken;'''
+
+[[mutant]]
+id = "PublishedReadAgain" # her own saves are read again, each second
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+else if (this.#fileDocs?.paths.includes(path)) this.#version = version;'''
+replacement = '''
+else if (this.#fileDocs?.paths.includes(path)) (await this.#readText(path), (this.#version = version));'''
+
+[[mutant]]
+id = "RecreatedNotOpened" # the file she made again is « another one »
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+if (made === "made" && path === this.current && this.opened?.gone)'''
+replacement = '''
+if (made === "taken" && this.opened?.gone)'''
+
+[[mutant]]
+id = "ShownNotKnown" # a file holding the very text shown is another one
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+ && now?.text !== this.opened.text) {'''
+replacement = '''
+) {'''
+
+[[mutant]]
+id = "OpeningTextStillKnown" # a shared file is still known by what its view read at opening
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+const read = this.#node ? text : (was.read ?? text);'''
+replacement = '''
+const read = was.read ?? text;'''
+
+[[mutant]]
+id = "FirstKeysNotKnown" # her first keys, forgotten, make another file of the one that is back unchanged
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+const read = this.#node ? text : (was.read ?? text);'''
+replacement = '''
+const read = text;'''
+
+[[mutant]]
+id = "FollowsTheOther" # the view takes the node of the other file, and goes where that one is renamed
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+    if (!this.opened?.gone)
+      this.#node ??='''
+replacement = '''
+      this.#node ??='''
+
+[[mutant]]
+id = "PlaceLost" # the caret goes to the top when the view is made anew
+file = "frontend/src/ui/focusContent.ts"
+anchor = '''
+    if (state && scroll && view && view !== was) {'''
+replacement = '''
+    if (state && scroll && view && view === was) {'''
+
+[[mutant]]
+id = "PlaceToAnother" # the file she opened meanwhile takes the caret of the one gone
+file = "frontend/src/workspace/workspace.svelte.ts"
+anchor = '''
+    if (ticket === this.#openTicket) await restore();'''
+replacement = '''
+    await restore();'''
