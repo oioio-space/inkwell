@@ -49,7 +49,7 @@ func (v *view) past(frontier []Hash) (bitset, bool) {
 		if !ok {
 			return nil, false
 		}
-		p.or(v.anc[i])
+		p.or(v.anc[i][:len(p)]) // a skeleton's are longer: nothing past the last op.
 		p.set(i)
 	}
 	return p, true

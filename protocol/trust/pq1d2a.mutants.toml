@@ -50,8 +50,8 @@ replacement = "if err := l.verifyPending(op); err != nil && false {"
 id = "T7"
 rule = "§4.11.5: an op is verified under the current binding of its author, not again on its own past"
 file = "protocol/trust/listv3.go"
-anchor = "past := make(bitset, skeletonWords)\n\tfor _, h := range op.Prev {"
-replacement = "past := make(bitset, skeletonWords)\n\tfor _, h := range l.frontier() {"
+anchor = "past, _ := b.v.past(op.Prev)"
+replacement = "past, _ := b.v.past(l.frontier())"
 
 [[mutant]]
 id = "T8"

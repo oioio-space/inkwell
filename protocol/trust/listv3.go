@@ -97,8 +97,11 @@ func (l *List) boundNow(key []byte) [][]byte {
 // binder returns the binder over the skeleton of the stored ops (their order and ancestry, without the fold's sweep).
 func (l *List) binder() *binder {
 	if l.skel == nil {
+		if l.cuts == nil {
+			l.cuts = make(map[*node]cutInfo)
+		}
 		b := newBinder(&view{
-			index: make(map[Hash]int, len(l.ops)), memo: make(map[int]cutInfo),
+			index: make(map[Hash]int, len(l.ops)), memo: l.cuts,
 			rank: make(map[string]int), last: make(map[string]int), memberAt: make(map[string]int),
 		})
 		for _, nd := range slices.SortedFunc(maps.Values(l.ops), cmpNodes) {
@@ -166,6 +169,20 @@ func (l *List) BoundKey(pub ed25519.PublicKey) []byte {
 	return bytes.Clone(single(l.boundNow(pub)))
 }
 
+// BoundKeyAt returns liée(past(frontier), key) of §4.11.3, the key K-1 verifies an op of key under when its parents are
+// frontier: a decision of key that names frontier is verified under it (§4.4). It is nil when there is none, or several
+// different ones, or when frontier names an op that is not stored. Once frontier is stored, the answer never changes.
+func (l *List) BoundKeyAt(key ed25519.PublicKey, frontier []Hash) []byte {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b := l.binder()
+	past, ok := b.v.past(frontier)
+	if !ok {
+		return nil
+	}
+	return bytes.Clone(single(b.boundIn(b.v.sweep(past.positions()).stands, past, string(key))))
+}
+
 // single returns the only key of keys, or nil.
 func single(keys [][]byte) []byte {
 	if len(keys) != 1 {
@@ -193,12 +210,7 @@ func (l *List) integrateV3(op Op) error {
 		return nil // verified under its own key before.
 	}
 	b := l.binder()
-	past := make(bitset, skeletonWords)
-	for _, h := range op.Prev {
-		j := b.v.index[h]
-		past.or(b.v.anc[j])
-		past.set(j)
-	}
+	past, _ := b.v.past(op.Prev) // its parents are stored.
 	in := past.positions()
 	if !slices.ContainsFunc(in, func(i int) bool { // §4.11.3: the author received the admin role in the op's past.
 		o := b.v.nodes[i].op

@@ -1,7 +1,7 @@
 # Inkwell protocol
 
 This MPL-2.0 Go module contains the existing binary formats used by Inkwell:
-membership operations and attestations (`trust`), invitation tickets and lobby
+membership operations and attestations (`trust`), signed decisions (`policy`), invitation tickets and lobby
 messages (`invite`), blob pull frames and BLAKE3 identifiers (`blob`), and the
 internal webview envelope (`bridge`). `sig` contains the existing Ed25519 key
 validator. The root package exports the specification §16 bounds and opaque peer
@@ -40,8 +40,8 @@ The TypeScript runner in `@inkwell/protocol` reads the same files directly.
 
 Run tests independently with `cd protocol && go test -race ./...`. Regenerate into
 a temporary directory with `go run ./cmd/vectors OUT CASES_JSON` (the Chalkias
-cases file is an explicit input). This branch has no policy implementation:
-`policy.json` remains a preserved future fixture, not a generated codec claim.
+cases file is an explicit input). `policy` reads and writes signed decisions (spec
+§4.4); `policy.json` still holds the form they replaced, until block FM1c-4b3.
 The CBOR generator runs from the frontend using `pnpm run vectors:repo` and writes
 JSON to stdout. Future proposed formats in these generators remain reference
 fixtures until their migration steps; they are not enabled in the application.

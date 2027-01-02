@@ -1,5 +1,3 @@
-//go:build fm1c4b1spec
-
 // SPDX-License-Identifier: MPL-2.0
 
 package policy_test

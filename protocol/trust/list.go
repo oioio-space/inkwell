@@ -83,6 +83,9 @@ type List struct {
 	// skel is the order and ancestry of the stored ops with the admissions and
 	// removals of each key, for the bindings of hybrid ops; nil when stale.
 	skel *binder
+	// cuts memoizes the verdicts on the self-cuts for skel, by op and not by position, which an earlier op moves: each
+	// depends on the ancestors of its op alone, so it outlives a rebuilt skeleton.
+	cuts map[*node]cutInfo
 	// load is set while [List.LoadAll] runs: the signatures are collected there instead of verified.
 	load *loadState
 	// decisions is the source of the Seen of the ops issued ([WithDecisions]); nil: none.
@@ -748,5 +751,5 @@ func (l *List) LoadAll(ctx context.Context, ops []Op) error {
 // reset empties l, as it was made.
 func (l *List) reset() {
 	l.ops, l.heads = make(map[Hash]*node), make(map[Hash]struct{})
-	l.view, l.pending, l.skel, l.gen = nil, nil, nil, 0
+	l.view, l.pending, l.skel, l.cuts, l.gen = nil, nil, nil, nil, 0
 }

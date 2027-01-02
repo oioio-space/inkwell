@@ -336,7 +336,7 @@ func generate(dir, casesPath string) {
 	tv = append(tv, vector{ID: "sync-ops-classical", Status: "normative", Desc: "Réponse Ops dont l'op est de version 1 : refusée, rien n'est appliqué (aucun chemin classique).", Decoder: "trust_sync", Context: syncCtx, Input: hx(cOps), Verdict: verdict(err)})
 	write(root, "trust.json", vectorFile{Keys: keys, Vectors: tv})
 
-	// policy.json is preserved: this branch has no policy codec.
+	// policy.json is preserved: it holds the form that package policy replaced, until block FM1c-4b3.
 	// ---- blob ----
 	var bv []vector
 	data := bytes.Repeat([]byte("inkwell "), 2048) // 16 KiB

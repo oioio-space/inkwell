@@ -1755,7 +1755,7 @@ why = "the verdict on a self-cut is no longer memoised: a cut that is read twice
 
 [[mutant.edit]]
 file = "protocol/trust/fold.go"
-before = "\tv.memo[k] = c\n"
+before = "\tv.memo[v.nodes[k]] = c\n"
 after = ""
 
 [[mutant]]
@@ -1830,7 +1830,7 @@ why = "MK1's edit on chained cuts: without the memo a chain of s cuts costs 2^s 
 
 [[mutant.edit]]
 file = "protocol/trust/fold.go"
-before = "\tv.memo[k] = c\n"
+before = "\tv.memo[v.nodes[k]] = c\n"
 after = ""
 
 [[mutant]]

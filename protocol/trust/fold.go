@@ -72,7 +72,7 @@ func (n *node) grant() bool { return n.level() == int(RoleAdmin) }
 // nodes, which is sorted by ≺.
 type view struct {
 	index    map[Hash]int
-	memo     map[int]cutInfo // self-cut position → verdict on its own ancestors.
+	memo     map[*node]cutInfo // self-cut (its op: a position moves) → verdict on its own ancestors.
 	rank     map[string]int
 	last     map[string]int // member key → position of its ≺-latest surviving role op.
 	memberAt map[string]int // member key → index in members.
@@ -115,7 +115,7 @@ func fold(ops map[Hash]*node) *view {
 	slices.SortFunc(nodes, cmpNodes)
 	n := len(nodes)
 	v := &view{
-		nodes: nodes, index: make(map[Hash]int, n), anc: make([]bitset, n), memo: make(map[int]cutInfo),
+		nodes: nodes, index: make(map[Hash]int, n), anc: make([]bitset, n), memo: make(map[*node]cutInfo),
 		auth: make([]string, n), subj: make([]string, n),
 		rank: make(map[string]int), last: make(map[string]int), memberAt: make(map[string]int),
 	}
@@ -246,11 +246,11 @@ type cutInfo struct {
 // selfCut judges the self-cut at position k on the membership of its
 // ancestors alone, a strictly smaller set.
 func (v *view) selfCut(k int) cutInfo {
-	if c, ok := v.memo[k]; ok {
+	if c, ok := v.memo[v.nodes[k]]; ok {
 		return c
 	}
 	c := v.verdict(v.sweep(v.anc[k].positions()), v.auth[k])
-	v.memo[k] = c
+	v.memo[v.nodes[k]] = c
 	return c
 }
 
