@@ -1,0 +1,239 @@
+# FM1c-4b2, draft: mutants of what the journal says and of signing, played on the full prototype (2027-01-02). Each
+# anchor is a line of that prototype; the lot's code step writes them, or the lot moves the anchor before its freeze.
+# The test that kills each one is named beside it.
+
+[[mutant]] # TestCases/SecondCutHadNotSeen
+id = "F1"
+rule = "PD-9: a change of the member list is a new answer"
+file = "protocol/policy/fold.go"
+anchor = "j.folded != nil && slices.Equal(j.folded.frontier, frontier)"
+replacement = "j.folded != nil && len(frontier) > 0"
+
+[[mutant]] # TestCases/DecidedSuspended
+id = "F2"
+rule = "PD-9: the author was an administrator at the decision"
+file = "protocol/policy/fold.go"
+anchor = "j.list.AdminAt(e.rec.Author, e.rec.Members) && len("
+replacement = "len(e.rec.Members) > 0 && len("
+
+[[mutant]] # TestCases/AntedatedAfterRemoval
+id = "F3"
+rule = "PD-9: a cut that had not seen it makes it fall"
+file = "protocol/policy/fold.go"
+anchor = "len(j.missed(v, i)) == 0"
+replacement = "len(j.missed(v, i)) >= 0"
+
+[[mutant]] # TestCases/CutThatNamesTheLastOnly
+id = "F4"
+rule = "PD-9: a cut has seen the ancestors of what it names"
+file = "protocol/policy/fold.go"
+anchor = """			p.or(j.recs[i].past)
+"""
+replacement = ""
+
+[[mutant]] # TestCases/ConcurrentTrashAndKeep
+id = "F5"
+rule = "PD-11: a refusal wins"
+file = "protocol/policy/fold.go"
+anchor = "case kept != 0:"
+replacement = "case kept != 0 && trashed == 0:"
+
+[[mutant]] # TestCases/ConcurrentTrashAndKeep
+id = "F6"
+rule = "PD-11: the disagreement is reported"
+file = "protocol/policy/fold.go"
+anchor = "Contested: trashed != 0}"
+replacement = "Contested: false}"
+
+[[mutant]] # TestCases/LaterDecisionReplaces
+id = "F7"
+rule = "PD-11: a decision replaces those it has seen"
+file = "protocol/policy/fold.go"
+anchor = "by[w] &^= seen[w]"
+replacement = "_ = seen[w]"
+
+[[mutant]] # TestCases/RestoreCoversWhatIsOnItsWay
+id = "F8"
+rule = "PD-10: a restoration covers what is on its way"
+file = "protocol/policy/fold.go"
+anchor = "!live && !past.has(t) {"
+replacement = "!past.has(t) {"
+
+[[mutant]] # TestCases/RestoreNotWidenedByARemovedAuthor
+id = "F9"
+rule = "PD-10: a removed author does not widen it"
+file = "protocol/policy/fold.go"
+anchor = " || !live && !past.has(t) {"
+replacement = " {"
+
+[[mutant]] # TestCases/RestoreOutlivesWhatItRestored
+id = "F10"
+rule = "PD-10: it outlives what it restored"
+file = "protocol/policy/fold.go"
+anchor = "!live && !past.has(t) {"
+replacement = "!live {"
+
+[[mutant]] # TestCases/RestoreOfARemovedAuthor
+id = "F11"
+rule = "PD-10: a restoration that does not stand restores nothing"
+file = "protocol/policy/fold.go"
+anchor = "!v.stands.has(i) || r.seen.has(i) ||"
+replacement = "r.seen.has(i) ||"
+
+[[mutant]] # TestCases/Requests
+id = "F12"
+rule = "PD-12: another request is another question"
+file = "protocol/policy/fold.go"
+anchor = "slices.Contains(j.recs[i].rec.Items, Item{Node: n, Request: req})"
+replacement = "len(j.recs[i].rec.Items) > 0"
+
+[[mutant]] # TestCases/Requests
+id = "F13"
+rule = "PD-12: an answer that does not stand answers nothing"
+file = "protocol/policy/fold.go"
+anchor = "v.stands.has(i) && slices.Contains("
+replacement = "(v.stands.has(i) || i >= 0) && slices.Contains("
+
+[[mutant]] # TestFoldAgainstReference
+id = "F14"
+rule = "PD-11: By is the last in order, by Lamport first"
+file = "protocol/policy/fold.go"
+anchor = "cmpRecords(&j.recs[last], &j.recs[i]) < 0"
+replacement = "cmpRecords(&j.recs[last], &j.recs[i]) > 0"
+
+[[mutant]] # TestCases/RestoreNotWidenedByAKnownDeadRecord
+id = "F15"
+rule = "PD-10: a record that the restorer knew to be dead gains nothing"
+file = "protocol/policy/fold.go"
+anchor = "		if knew.has(i) {"
+replacement = "		if knew.has(i) && live {"
+
+[[mutant]] # TestCases/RemovalBeforeTheDecisionItNames
+id = "F16"
+rule = "Missing: what a cut names and that is not here is told"
+file = "protocol/policy/fold.go"
+anchor = "[h]; !here {"
+replacement = "[h]; !here && i < 0 {"
+
+[[mutant]] # TestCases/RestoreLosesARecordWhoseGrantFell
+id = "F17"
+rule = "PD-10: nor does a record whose author was no administrator"
+file = "protocol/policy/fold.go"
+anchor = "if r := &j.recs[t].rec; !j.list.AdminAt(r.Author, r.Members) {"
+replacement = "if r := &j.recs[t].rec; r.Kind != Trash {"
+
+[[mutant]] # TestRulingsOfEachFile
+id = "F18"
+rule = "Rulings: a node that two records name has its own answer"
+file = "protocol/policy/fold.go"
+anchor = "if l.prev != 0 || !known {"
+replacement = "if !known {"
+
+[[mutant]] # TestBudget
+id = "G1"
+rule = "PD-8: the last 32 only keep and restore"
+file = "protocol/policy/decide.go"
+anchor = "const keptBack = 32"
+replacement = "const keptBack = 0"
+
+[[mutant]] # TestKeepNamesWhatItAnswers
+id = "G2"
+rule = "PD-14: a decision names the heads that bear on its nodes"
+file = "protocol/policy/decide.go"
+anchor = """		want.or(by)
+"""
+replacement = """		_ = by
+"""
+
+[[mutant]] # TestPastSixtyFourHeads
+id = "G3"
+rule = "PD-14: a gesture that would not prevail is not signed"
+file = "protocol/policy/decide.go"
+anchor = "if must[w]&^p != 0 {"
+replacement = "if must[w]&^p != 0 && left == 0 {"
+
+[[mutant]] # TestBudget
+id = "G4"
+rule = "PD-13: a gesture that fits what is left is signed"
+file = "protocol/policy/decide.go"
+anchor = "len(recs) > left"
+replacement = "len(recs) >= left"
+
+[[mutant]] # TestPastSixtyFourMemberHeads
+id = "G5"
+rule = "PD-13: no more than 64 member ops, the grant among them"
+file = "protocol/policy/decide.go"
+anchor = "j.list.FrontierFor(author)"
+replacement = "j.list.Frontier()"
+
+[[mutant]] # TestGesture
+id = "G6"
+rule = "PD-13: the total is the gesture's, not the record's"
+file = "protocol/policy/decide.go"
+anchor = "Total: uint32(len(named))"
+replacement = "Total: uint32(len(chunk))"
+
+[[mutant]] # TestBudget
+id = "G7"
+rule = "D1: a second device is not another person"
+file = "protocol/policy/decide.go"
+anchor = "m.Person == members[me].Person"
+replacement = "bytes.Equal(m.Pub, key)"
+
+[[mutant]] # TestBudget
+id = "G8"
+rule = "D1: a suspended person is nobody to ask"
+file = "protocol/policy/decide.go"
+anchor = " || m.Suspended {"
+replacement = " {"
+
+[[mutant]] # TestBudgetOfTheJournal
+id = "G9"
+rule = "D1: once sealed, nobody is named"
+file = "protocol/policy/decide.go"
+anchor = """		return Budget{Sealed: true}
+"""
+replacement = """		_ = Budget{Sealed: true}
+"""
+
+[[mutant]] # TestGesture
+id = "G10"
+rule = "PD-13: a gesture identifier serves once"
+file = "protocol/policy/decide.go"
+anchor = "if j.gestures[g] != nil {"
+replacement = "if j.gestures[g] != nil && len(items) == 0 {"
+
+[[mutant]] # TestPastSixtyFourHeads
+id = "G11"
+rule = "SV-2: a cut names the decisions of its subject first"
+file = "protocol/policy/journal.go"
+anchor = "return j.pick(own)"
+replacement = "return j.pick()"
+
+[[mutant]] # TestClosing
+id = "G12"
+rule = "PD-13: someone who is no administrator signs nothing"
+file = "protocol/policy/decide.go"
+anchor = "if !j.list.AdminAt(author, members) || len(j.list.CutsOn(author, members)) > 0 {"
+replacement = "if len(members) == 0 {"
+
+[[mutant]] # TestEachGestureIsUndoneByOneDecision
+id = "G13"
+rule = "PD-14: a decision that keeps is never crowded out"
+file = "protocol/policy/decide.go"
+anchor = "	if kind != Trash {"
+replacement = "	if kind == Restore {"
+
+[[mutant]] # TestEachGestureIsUndoneByOneDecision
+id = "G14"
+rule = "PD-14: a deletion must see the refusals, not the other deletions"
+file = "protocol/policy/decide.go"
+anchor = "refusals[w] |= by[w] &^ seen[w] & v.keeps[w]"
+replacement = "refusals[w] |= by[w] &^ seen[w]"
+
+[[mutant]] # TestRestoreNamesWhatStands
+id = "G15"
+rule = "PD-14: a dead record of the gesture takes no place"
+file = "protocol/policy/decide.go"
+anchor = "if v.stands.has(gr.trash[i]) {"
+replacement = "if v.stands.has(gr.trash[i]) || i >= 0 {"

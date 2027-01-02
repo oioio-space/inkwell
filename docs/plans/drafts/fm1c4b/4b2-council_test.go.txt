@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package policy_test
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"errors"
+	"testing"
+
+	"github.com/oioio-space/inkwell/protocol/policy"
+	"github.com/oioio-space/inkwell/protocol/trust"
+)
+
+// seat gives s its own replica of the project id, whose list names in each cut the decisions that the journal holds.
+func seat(t testing.TB, s *signer, id trust.ProjectID) *device {
+	d := &device{signer: s, t: t}
+	d.list = trust.NewV3(id, trust.WithDecisions(func(k ed25519.PublicKey) []policy.Hash { return d.journal.Heads(k) }))
+	d.journal = policy.New(d.list)
+	return d
+}
+
+// council is a [team] whose members decide: each on its own device, and up to date.
+func council(t testing.TB, names ...string) []*device {
+	t.Helper()
+	ds := team(t, names...)
+	for i, d := range ds {
+		s := seat(t, d.signer, d.list.Project())
+		s.learn(d)
+		ds[i] = s
+	}
+	return ds
+}
+
+// take gives d what from holds: member ops, then records.
+func (d *device) take(from *device) {
+	d.t.Helper()
+	d.learn(from)
+	d.journal.Retry()
+	d.put(from.journal.Records()...)
+}
+
+// meet makes ds hold the same things.
+func meet(ds ...*device) {
+	for range 2 {
+		for _, d := range ds[1:] {
+			ds[0].take(d)
+			d.take(ds[0])
+		}
+	}
+}
+
+func (d *device) stuff(rs ...policy.Record) error { return d.journal.Stuff(rs...) }
+
+// want checks the verdict of node n on every device.
+func want(t testing.TB, n byte, v policy.Verdict, ds ...*device) {
+	t.Helper()
+	for _, d := range ds {
+		if got := d.journal.Ruling(node(n)); got.Verdict != v {
+			t.Errorf("%s: Ruling(%d) = %+v, want %d", d.name, n, got, v)
+		}
+	}
+}
+
+func wantErr(t testing.TB, what string, err, target error) {
+	t.Helper()
+	if !errors.Is(err, target) {
+		t.Errorf("%s = %v, want %v", what, err, target)
+	}
+}
+
+func sameRecord(a, b policy.Record) bool { return bytes.Equal(policy.Encode(a), policy.Encode(b)) }
+
+// gestureOf is the gesture id of d.
+func gestureOf(d *device, id byte) policy.Gesture {
+	return policy.Gesture{Author: policy.Author(d.Public()), ID: gest(id)}
+}
+
+// naming is a record of kind k for gesture id of its signer, on nodes.
+func naming(k policy.Kind, id byte, nodes ...byte) policy.Record {
+	return policy.Record{Kind: k, Gesture: policy.Gesture{ID: gest(id)}, Items: items(nodes...)}
+}
+
+// counter is a signer that counts what it signs.
+type counter struct {
+	*signer
+	n int
+}
+
+func (c *counter) SignComposite(d string, msg []byte) (byte, []byte, error) {
+	c.n++
+	return c.signer.SignComposite(d, msg)
+}

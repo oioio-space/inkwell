@@ -5734,6 +5734,11 @@
       "id": "489a717aae04bbe6556cfbc18093c211e79f5275f95b89b3de142e0c8452306c",
       "reason": "scripts/alloy_check.py: one assertion, runs and mutants of Decisions.als added; none removed (FM1c-4a)",
       "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "51f0a82515561a8103c7a1b3b1e15b1b0ea897889460ba5b25810648f088ce6a",
+      "reason": "scripts/alloy_check.py: eight mutants of Decisions.als added for the signed decisions; none removed, no check relaxed (FM1c-4b1)",
+      "decision": "docs/autonomous-decisions.md"
     }
   ]
 }

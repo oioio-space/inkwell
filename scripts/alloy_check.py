@@ -54,6 +54,40 @@ MUTANTS = [
     ("Decisions.als", "SeenByRevokerStands",
      "fun cutsOn[k: Key]: set MemberOp { { c: Eff | c.kind in Cut and c.target = k } }",
      "fun cutsOn[k: Key]: set MemberOp { { c: MemberOp | c.kind in Cut and c.target = k } }"),
+    # FM1c-4b (spec §4.4, plan 2027-01-02-fm1c-4b-signed-decisions.md), LastWriterWins: the last record in order ≺
+    # decides.
+    ("Decisions.als", "RefusalWins",
+     "fun frontier[n: Node]: set DecisionOp { writers[n] - writers[n].past }",
+     "fun frontier[n: Node]: set DecisionOp { { d: writers[n] | no o: writers[n] | d->o in Order.less } }"),
+    # FM1c-4b, NeverReplaced: a decision that saw another one does not replace it.
+    ("Decisions.als", "LaterDecides",
+     "fun frontier[n: Node]: set DecisionOp { writers[n] - writers[n].past }",
+     "fun frontier[n: Node]: set DecisionOp { writers[n] }"),
+    # FM1c-4b, AntedatedAccepted: a cut counts only for the decisions that saw it, so a removed author who antedates
+    # still trashes.
+    ("Decisions.als", "AntedatedTrashesNothing",
+     "no c: cutsOn[d.author] | concurrent[c, d]                   -- (b)",
+     "no c: cutsOn[d.author] | concurrent[c, d] and some none     -- (b) removed"),
+    # FM1c-4b, RestoreByFolder: a restoration brings back what another gesture trashed too.
+    ("Decisions.als", "RestoreLeavesOtherGestures",
+     "t.gesture = r.gesture                             -- this gesture only",
+     "some t.gesture                                    -- any gesture"),
+    # FM1c-4b, RestoreSeenOnly: the records still on their way escape the restoration.
+    ("Decisions.als", "RestoreCoversWhatIsOnItsWay",
+     "standing[t] or (t in r.past and stoodFor[t, r])   -- standing, or seen standing",
+     "t in r.past and stoodFor[t, r]                    -- seen standing only"),
+    # FM1c-4b, RestoreWidened: a dead record adds its files to a gesture that someone brought back.
+    ("Decisions.als", "RestoreIsNotWidened",
+     "standing[t] or (t in r.past and stoodFor[t, r])   -- standing, or seen standing",
+     "some t                                            -- any record"),
+    # FM1c-4b, RestoreKnownDead: a record that the restorer knew to be dead counts because it had seen it.
+    ("Decisions.als", "KnownDeadWidensNothing",
+     "standing[t] or (t in r.past and stoodFor[t, r])   -- standing, or seen standing",
+     "standing[t] or t in r.past                        -- standing, or seen"),
+    # FM1c-4b, RestoreFallsWithIt: a restoration loses a file when the record that had trashed it stops standing.
+    ("Decisions.als", "RestoreOutlivesWhatItRestored",
+     "standing[t] or (t in r.past and stoodFor[t, r])   -- standing, or seen standing",
+     "standing[t]                                       -- standing only"),
     ("Registry.als", "RefusalWins",
      "fun rank[v: Value]: Int { v = Kept => 2 else (v = Trashed => 1 else 0) }",
      "fun rank[v: Value]: Int { v = Purged => 2 else (v = Trashed => 1 else 0) }"),

@@ -1,0 +1,550 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package main
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/binary"
+	"slices"
+
+	"github.com/oioio-space/inkwell/protocol/trust"
+)
+
+// Signed decisions (spec §4.4; blocks FM1c-4b1 to FM1c-4b3). The encoder is written from the text of the spec and never
+// calls protocol/policy; the verdicts are written by hand from its rules.
+
+type id16 = [16]byte
+
+// pid16 is a readable identifier: a letter, a number, zeros.
+func pid16(letter byte, n int) id16 { return id16{letter, u8(n)} }
+
+// policyOp is the record of §4.4. asked pairs a node with its request.
+type policyOp struct {
+	author        ed25519.PublicKey
+	prev, members []trust.Hash
+	plain         []id16
+	asked         [][2]id16
+	opaque, sig   []byte
+	lamport       uint64
+	restored      ed25519.PublicKey // the author of the gesture a restore names.
+	gesture       id16
+	total         uint32
+	kind          byte
+}
+
+func (o policyOp) body() []byte {
+	b := binary.BigEndian.AppendUint64([]byte{1, sigalgComposite, o.kind}, o.lamport)
+	b = append(b, o.author...)
+	b = appendHashes(appendHashes(b, o.prev), o.members)
+	switch o.kind {
+	case 1, 2:
+		b = binary.BigEndian.AppendUint32(append(b, o.gesture[:]...), o.total)
+		b = binary.BigEndian.AppendUint16(b, u16(len(o.plain)))
+		for _, n := range o.plain {
+			b = append(b, n[:]...)
+		}
+		b = binary.BigEndian.AppendUint16(b, u16(len(o.asked)))
+		for _, a := range o.asked {
+			b = append(append(b, a[0][:]...), a[1][:]...)
+		}
+	case 3:
+		b = append(append(b, o.restored...), o.gesture[:]...)
+	default:
+		b = append(b, o.opaque...)
+	}
+	return b
+}
+
+// signed signs o by k for pid, on the parents ps and the member ops ms.
+func (o policyOp) signed(pid trust.ProjectID, k pqKey, ps, ms []node) policyOp {
+	o.author = k.pub()
+	o.prev, o.lamport = parentsOf(ps)
+	o.members, _ = parentsOf(ms)
+	return o.resigned(pid, k)
+}
+
+// resigned signs o as it is.
+func (o policyOp) resigned(pid trust.ProjectID, k pqKey) policyOp {
+	o.total = max(o.total, u32(uint64(len(o.plain)+len(o.asked))))
+	o.sig = compositeSign(k.ml, k.ed, ctxOf("policy-op"), append(slices.Clone(pid[:]), o.body()...))
+	return o
+}
+
+func (o policyOp) encode() []byte { return append(o.body(), o.sig...) }
+
+func (o policyOp) node() node {
+	e := o.encode()
+	return node{enc: e, lamport: o.lamport, hash: sha256.Sum256(e)}
+}
+
+// policyCast is the project of the vectors: A founds it and admits B, C and D as administrators.
+type policyCast struct {
+	a, b, c, d pqKey
+	list       queryList
+	base       node
+}
+
+func newPolicyCast(sa, sb signer) policyCast {
+	p := policyCast{a: newPQKey(sa, "A"), b: newPQKey(sb, "B")}
+	p.c = newPQKey(signer{ed25519.NewKeyFromSeed(seedBytes("inkwell-test-C"))}, "C")
+	p.d = newPQKey(signer{ed25519.NewKeyFromSeed(seedBytes("inkwell-test-D"))}, "D")
+	gen, pid := genesisV3(p.a)
+	p.base = nodeV3(gen)
+	p.list = queryList{pid: pid, ops: []string{hx(p.base.enc)}}
+	for _, k := range []pqKey{p.b, p.c, p.d} {
+		p.base = p.list.op(p.a, opV3{kind: 2, role: 3, subject: k.pub(), name: "admin", key: k.mlPub()}, p.base)
+	}
+	return p
+}
+
+// policyPins are the records whose bytes protocol/policy/testdata/records.json holds since FM1c-4b1, one of each form,
+// with their fields written apart: a codec that reads or writes another form fails on them.
+func policyPins(sa, sb signer) (file map[string]any, keys map[string]string) {
+	p := newPolicyCast(sa, sb)
+	left := p.list.op(p.a, opV3{kind: 5, subject: p.d.pub()}, p.base)
+	right := p.list.op(p.b, opV3{kind: 5, subject: p.d.pub()}, p.base)
+	g := pid16('g', 1)
+	trash := policyOp{
+		kind: 1, gesture: g, total: 300,
+		plain: []id16{pid16('n', 1), pid16('n', 4)},
+		asked: [][2]id16{{pid16('n', 2), pid16('r', 2)}, {pid16('n', 3), pid16('r', 1)}},
+	}.signed(p.list.pid, p.b, nil, []node{p.base})
+	keep := policyOp{kind: 2, gesture: pid16('g', 2), plain: []id16{pid16('n', 1)}}.signed(p.list.pid, p.c,
+		[]node{trash.node()}, []node{left, right})
+	asked := policyOp{
+		kind: 2, gesture: pid16('g', 3),
+		asked: [][2]id16{{pid16('n', 9), pid16('r', 9)}},
+	}.signed(p.list.pid, p.a, nil, []node{left})
+	restore := policyOp{kind: 3, gesture: g, restored: p.b.pub()}.signed(p.list.pid, p.a,
+		[]node{keep.node(), asked.node()}, []node{right})
+	later := policyOp{kind: 200, opaque: []byte("a later body")}.signed(p.list.pid, p.b, []node{restore.node()},
+		[]node{left, right})
+	var out []map[string]any
+	keys = map[string]string{} // the key bound to the author, by name.
+	for _, r := range []struct {
+		name string
+		by   pqKey
+		op   policyOp
+	}{{"trash", p.b, trash}, {"keep", p.c, keep}, {"keep-asked", p.a, asked}, {"restore", p.a, restore}, {
+		"later-kind",
+		p.b, later,
+	}} {
+		o, items := r.op, []map[string]string{}
+		keys[r.name] = hx(r.by.mlPub())
+		for _, n := range o.plain {
+			items = append(items, map[string]string{"node_hex": hx(n[:]), "req_hex": ""})
+		}
+		for _, n := range o.asked {
+			items = append(items, map[string]string{"node_hex": hx(n[0][:]), "req_hex": hx(n[1][:])})
+		}
+		slices.SortFunc(items, func(a, b map[string]string) int {
+			return bytes.Compare([]byte(a["node_hex"]),
+				[]byte(b["node_hex"]))
+		})
+		by := o.author
+		if o.kind == 3 {
+			by = o.restored
+		}
+		gesture := ""
+		if o.kind <= 3 {
+			gesture = hx(by) + hx(o.gesture[:])
+		}
+		out = append(out, map[string]any{
+			"name": r.name, "record_hex": hx(o.encode()), "hash_hex": hashHex(o.node()), "kind": o.kind, "lamport": o.lamport,
+			"author_hex": hx(o.author), "prev_hex": hashesHex(o.prev), "members_hex": hashesHex(o.members),
+			"gesture_hex": gesture, "total": o.total, "items": items, "opaque_hex": hx(o.opaque),
+		})
+	}
+	return map[string]any{"project_hex": hx(p.list.pid[:]), "list_hex": p.list.ops, "records": out}, keys
+}
+
+// policyOpVectors are the cases of the decoder policy_op: the form and the signature of one record (PD-1 to PD-3,
+// PD-6).
+func policyOpVectors(p policyCast) []vector {
+	pid, at := p.list.pid, []node{p.base}
+	trash := policyOp{
+		kind: 1, gesture: pid16('g', 1), total: 300, plain: []id16{pid16('n', 1), pid16('n', 3)},
+		asked: [][2]id16{{pid16('n', 2), pid16('r', 1)}},
+	}.signed(pid, p.b, nil, at)
+	var vs []vector
+	add := func(id, desc string, b []byte, verdict string) {
+		v := vector{
+			ID: "policy-" + id, Status: "proposed", Enforce: hybridEnforce, Desc: desc, Decoder: "policy_op", Input: hx(b),
+			Verdict: verdict, Context: map[string]any{"project_hex": hx(pid[:]), "author_key_hex": hx(p.b.mlPub())},
+		}
+		if verdict == "accept" {
+			v.Expect = map[string]any{"hash_hex": sha(b)}
+		}
+		vs = append(vs, v)
+	}
+	// edit changes the record, then signs it again: only the form is at fault.
+	edit := func(f func(o *policyOp)) []byte {
+		o := trash
+		f(&o)
+		return o.resigned(pid, p.b).encode()
+	}
+	raw := func(i int, v byte) []byte { b := trash.encode(); b[i] = v; return b }
+	add("trash", "B met trois fichiers à la corbeille, l'un en réponse à une demande ; son geste en compte 300.",
+		trash.encode(), "accept")
+	add("keep", "B garde un fichier.", policyOp{
+		kind: 2, gesture: pid16('g', 2),
+		plain: []id16{pid16('n', 1)},
+	}.signed(pid, p.b, []node{trash.node()}, at).encode(), "accept")
+	add("restore", "B restaure son geste.", policyOp{kind: 3, gesture: pid16('g', 1), restored: p.b.pub()}.signed(pid,
+		p.b, []node{trash.node()}, at).encode(), "accept")
+	add("later-kind", "Un kind d'une version plus récente, corps vide : une décision comme une autre, sans effet "+
+		"(PD-3).", policyOp{kind: 255}.signed(pid, p.b, nil, at).encode(), "accept")
+	add("version-2", "Version 2 : ignorée sans sanction (§1.4.2).", raw(0, 2), "ignore")
+	add("sigalg-3", "sigalg 3 (non attribué) : ignorée sans sanction.", raw(1, 3), "ignore")
+	add("version-0", "Version 0 : malformée.", raw(0, 0), "reject")
+	add("sigalg-1", "sigalg 1 (Ed25519 seul) : malformée, une décision naît hybride.", raw(1, 1), "reject")
+	add("kind-0", "kind 0 : malformée.", edit(func(o *policyOp) { o.kind, o.opaque = 0, nil }), "reject")
+	add("lamport-0", "Lamport 0 : malformée.", edit(func(o *policyOp) { o.lamport = 0 }), "reject")
+	add("no-members", "Aucune op de membre nommée : malformée.", edit(func(o *policyOp) { o.members = nil }), "reject")
+	add("prev-order", "Deux parents en ordre décroissant : malformée.",
+		edit(func(o *policyOp) { o.prev = []trust.Hash{{2}, {1}} }), "reject")
+	add("node-order", "Nœuds en ordre décroissant : malformée.",
+		edit(func(o *policyOp) { o.plain = []id16{pid16('n', 3), pid16('n', 1)} }), "reject")
+	add("node-twice", "Un nœud dans les deux listes : malformée.",
+		edit(func(o *policyOp) { o.plain = []id16{pid16('n', 1), pid16('n', 2)} }), "reject")
+	add("request-0", "Une demande nulle : malformée, le nœud serait dans la première liste.",
+		edit(func(o *policyOp) { o.asked = [][2]id16{{pid16('n', 2), {}}} }), "reject")
+	add("gesture-0", "Un geste nul : malformée.", edit(func(o *policyOp) { o.gesture = id16{} }), "reject")
+	add("no-node", "Aucun nœud : malformée.", edit(func(o *policyOp) { o.plain, o.asked = nil, nil }), "reject")
+	for _, k := range []struct{ id, desc, key string }{
+		{"off-curve", "hors de la courbe", "0200000000000000000000000000000000000000000000000000000000000000"},
+		{"order-8", "d'ordre 8", "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"},
+		{"not-canonical", "non canonique (y ≥ p)", "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"},
+		{"neutral", "neutre", "0100000000000000000000000000000000000000000000000000000000000000"},
+	} {
+		add("restored-"+k.id, "L'auteur du geste restauré est une clé "+k.desc+" (§3.2) : malformée ; rien ne le "+
+			"vérifierait plus tard (PD-7).", policyOp{kind: 3, gesture: pid16('g', 1), restored: unhex(k.key)}.signed(pid,
+			p.b, nil, at).encode(), "reject")
+	}
+	low := trash
+	low.total = 2
+	low.sig = compositeSign(p.b.ml, p.b.ed, ctxOf("policy-op"), append(slices.Clone(pid[:]), low.body()...))
+	add("total-low", "Un total inférieur aux nœuds nommés : malformée.", low.encode(), "reject")
+	add("trailing", "Un octet de plus : malformée.", append(trash.encode(), 0), "reject")
+	full := policyOp{kind: 200, opaque: make([]byte, 8192-compositeSize-45-32)}
+	add("size-8192", "8192 octets : la plus grande décision.", full.signed(pid, p.b, nil, at).encode(), "accept")
+	full.opaque = append(full.opaque, 0)
+	add("size-8193", "8193 octets : malformée.", full.signed(pid, p.b, nil, at).encode(), "reject")
+	add("flipped", "Un bit de la signature changé : refusée.", flip(trash.encode(), len(trash.encode())-1), "reject")
+	add("other-project", "La même décision signée pour un autre projet : refusée.",
+		trash.resigned(trust.ProjectID{1}, p.b).encode(), "reject")
+	other := trash
+	other.sig = compositeSign(p.b.ml, p.b.ed, ctxOf("trust-op"), append(slices.Clone(pid[:]), trash.body()...))
+	add("other-domain", "Signée dans le domaine des ops de membres : refusée.", other.encode(), "reject")
+	return vs
+}
+
+// policyCase is one journal: member ops, records, and what §4.4 says of them, written by hand.
+type policyCase struct {
+	policyCast
+	records          []policyOp
+	stored, standing []string
+	nodes, settled   []map[string]any
+}
+
+// decides signs o by k on ps, at the member ops ms (none: the base), and hands it to the journal.
+func (c *policyCase) decides(k pqKey, o policyOp, ps []policyOp, ms ...node) policyOp {
+	if len(ms) == 0 {
+		ms = []node{c.base}
+	}
+	var parents []node
+	for _, p := range ps {
+		parents = append(parents, p.node())
+	}
+	o = o.signed(c.list.pid, k, parents, ms)
+	c.records = append(c.records, o)
+	return o
+}
+
+func (c *policyCase) trash(k pqKey, gesture, n int, ps []policyOp, ms ...node) policyOp {
+	return c.decides(k, policyOp{kind: 1, gesture: pid16('g', gesture), plain: []id16{pid16('n', n)}}, ps, ms...)
+}
+
+func (c *policyCase) keep(k pqKey, gesture int, ps []policyOp, ms ...node) policyOp {
+	return c.decides(k, policyOp{kind: 2, gesture: pid16('g', gesture), plain: []id16{pid16('n', 1)}}, ps, ms...)
+}
+
+func (c *policyCase) restore(k, of pqKey, gesture int, ps []policyOp, ms ...node) policyOp {
+	return c.decides(k, policyOp{kind: 3, gesture: pid16('g', gesture), restored: of.pub()}, ps, ms...)
+}
+
+// cut issues an op of kind by k on subject, whose issuer had received the decisions saw.
+func (c *policyCase) cut(k pqKey, kind byte, subject pqKey, saw ...policyOp) node {
+	return c.list.op(k, opV3{kind: kind, subject: subject.pub(), seen: policyHashes(saw)}, c.base)
+}
+
+func policyHashes(rs []policyOp) []trust.Hash {
+	var ns []node
+	for _, r := range rs {
+		ns = append(ns, r.node())
+	}
+	hs, _ := parentsOf(ns)
+	return hs
+}
+
+// stands says that rs are stored and stand; falls that they are stored and do not.
+func (c *policyCase) stands(rs ...policyOp) {
+	c.standing = append(c.standing, hashesHex(policyHashes(rs))...)
+	c.falls(rs...)
+}
+
+func (c *policyCase) falls(rs ...policyOp) {
+	c.stored = append(c.stored, hashesHex(policyHashes(rs))...)
+}
+
+func (c *policyCase) node(n int, verdict string, contested bool, by ...policyOp) {
+	id, h := pid16('n', n), ""
+	if len(by) > 0 {
+		h = hashHex(by[0].node())
+	}
+	c.nodes = append(c.nodes, map[string]any{
+		"node_hex": hx(id[:]), "verdict": verdict, "contested": contested,
+		"by_hex": h,
+	})
+}
+
+func (c *policyCase) settles(n, r int, by ...policyOp) {
+	id, req, h := pid16('n', n), pid16('r', r), ""
+	if len(by) > 0 {
+		h = hashHex(by[0].node())
+	}
+	c.settled = append(c.settled, map[string]any{"node_hex": hx(id[:]), "req_hex": hx(req[:]), "by_hex": h})
+}
+
+func (c *policyCase) vector(id, desc string) vector {
+	records := []string{}
+	for _, r := range c.records {
+		records = append(records, hx(r.encode()))
+	}
+	slices.Sort(c.stored)
+	slices.Sort(c.standing)
+	return vector{
+		ID: "fold-" + id, Status: "proposed", Enforce: hybridEnforce, Desc: desc, Decoder: "policy_fold", Inputs: c.list.ops,
+		Verdict: "accept", Context: map[string]any{"project_hex": hx(c.list.pid[:]), "records_hex": records},
+		Expect: map[string]any{
+			"stored": append([]string{}, c.stored...), "standing": append([]string{}, c.standing...),
+			"nodes": append([]map[string]any{}, c.nodes...), "settled": append([]map[string]any{}, c.settled...),
+		},
+	}
+}
+
+// departuresVector holds a list to the verdict on a departure when an earlier op comes after it (§4.9, §4.11.3): a key
+// bound by a verdict that follows a place in the order, and not its op, makes two lists differ for ever.
+func departuresVector(a, b, c, d pqKey) vector {
+	gen, pid := genesisV3(a)
+	g := nodeV3(gen)
+	admits := func(by, of pqKey, role byte, ps ...node) node {
+		return nodeV3(v3(pid, by, by.ml, ps, opV3{kind: 2, role: role, subject: of.pub(), name: "x", key: of.mlPub()}))
+	}
+	leaves := func(k pqKey, ps ...node) node {
+		return nodeV3(v3(pid, k, k.ml, ps, opV3{kind: 4, subject: k.pub()}))
+	}
+	addB := admits(a, b, 3, g)
+	goneB := leaves(b, addB)
+	goneA := leaves(a, goneB)
+	v := listScenario("list-departures-then-earlier-op", "B se retire, puis A, dernier admin, dont le départ est sans "+
+		"effet ; une op de A plus ancienne arrive ensuite. B n'a toujours plus de clé liée, et A garde la sienne.",
+		pid, []listStep{
+			{g, true, "genèse v3 de A"},
+			{addB, true, "A ajoute B admin"},
+			{goneB, true, "B se retire : A reste"},
+			{goneA, true, "A se retire : sans effet, il ne resterait personne"},
+			{admits(a, c, 2, goneA), true, "A, toujours là, ajoute C"},
+			{admits(a, d, 2, g), true, "une op de A plus ancienne dans l'ordre, arrivée après"},
+			{admits(b, d, 2, goneB), false, "op de B après son départ : aucune clé liée (K-1)"},
+			{admits(a, b, 2, goneA), true, "A ajoute B de nouveau"},
+		},
+		map[string][]byte{"A": a.mlPub(), "B": b.mlPub()}, map[string]ed25519.PublicKey{"A": a.pub(), "B": b.pub()})
+	v.Status, v.Enforce = "proposed", hybridEnforce
+	return v
+}
+
+// policyVectors returns policy.json (spec §4.4, §20.5). A is the founder, and B, C and D are administrators, each
+// junior to those before.
+func policyVectors(sa, sb signer) (map[string]any, []vector) {
+	const setRole, remove, suspend, resume = 3, 4, 5, 6
+	cast := newPolicyCast(sa, sb)
+	a, b, cc, d := cast.a, cast.b, cast.c, cast.d
+	vs := policyOpVectors(cast)
+	fold := func(id, desc string, play func(c *policyCase)) {
+		c := &policyCase{policyCast: newPolicyCast(sa, sb)}
+		play(c)
+		vs = append(vs, c.vector(id, desc))
+	}
+	after := func(rs ...policyOp) []policyOp { return rs }
+
+	fold("trash-then-removed", "B met un fichier à la corbeille ; A, qui l'a vu, exclut B : le fichier y reste (D1).",
+		func(c *policyCase) {
+			t := c.trash(b, 1, 1, nil)
+			c.cut(a, remove, b, t)
+			c.stands(t)
+			c.node(1, "trashed", false, t)
+			c.node(2, "undecided", false)
+		})
+	fold("removed-without-seeing", "Le même, mais A n'avait pas reçu la décision : elle tombe.", func(c *policyCase) {
+		t := c.trash(b, 1, 1, nil)
+		c.cut(a, remove, b)
+		c.falls(t)
+		c.node(1, "undecided", false)
+	})
+	fold("suspended-then-resumed", "Suspendu par A qui n'avait pas vu sa décision, puis repris : elle reste tombée ; "+
+		"ce que B décide ensuite tient.", func(c *policyCase) {
+		t := c.trash(b, 1, 1, nil)
+		s := c.cut(a, suspend, b)
+		r := c.list.op(a, opV3{kind: resume, subject: b.pub()}, s)
+		next := c.trash(b, 2, 2, after(t), r)
+		c.falls(t)
+		c.stands(next)
+		c.node(1, "undecided", false)
+		c.node(2, "trashed", false, next)
+	})
+	fold("two-cuts", "A exclut C en ayant vu sa décision, B le rétrograde sans : chaque coupe répond de son "+
+		"émetteur, la décision tombe.", func(c *policyCase) {
+		t := c.trash(cc, 1, 1, nil)
+		out := c.cut(a, suspend, cc, t)
+		c.list.op(b, opV3{kind: suspend, subject: cc.pub()}, out)
+		c.falls(t)
+		c.node(1, "undecided", false)
+	})
+	fold("antedated", "Exclu, B signe à la frontière d'avant : stockée partout, sans effet.", func(c *policyCase) {
+		c.cut(a, remove, b)
+		t := c.trash(b, 1, 1, nil)
+		c.falls(t)
+		c.node(1, "undecided", false)
+	})
+	fold("refusal-wins", "B met à la corbeille pendant que C garde : gardé, et contesté (PD-11, FM-08).",
+		func(c *policyCase) {
+			t, k := c.trash(b, 1, 1, nil), c.keep(cc, 1, nil)
+			c.stands(t, k)
+			c.node(1, "kept", true)
+		})
+	fold("later-decides", "C garde en ayant vu B ; D, qui a vu les deux, met à la corbeille : la dernière tranche "+
+		"seule.", func(c *policyCase) {
+		t := c.trash(b, 1, 1, nil)
+		k := c.keep(cc, 1, after(t))
+		last := c.trash(d, 1, 1, after(k))
+		c.stands(t, k, last)
+		c.node(1, "trashed", false, last)
+	})
+	fold("two-trashes", "B et C mettent le même fichier à la corbeille sans se voir, même Lamport : le registre cite "+
+		"la dernière dans l'ordre ≺, ici par l'auteur.", func(c *policyCase) {
+		x, y := c.trash(b, 1, 1, nil), c.trash(cc, 1, 1, nil)
+		c.stands(x, y)
+		last := x
+		if bytes.Compare(x.author, y.author) < 0 {
+			last = y
+		}
+		c.node(1, "trashed", false, last)
+	})
+	fold("restore-gesture", "A restaure un geste de B dont il n'a reçu que la première décision : ses deux fichiers "+
+		"sont gardés, celui d'un geste plus ancien reste à la corbeille (PD-10).", func(c *policyCase) {
+		old := c.trash(b, 1, 3, nil)
+		t1 := c.trash(b, 2, 1, after(old))
+		t2 := c.trash(b, 2, 2, after(t1))
+		r := c.restore(a, b, 2, after(t1))
+		c.stands(old, t1, t2, r)
+		c.node(1, "kept", false)
+		c.node(2, "kept", true) // the restoration had not seen this one.
+		c.node(3, "trashed", false, old)
+	})
+	fold("restore-not-widened", "B, exclu après la restauration de son geste, y ajoute un fichier par une décision "+
+		"antidatée : la suppression de C tient.", func(c *policyCase) {
+		t := c.trash(b, 1, 1, nil)
+		r := c.restore(a, b, 1, after(t))
+		x := c.trash(cc, 1, 9, nil)
+		c.cut(a, remove, b, t)
+		late := c.trash(b, 1, 9, nil)
+		c.stands(t, r, x)
+		c.falls(late)
+		c.node(1, "kept", false)
+		c.node(9, "trashed", false, x)
+	})
+	fold("restore-known-dead", "B, exclu, ajoute à son ancien geste un fichier par une décision antidatée ; A, qui le "+
+		"sait exclu, restaure ce geste en ayant vu cette décision : la suppression de C tient.", func(c *policyCase) {
+		t, x := c.trash(b, 1, 1, nil), c.trash(cc, 1, 9, nil)
+		gone := c.cut(a, remove, b, t)
+		dead := c.trash(b, 1, 9, nil)
+		r := c.restore(a, b, 1, after(t, x, dead), gone)
+		c.stands(t, x, r)
+		c.falls(dead)
+		c.node(1, "kept", false)
+		c.node(9, "trashed", false, x)
+	})
+	fold("restore-outlives", "A restaure un geste de C en ayant vu aussi la suppression de B ; B exclut C sans avoir "+
+		"reçu le geste, qui tombe : la restauration garde son sens.", func(c *policyCase) {
+		t, x := c.trash(cc, 1, 1, nil), c.trash(b, 1, 1, nil)
+		r := c.restore(a, cc, 1, after(t, x))
+		c.cut(b, remove, cc)
+		c.falls(t)
+		c.stands(x, r)
+		c.node(1, "kept", false)
+	})
+	fold("later-kind", "Une décision d'un kind inconnu : stockée, sans effet, et celle qui la suit l'est aussi (PD-3).",
+		func(c *policyCase) {
+			l := c.decides(b, policyOp{kind: 200, opaque: []byte("plus tard")}, nil)
+			t := c.trash(b, 1, 1, after(l))
+			c.stands(l, t)
+			c.node(1, "trashed", false, t)
+		})
+	fold("requests", "B répond à une demande ; une décision qui la remplace ne la rouvre pas, une autre demande sur "+
+		"le même fichier reste ouverte (PD-12).", func(c *policyCase) {
+		k := c.decides(b, policyOp{kind: 2, gesture: pid16('g', 1), asked: [][2]id16{{pid16('n', 1), pid16('r', 1)}}}, nil)
+		t := c.trash(cc, 1, 1, after(k))
+		c.stands(k, t)
+		c.node(1, "trashed", false, t)
+		c.settles(1, 1, k)
+		c.settles(1, 2)
+		c.settles(2, 1)
+	})
+	fold("not-stored", "Ce qui n'entre pas : un membre qui n'a jamais été admin, une horloge fausse, une signature "+
+		"d'un autre, un parent absent, un auteur exclu dans le passé qu'il nomme.", func(c *policyCase) {
+		will := newPQKey(signer{ed25519.NewKeyFromSeed(seedBytes("inkwell-test-W"))}, "W")
+		w := c.list.op(a, opV3{kind: 2, role: 2, subject: will.pub(), name: "Will", key: will.mlPub()}, c.base)
+		out := c.list.op(a, opV3{kind: remove, subject: d.pub()}, w)
+		good := c.trash(b, 1, 1, nil)
+		c.keep(will, 1, nil, w)
+		c.keep(d, 1, nil, out)
+		late := policyOp{kind: 2, gesture: pid16('g', 2), plain: []id16{pid16('n', 1)}}.signed(c.list.pid, b,
+			[]node{good.node()}, []node{c.base})
+		late.lamport = 9
+		forged := late
+		forged.lamport = 2
+		forged.sig = compositeSign(d.ml, b.ed, ctxOf("policy-op"), append(slices.Clone(c.list.pid[:]), forged.body()...))
+		c.records = append(c.records, late.resigned(c.list.pid, b), forged)
+		missing := policyOp{kind: 2, gesture: pid16('g', 3), plain: []id16{pid16('n', 1)}}.signed(c.list.pid, b, nil,
+			[]node{c.base})
+		c.keep(b, 4, after(missing))
+		c.stands(good)
+		c.node(1, "trashed", false, good)
+	})
+	fold("demoted", "A rétrograde B en ayant vu sa première décision ; la seconde, signée sans connaître la "+
+		"rétrogradation, tombe seule.", func(c *policyCase) {
+		t := c.trash(b, 1, 1, nil)
+		c.list.op(a, opV3{kind: setRole, role: 2, subject: b.pub(), seen: policyHashes(after(t))}, c.base)
+		u := c.trash(b, 2, 2, after(t))
+		c.stands(t)
+		c.falls(u)
+		c.node(1, "trashed", false, t)
+		c.node(2, "undecided", false)
+	})
+	vs = append(vs, departuresVector(a, b, cc, d))
+	pins, keys := policyPins(sa, sb)
+	for _, r := range pins["records"].([]map[string]any) {
+		name := r["name"].(string)
+		vs = append(vs, vector{
+			ID: "policy-pin-" + name, Status: "proposed", Enforce: hybridEnforce, Decoder: "policy_op", Verdict: "accept",
+			Desc: "L'un des enregistrements dont les octets sont figés depuis FM1c-4b1 " +
+				"(protocol/policy/testdata/records.json).",
+			Input: r["record_hex"].(string), Expect: map[string]any{"hash_hex": r["hash_hex"]},
+			Context: map[string]any{"project_hex": pins["project_hex"], "author_key_hex": keys[name]},
+		})
+	}
+	return hybridKeys(map[string]pqKey{"A": a, "B": b, "C": cc, "D": d}), vs
+}

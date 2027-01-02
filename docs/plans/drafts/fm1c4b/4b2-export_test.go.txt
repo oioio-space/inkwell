@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package policy
+
+// Stuff stores rs as if their signatures had verified: the tests at the caps would otherwise cost seconds of them.
+func (j *Journal) Stuff(rs ...Record) error {
+	for _, r := range rs {
+		if err := j.admit(&waiting{rec: r, hash: r.Hash(), verified: true}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Forget drops the fold, as the arrival of a member op does.
+func (j *Journal) Forget() { j.folded = nil }

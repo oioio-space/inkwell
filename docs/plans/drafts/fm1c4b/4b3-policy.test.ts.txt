@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: MPL-2.0
+// @vitest-environment node
+// Block FM1c-4b3 (docs/plans/2027-01-02-fm1c-4b-signed-decisions.md): the TypeScript reference checks the signed
+// decisions, written from the spec text (§4.4, PD-1 to PD-12). X1 the table runs every vector of policy.json, D1 one
+// test per record (verdict and refusal reason), D2 a bit flipped in the signature, F1 one test per journal, F2 the
+// expectations of a journal are compared, L1 a member list that gets an earlier op after two departures.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, test } from "vitest";
+import { decisionOutcome, PENDING_TS, REFERENCE, reference } from "./reference";
+import { runConformance, stepFromEnv, type Vector } from "./src/conformance";
+
+const file = fileURLToPath(new URL("../../../protocol/vectors/policy.json", import.meta.url));
+const corpus: Vector[] = JSON.parse(readFileSync(file, "utf8")).vectors;
+const records = corpus.filter((v) => v.decoder === "policy_op");
+const folds = corpus.filter((v) => v.decoder === "policy_fold");
+const lists = corpus.filter((v) => v.decoder === "trust_list");
+
+// The frozen verdict and reason of each record.
+const OP: Record<string, [string, string]> = {
+  "policy-trash": ["accept", ""],
+  "policy-keep": ["accept", ""],
+  "policy-restore": ["accept", ""],
+  "policy-later-kind": ["accept", ""],
+  "policy-version-2": ["ignore", "ignored"],
+  "policy-sigalg-3": ["ignore", "ignored"],
+  "policy-version-0": ["reject", "malformed/version"],
+  "policy-sigalg-1": ["reject", "malformed/sigalg"],
+  "policy-kind-0": ["reject", "malformed/kind"],
+  "policy-lamport-0": ["reject", "malformed/fields"],
+  "policy-no-members": ["reject", "malformed/fields"],
+  "policy-prev-order": ["reject", "malformed/order"],
+  "policy-node-order": ["reject", "malformed/order"],
+  "policy-node-twice": ["reject", "malformed/order"],
+  "policy-request-0": ["reject", "malformed/fields"],
+  "policy-gesture-0": ["reject", "malformed/fields"],
+  "policy-no-node": ["reject", "malformed/fields"],
+  "policy-restored-off-curve": ["reject", "malformed/public-key"],
+  "policy-restored-order-8": ["reject", "malformed/public-key"],
+  "policy-restored-not-canonical": ["reject", "malformed/public-key"],
+  "policy-restored-neutral": ["reject", "malformed/public-key"],
+  "policy-total-low": ["reject", "malformed/fields"],
+  "policy-trailing": ["reject", "malformed/trailing"],
+  "policy-size-8192": ["accept", ""],
+  "policy-size-8193": ["reject", "malformed/size"],
+  "policy-flipped": ["reject", "signature"],
+  "policy-other-project": ["reject", "signature"],
+  "policy-other-domain": ["reject", "signature"],
+  "policy-pin-trash": ["accept", ""],
+  "policy-pin-keep": ["accept", ""],
+  "policy-pin-keep-asked": ["accept", ""],
+  "policy-pin-restore": ["accept", ""],
+  "policy-pin-later-kind": ["accept", ""],
+};
+
+test("FM1c4b3-X1 the table runs every vector of policy.json, none missing, none failed", async () => {
+  expect(records.map((v) => v.id).sort()).toEqual(Object.keys(OP).sort());
+  expect(folds.length).toBe(16);
+  expect(lists.map((v) => v.id)).toEqual(["list-departures-then-earlier-op"]);
+  expect(records.length + folds.length + lists.length).toBe(corpus.length);
+  expect(PENDING_TS).toEqual([]);
+  for (const d of ["policy_op", "policy_fold"]) expect(REFERENCE[d]).toBeTypeOf("function");
+  const results = await runConformance(corpus, (v) => reference(v), stepFromEnv(process.env));
+  expect(results.length).toBe(corpus.length);
+  expect(results.filter((r) => !r.passed).map((r) => `${r.vector.id}: ${r.error}`)).toEqual([]);
+});
+
+describe("FM1c4b3-D1 one record (PD-1 to PD-3)", () => {
+  for (const v of records)
+    test(`FM1c4b3-D1 ${v.id}`, () => {
+      const got = decisionOutcome(v);
+      expect([got.verdict, got.reason.split(":")[0]]).toEqual(OP[v.id]);
+      expect(v.verdict).toBe(got.verdict);
+    });
+});
+
+test("FM1c4b3-D2 one bit flipped in either half of the signature refuses the record", () => {
+  const v = records[0] as Vector;
+  const size = (v.input_hex ?? "").length / 2;
+  for (const at of [size - 3373, size - 1]) {
+    const b = Buffer.from(v.input_hex ?? "", "hex");
+    b[at] = (b[at] ?? 0) ^ 1;
+    const got = decisionOutcome({ ...v, input_hex: b.toString("hex") });
+    expect([got.verdict, got.reason.split(":")[0]]).toEqual(["reject", "signature"]);
+  }
+});
+
+describe("FM1c4b3-F1 one journal (PD-4 to PD-12)", () => {
+  for (const v of folds) test(`FM1c4b3-F1 ${v.id}`, () => reference(v));
+});
+
+test("FM1c4b3-L1 the verdict on a departure is its op's, not that of a place (§4.9)", () => {
+  for (const v of lists) reference(v);
+});
+
+test("FM1c4b3-F2 each expectation of a journal is compared", () => {
+  const v = folds.find((x) => x.id === "fold-requests") as Vector;
+  const e = v.expect as Record<string, unknown[]>;
+  for (const k of ["stored", "standing", "nodes", "settled"]) {
+    expect(e[k]?.length, k).toBeGreaterThan(0);
+    const other =
+      k === "stored" || k === "standing"
+        ? e[k]?.slice(1)
+        : e[k]?.map((x) => ({ ...(x as object), by_hex: "00" }));
+    expect(() => reference({ ...v, expect: { ...e, [k]: other } }), k).toThrow();
+  }
+});

@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// TestPolicyPins: the records that FM1c-4b1 pinned are those this generator writes, byte for byte.
+func TestPolicyPins(t *testing.T) {
+	a := seed("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60") // RFC 8032 §7.1 tests 1 and 2.
+	b := seed("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb")
+	pins, _ := policyPins(a, b)
+	got, err := json.MarshalIndent(pins, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join("..", "..", "policy", "testdata", "records.json")
+	if os.Getenv("WRITE_PINS") != "" {
+		must(os.WriteFile(name, append(got, '\n'), 0o600))
+	}
+	want, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(append(got, '\n'), want) {
+		t.Errorf("records.json differs from the generator: %s", firstDiff(got, want))
+	}
+}

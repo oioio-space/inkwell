@@ -2326,3 +2326,14 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   block is stacked on an unpushed one, `done` is given the tip of that block.
 - New public test keys stopped a push of `main` at the secret scan, through Orca's local checkpoints. Kept: a vector file with
   test keys is declared in `.gitleaks.toml` by its exact path as soon as it is written; the scan of those refs is for GI2.
+
+## 2027-01-02: FM1c-4b in three lots, and the limits accepted for signed decisions
+
+- The block measured about 3,300 lines. It lands as FM1c-4b1 (a record and its admission), FM1c-4b2 (what the journal says, and
+  signing) and FM1c-4b3 (shared vectors, TypeScript reference). The design is written and reviewed once, as a whole. Rejected: one lot.
+- Accepted for R1, stated in the spec § 4.4: a hostile administrator can fill the journal (8,192 decisions); nobody can then delete
+  or restore a file, editing and membership go on, nothing is destroyed. Compaction (FM1c-14) is the answer, after R1.
+- The waiting room for a decision that arrives before its member op stays, though it is a comfort: members and decisions travel
+  apart, so the case is ordinary.
+- Two blind security reviews refused the rules (three must-fix, then one missing test) before any product code was written.
+- One guard override: `scripts/alloy_check.py` gains mutants only.

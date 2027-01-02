@@ -1,0 +1,374 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package policy_test
+
+import (
+	"bytes"
+	"encoding/binary"
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/oioio-space/inkwell/protocol/policy"
+	"github.com/oioio-space/inkwell/protocol/trust"
+)
+
+func (d *device) trash(id byte, nodes ...byte) []policy.Record {
+	return d.decide(policy.Trash, id, nodes...)
+}
+
+func (d *device) keep(id byte, nodes ...byte) []policy.Record {
+	return d.decide(policy.Keep, id, nodes...)
+}
+
+func (d *device) decide(k policy.Kind, id byte, nodes ...byte) []policy.Record {
+	d.t.Helper()
+	rs, err := d.journal.Decide(d, k, gest(id), items(nodes...))
+	if err != nil {
+		d.t.Fatalf("%s decides: %v", d.name, err)
+	}
+	return rs
+}
+
+// refused checks that a gesture is refused with target, nothing being signed nor stored.
+func (d *device) refused(what string, k policy.Kind, its []policy.Item, target error) {
+	d.t.Helper()
+	s, n := &counter{signer: d.signer}, len(d.journal.Records())
+	_, err := d.journal.Decide(s, k, gest(77), its)
+	wantErr(d.t, what, err, target)
+	if got := len(d.journal.Records()) - n; s.n != 0 || got != 0 {
+		d.t.Errorf("%s: %d signatures, %d records", what, s.n, got)
+	}
+}
+
+func manyItems(n int) []policy.Item {
+	out := make([]policy.Item, n)
+	for i := range out {
+		binary.BigEndian.PutUint32(out[i].Node[:], uint32(n-i)) // in descending order: the last one is the folder.
+	}
+	return out
+}
+
+// TestClosing is the sentence that closes the plan: Alice trashes, Bob removes Alice, the file stays in the trash.
+func TestClosing(t *testing.T) {
+	for name, cut := range map[string]trust.OpKind{"Removed": trust.OpRemove, "Suspended": trust.OpSuspend} {
+		t.Run(name, func(t *testing.T) {
+			ds := council(t, "bob", "alice", "carol")
+			bob, alice, carol := ds[0], ds[1], ds[2]
+			alice.trash(1, 7)
+			bob.take(alice)
+			bob.member(cut, alice.signer, 0)
+			carol.take(bob)
+			alice.take(bob)
+			want(t, 7, policy.Trashed, bob, alice, carol)
+			alice.refused("Decide() after the cut", policy.Trash, items(8), policy.ErrNotAdmin)
+		})
+	}
+}
+
+// TestGesture: 1,000 nodes take four records, each after the one before, the nodes in the order given, sorted in each.
+func TestGesture(t *testing.T) {
+	bob := found(t, "bob")
+	bob.keep(1, 9)
+	its := manyItems(1000)
+	its[3].Request = req(1)
+	rs, err := bob.journal.Decide(bob, policy.Trash, gest(2), its)
+	if err != nil || len(rs) != 4 {
+		t.Fatalf("Decide() = %d records, %v, want 4", len(rs), err)
+	}
+	from := 0
+	for i, r := range rs {
+		if b := policy.Encode(r); len(b) > 8192 || i < 3 && len(b) < 8192-16 {
+			t.Errorf("record %d: %d bytes", i, len(b))
+		}
+		if got, err := policy.Decode(policy.Encode(r)); err != nil || !sameRecord(got, r) {
+			t.Errorf("record %d does not decode: %v", i, err)
+		}
+		if i > 0 && !slices.Equal(r.Prev, []policy.Hash{rs[i-1].Hash()}) {
+			t.Errorf("record %d does not follow the one before", i)
+		}
+		for _, it := range its[from : from+len(r.Items)] {
+			if !slices.Contains(r.Items, it) {
+				t.Errorf("record %d: %x is out of order", i, it.Node[:4])
+			}
+		}
+		from += len(r.Items)
+		if r.Total != 1000 {
+			t.Errorf("record %d: total %d", i, r.Total)
+		}
+	}
+	if from != 1000 || rs[0].Items[0].Node == its[0].Node {
+		t.Errorf("%d nodes, want 1000, each record's in ascending order", from)
+	}
+	if n, total := bob.journal.Progress(rs[0].Gesture); n != 1000 || total != 1000 {
+		t.Errorf("Progress() = %d of %d", n, total)
+	}
+	if _, err := bob.journal.Restore(bob, rs[0].Gesture); err != nil {
+		t.Fatal(err)
+	}
+	if got := bob.journal.Ruling(its[999].Node); got.Verdict != policy.Kept {
+		t.Errorf("Ruling(folder) = %+v, want kept", got)
+	}
+	_, err = bob.journal.Decide(bob, policy.Trash, gest(2), items(5))
+	wantErr(t, "Decide(a gesture already used)", err, policy.ErrMalformed)
+	_, err = bob.journal.Restore(bob, gestureOf(bob, 50))
+	wantErr(t, "Restore(unknown)", err, policy.ErrMalformed)
+	_, err = bob.journal.Decide(bob, policy.Trash, policy.GestureID{}, items(5))
+	wantErr(t, "Decide(gesture 0)", err, policy.ErrMalformed)
+	bob.refused("Decide(a later kind)", policy.Restore, items(5), policy.ErrMalformed)
+	bob.refused("Decide(nothing)", policy.Trash, nil, policy.ErrMalformed)
+	bob.refused("Decide(a node twice)", policy.Trash, items(5, 5), policy.ErrMalformed)
+}
+
+// TestBudget walks the edges of one author's budget, and who else is named.
+func TestBudget(t *testing.T) {
+	bob := found(t, "bob")
+	budget := func(trash, keep int, otherAdmin, otherPerson bool) {
+		t.Helper()
+		if got, want := bob.journal.Budget(bob.Public()), (policy.Budget{
+			Trash: trash, Keep: keep, OtherAdmin: otherAdmin,
+			OtherPerson: otherPerson,
+		}); got != want {
+			t.Errorf("Budget() = %+v, want %+v", got, want)
+		}
+	}
+	budget(992, 1024, false, false)
+	bob.spend(bob.signer, 990)
+	budget(2, 34, false, false)
+	bob.refused("three records, two left", policy.Trash, manyItems(600), policy.ErrTooManyNodes)
+	if rs, err := bob.journal.Decide(bob, policy.Trash, gest(1), manyItems(584)); err != nil || len(rs) != 2 {
+		t.Fatalf("two records, two left: %d, %v", len(rs), err)
+	}
+	budget(0, 32, false, false) // someone alone is offered nobody.
+	bob.refused("the 993rd", policy.Trash, items(1), policy.ErrSpent)
+	laptop := newSigner("bob's laptop")
+	if _, err := bob.list.IssueWith(bob, trust.Op{
+		Kind: trust.OpAdd, Subject: laptop.Public(), Role: trust.RoleAdmin,
+		Key: laptop.MLDSAPublicKey(), Person: bob.list.Members()[0].Person,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	budget(0, 32, false, false) // a second device is not another person.
+	will := newSigner("will")
+	bob.member(trust.OpAdd, will, trust.RoleWriter)
+	budget(0, 32, false, true)
+	bob.member(trust.OpSuspend, will, 0)
+	budget(0, 32, false, false)
+	bob.member(trust.OpResume, will, 0)
+	alice := newSigner("alice")
+	bob.member(trust.OpAdd, alice, trust.RoleAdmin)
+	budget(0, 32, true, true)
+	bob.spend(alice, 992)
+	budget(0, 32, false, true) // Alice cannot delete any more either.
+	bob.keep(2, 1)
+	want(t, 1, policy.Kept, bob)
+	if err := bob.stuff(unsignedChain(bob.signer, bob.list.Frontier(), 31)...); err != nil {
+		t.Fatal(err)
+	}
+	budget(0, 0, true, true) // she can still keep and restore.
+	bob.refused("the 1025th", policy.Keep, items(1), policy.ErrSpent)
+	_, err := bob.journal.Restore(bob, gestureOf(bob, 1))
+	wantErr(t, "Restore(the 1025th)", err, policy.ErrSpent)
+	if err := bob.stuff(unsignedChain(alice, bob.list.Frontier(), 32)...); err != nil {
+		t.Fatal(err)
+	}
+	budget(0, 0, false, true)
+}
+
+// TestBudgetOfTheJournal: nine administrators seal it before any has spent 1,024, and nobody is offered.
+func TestBudgetOfTheJournal(t *testing.T) {
+	ds := sealed(t, 1)
+	bob := ds[0]
+	if got, want := bob.journal.Budget(bob.Public()), (policy.Budget{Trash: 1, Keep: 1, OtherPerson: true}); got != want {
+		t.Errorf("Budget() = %+v, want %+v", got, want)
+	}
+	bob.refused("two records, one left", policy.Trash, manyItems(300), policy.ErrTooManyNodes)
+	bob.trash(1, 1)
+	for _, d := range ds {
+		if got := bob.journal.Budget(d.Public()); got != (policy.Budget{Sealed: true}) {
+			t.Errorf("Budget(%s) = %+v, want sealed and nobody offered", d.name, got)
+		}
+	}
+	bob.refused("sealed", policy.Keep, items(1), policy.ErrSealed)
+}
+
+// TestPastSixtyFourHeads: a decision names the heads that bear on its nodes before any other, and Heads those of the
+// subject; when one record cannot name them all, a deletion is refused rather than signed for nothing.
+func TestPastSixtyFourHeads(t *testing.T) {
+	ds := council(t, "bob", "alice")
+	bob, alice := ds[0], ds[1]
+	f := bob.list.Frontier()
+	kept := unsigned(alice.signer, f, nil, naming(policy.Keep, 1, 7), 0)
+	if err := bob.stuff(kept); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 100 {
+		if err := bob.stuff(unsigned(bob.signer, f, nil, naming(policy.Keep, 2, 8), i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	heads := bob.journal.Heads(alice.Public())
+	if len(heads) != 64 || heads[0] != kept.Hash() {
+		t.Errorf("Heads(alice) = %d heads, want 64 and hers first", len(heads))
+	}
+	slices.SortFunc(heads, func(a, b policy.Hash) int { return bytes.Compare(a[:], b[:]) })
+	if len(slices.Compact(heads)) != 64 {
+		t.Error("a head is given twice")
+	}
+	if got := bob.journal.Heads(nil); len(got) != 64 {
+		t.Errorf("Heads(nobody) = %d heads", len(got))
+	}
+	if err := alice.stuff(bob.journal.Records()...); err != nil {
+		t.Fatal(err)
+	}
+	alice.refused("a hundred heads on one node", policy.Trash, items(8), policy.ErrCrowded)
+	alice.trash(3, 7)
+	want(t, 7, policy.Trashed, alice)
+	alice.trash(4, 8) // the record before has seen 63 of them.
+	want(t, 8, policy.Trashed, alice)
+}
+
+// TestEachGestureIsUndoneByOneDecision: Alice signs 70 or 200 concurrent decisions on one file. One decision of Bob
+// undoes them, whether she is still there or was removed by someone who held them all. Only a deletion that she keeps
+// refusing has to wait for her removal.
+func TestEachGestureIsUndoneByOneDecision(t *testing.T) {
+	for _, n := range []int{70, 200} {
+		for name, removed := range map[string]bool{"present": false, "removed": true} {
+			t.Run(fmt.Sprint(n, " decisions, author ", name), func(t *testing.T) {
+				crowd := func(k policy.Kind) (bob, carol *device, g policy.Gesture) {
+					ds := council(t, "bob", "alice", "carol")
+					bob, alice, carol := ds[0], ds[1], ds[2]
+					for i := range n {
+						r := naming(k, 1, 7)
+						r.Total = uint32(i + 1)
+						bob.put(alice.craft(alice.signer, alice.list.Frontier(), nil, r))
+					}
+					if removed {
+						bob.member(trust.OpRemove, alice.signer, 0)
+					}
+					return bob, carol, gestureOf(alice, 1)
+				}
+				bob, carol, _ := crowd(policy.Trash)
+				want(t, 7, policy.Trashed, bob)
+				bob.keep(1, 7)
+				carol.take(bob)
+				want(t, 7, policy.Kept, bob, carol)
+
+				bob, carol, g := crowd(policy.Trash)
+				if _, err := bob.journal.Restore(bob, g); err != nil {
+					t.Fatal(err)
+				}
+				carol.take(bob)
+				want(t, 7, policy.Kept, bob, carol)
+				bob.trash(1, 7) // and his restoration is undone by one decision too.
+				carol.take(bob)
+				want(t, 7, policy.Trashed, bob, carol)
+
+				bob, carol, _ = crowd(policy.Keep)
+				want(t, 7, policy.Kept, bob)
+				if !removed {
+					bob.refused("refused too many times", policy.Trash, items(7), policy.ErrCrowded)
+					bob.keep(2, 7) // one more refusal is never one too many.
+					return
+				}
+				bob.trash(1, 7)
+				carol.take(bob)
+				want(t, 7, policy.Trashed, bob, carol)
+			})
+		}
+	}
+}
+
+// TestKeepNamesWhatItAnswers: a hundred later decisions on other files take no place of the one on this file.
+func TestKeepNamesWhatItAnswers(t *testing.T) {
+	ds := council(t, "bob", "alice", "carol")
+	bob, alice, f := ds[0], ds[1], ds[0].list.Frontier()
+	alice.trash(1, 7)
+	bob.take(alice)
+	for i := range 100 {
+		if err := bob.stuff(unsigned(ds[2].signer, f, nil, naming(policy.Keep, 1, 8), i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bob.keep(1, 7)
+	if got := bob.journal.Ruling(node(7)); got != (policy.Ruling{Verdict: policy.Kept}) {
+		t.Errorf("Ruling() = %+v, want kept, and nothing that it had not seen", got)
+	}
+}
+
+// TestRulingsOfEachFile: Rulings answers as Ruling does, for the files that one record alone names and for the one that
+// another names too.
+func TestRulingsOfEachFile(t *testing.T) {
+	ds := council(t, "bob", "alice")
+	bob, f := ds[0], ds[0].list.Frontier()
+	var all []byte
+	for n := range byte(200) {
+		all = append(all, n)
+	}
+	bob.put(bob.craft(ds[1].signer, f, nil, naming(policy.Trash, 1, 7)))
+	bob.put(bob.craft(bob.signer, f, nil, naming(policy.Keep, 1, all...)))
+	got := bob.journal.Rulings()
+	for _, n := range all {
+		want := policy.Ruling{Verdict: policy.Kept, Contested: n == 7}
+		if got[node(n)] != want || bob.journal.Ruling(node(n)) != want {
+			t.Errorf("Rulings()[%d] = %+v, Ruling() %+v, want %+v", n, got[node(n)], bob.journal.Ruling(node(n)), want)
+		}
+	}
+}
+
+// TestRestoreNamesWhatStands: a hundred dead records of the gesture take no place of the one that stands.
+func TestRestoreNamesWhatStands(t *testing.T) {
+	ds := council(t, "bob", "alice")
+	bob, alice, f := ds[0], ds[1], ds[0].list.Frontier()
+	alice.trash(1, 7)
+	bob.take(alice)
+	bob.member(trust.OpRemove, alice.signer, 0)
+	for i := range 100 {
+		if err := bob.stuff(unsigned(alice.signer, f, nil, naming(policy.Trash, 1, 7), i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := bob.journal.Restore(bob, gestureOf(alice, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if got := bob.journal.Ruling(node(7)); got != (policy.Ruling{Verdict: policy.Kept}) {
+		t.Errorf("Ruling() = %+v, want kept, and nothing that it had not seen", got)
+	}
+}
+
+// TestPastSixtyFourMemberHeads: a removed administrator adds 65 antedated ops to the member list, all dead, each a head
+// of its own. A decision names 64 heads at most: the signer takes those that hold its own grant first
+// ([trust.List.FrontierFor]), so nobody is silenced.
+func TestPastSixtyFourMemberHeads(t *testing.T) {
+	ds := council(t, "bob", "mallory", "alice", "carol")
+	bob, mallory, alice, carol := ds[0], ds[1], ds[2], ds[3]
+	before := trust.NewV3(bob.list.Project())
+	if _, err := before.ApplyAll(mallory.list.Since(nil)[:2]); err != nil { // before Alice's admission.
+		t.Fatal(err)
+	}
+	bob.member(trust.OpRemove, mallory.signer, 0)
+	for i := range 65 {
+		l := trust.NewV3(bob.list.Project())
+		if _, err := l.ApplyAll(before.Since(nil)); err != nil {
+			t.Fatal(err)
+		}
+		op, err := l.IssueWith(mallory, trust.Op{
+			Kind: trust.OpSetRole, Subject: mallory.Public(), Role: trust.RoleAdmin,
+			Name: fmt.Sprint(i),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := bob.list.Apply(op); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := len(bob.list.Frontier()); n != 66 {
+		t.Fatalf("%d heads, want 66: the test needs more than a decision can name", n)
+	}
+	alice.learn(bob)
+	carol.learn(bob)
+	alice.trash(1, 7)
+	carol.take(alice)
+	want(t, 7, policy.Trashed, alice, carol)
+}

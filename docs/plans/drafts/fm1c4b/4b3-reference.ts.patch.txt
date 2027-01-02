@@ -1,0 +1,346 @@
+--- a/reference.ts
++++ b/reference.ts
+@@ -182,6 +182,8 @@
+   author: string;
+   subject: string;
+   prev: string[];
++  /** The frontier of the decision journal that the author had (§4.2, SV-1). */
++  seen: string[];
+   body: Buffer;
+   sig: Buffer;
+   name: string;
+@@ -252,6 +254,7 @@
+     author: author.toString("hex"),
+     subject: subject.toString("hex"),
+     prev,
++    seen,
+     body,
+     sig,
+     name,
+@@ -394,7 +397,7 @@
+       const same = (a: Set<string>, b: Set<string>) =>
+         a.size === b.size && [...a].every((h) => b.has(h));
+       if (same(next, live) && same(nextCompeting, competing))
+-        return { members: [...members.values()], stood };
++        return { members: [...members.values()], stood, exceptions };
+       live = next;
+       competing = nextCompeting;
+     }
+@@ -846,6 +849,307 @@
+   }
+ }
+ 
++// ── What the member list answers a decision (§4.2, SV-3 to SV-6), and the signed decisions (§4.4) ──────────────────
++
++/** `≺`: the order of the ops and of the decisions, by Lamport, author, then hash. */
++type Placed = { lamport: bigint; author: string; h: string };
++function before(a: Placed, b: Placed): number {
++  if (a.lamport !== b.lamport) return a.lamport < b.lamport ? -1 : 1;
++  if (a.author !== b.author) return a.author < b.author ? -1 : 1;
++  return a.h < b.h ? -1 : a.h > b.h ? 1 : 0;
++}
++/** `past(F)` of SV-3: F and its ancestors; undefined for an empty frontier or one that names an op not stored. */
++function pastOf(past: Map<string, Set<string>>, frontier: string[]): Set<string> | undefined {
++  if (!frontier.length || !frontier.every((h) => past.has(h))) return undefined;
++  return new Set(frontier.flatMap((h) => [h, ...(past.get(h) ?? [])]));
++}
++/** The four questions of §4.2 on a stored list, and the key K-1 binds at a frontier. */
++function questions(stored: Op[]) {
++  const list = [...stored].sort(before);
++  const sw = sweep(list);
++  const { stood, exceptions } = sw.evaluate(list);
++  // What takes effect: a cut that rule 2's exception lets a junior make on a senior counts for nobody else.
++  const on = (k: string) =>
++    list.filter((o) => o.subject === k && stood.has(o.h) && !exceptions.has(o.h));
++  const sees = (o: Op, x: Op) => sw.past.get(o.h)?.has(x.h) === true;
++  const grant = (o: Op) => o.kind <= 3 && o.role === 3;
++  return {
++    inPast: (h: string, f: string[]) => pastOf(sw.past, f)?.has(h) === true,
++    everAdmin: (k: string, f: string[]) => {
++      const p = pastOf(sw.past, f);
++      return list.some((o) => p?.has(o.h) && o.subject === k && grant(o));
++    },
++    adminAt: (k: string, f: string[]) => {
++      const p = pastOf(sw.past, f);
++      const seen = on(k).filter((o) => p?.has(o.h));
++      const roles = seen.filter((o) => o.kind <= 4);
++      const last = roles.at(-1);
++      if (!last || !grant(last)) return false;
++      // S2: what suspends or resumes k counts if it saw every removal of k; a resumption that missed a suspension does
++      // not.
++      const removes = roles.filter((o) => o.kind === 4 && o.author !== k);
++      const q = seen.filter((o) => o.kind >= 5 && removes.every((r) => sees(o, r)));
++      const live = q.filter(
++        (o) => o.kind === 5 || q.every((s) => s.kind !== 5 || sees(o, s) || sees(s, o)),
++      );
++      return live.at(-1)?.kind !== 5;
++    },
++    cutsOn: (k: string, f: string[]) => {
++      const p = pastOf(sw.past, f);
++      return on(k).filter((o) => !grant(o) && o.kind !== 6 && !p?.has(o.h));
++    },
++    boundAt: (k: string, f: string[]) => {
++      const p = pastOf(sw.past, f);
++      const keys = boundKeys(
++        list.filter((o) => p?.has(o.h)),
++        k,
++        sw,
++      );
++      return keys.size === 1 ? hex([...keys][0]) : undefined;
++    },
++  };
++}
++/** The list of `inputs`, whatever their order. */
++const listOf = (project: Buffer, inputs: string[]) =>
++  buildList(
++    project,
++    inputs
++      .map((x) => op(hex(x)))
++      .sort(before)
++      .map((o) => o.b.toString("hex")),
++  );
++
++/** decoder `trust_query` (§4.2): each question of `expect.queries` and its answer. */
++function queryReference(v: Vector) {
++  const project = hex((v.context as { project_hex: string }).project_hex);
++  const q = questions(listOf(project, v.inputs_hex ?? []));
++  type Query = Record<"ask" | "key_hex" | "op_hex", string> & {
++    frontier_hex: string[];
++    answer?: boolean;
++    cuts?: { hash_hex: string; seen_hex: string[] }[];
++  };
++  for (const x of (v.expect?.queries ?? []) as Query[]) {
++    const asks: Record<string, () => unknown> = {
++      admin_at: () => q.adminAt(x.key_hex, x.frontier_hex),
++      ever_admin: () => q.everAdmin(x.key_hex, x.frontier_hex),
++      in_past: () => q.inPast(x.op_hex, x.frontier_hex),
++      cuts_on: () =>
++        q.cutsOn(x.key_hex, x.frontier_hex).map((o) => ({ hash_hex: o.h, seen_hex: o.seen })),
++    };
++    const got = JSON.stringify(asks[x.ask]?.());
++    const want = JSON.stringify(x.ask === "cuts_on" ? x.cuts : x.answer);
++    assert(got !== undefined && got === want, `${v.id}: ${x.ask} = ${got}, want ${want}`);
++  }
++}
++
++const TRASH = 1;
++const KEEP = 2;
++const RESTORE = 3;
++const maxDecision = 8192;
++const maxPerAuthor = 1024;
++interface Decision {
++  h: string;
++  kind: number;
++  lamport: bigint;
++  author: string;
++  prev: string[];
++  members: string[];
++  /** The author and the identifier of a gesture. */
++  gesture: string;
++  items: { node: string; req: string }[];
++  body: Buffer;
++  sig: Buffer;
++}
++const NONE = "0".repeat(32);
++/** One signed decision (§4.4, PD-1 to PD-3). */
++export function decision(b: Buffer): Decision {
++  assert(b.length <= maxDecision, "malformed/size");
++  const r = new Reader(b);
++  header(r, 1);
++  const kind = r.u8(),
++    lamport = r.u64(),
++    author = r.take(32);
++  assert(kind > 0, "malformed/kind");
++  assert(lamport > 0n, "malformed/fields");
++  publicKey(author);
++  const hashes = () => {
++    const n = r.u8();
++    assert(n <= maxParents, "malformed/parents");
++    const hs = Array.from({ length: n }, () => r.take(32).toString("hex"));
++    ordered(hs);
++    return hs;
++  };
++  const prev = hashes(),
++    members = hashes();
++  assert(members.length > 0, "malformed/fields");
++  const id = () => r.take(16).toString("hex");
++  const named = () => {
++    const x = id();
++    assert(x !== NONE, "malformed/fields");
++    return x;
++  };
++  let gesture = "";
++  const items: Decision["items"] = [];
++  if (kind === TRASH || kind === KEEP) {
++    gesture = author.toString("hex") + named();
++    const total = r.u32();
++    for (const asked of [false, true]) {
++      const list = Array.from({ length: r.u16() }, () => ({
++        node: id(),
++        req: asked ? named() : "",
++      }));
++      ordered(list.map((i) => i.node));
++      items.push(...list);
++    }
++    assert(new Set(items.map((i) => i.node)).size === items.length, "malformed/order");
++    assert(items.length > 0 && items.length <= total, "malformed/fields");
++  } else if (kind === RESTORE) {
++    const of = r.take(32);
++    publicKey(of);
++    gesture = of.toString("hex") + named();
++  } else r.take(b.length - r.i - compositeBytes); // a later kind: whatever it says, up to the signature.
++  const body = b.subarray(0, r.i),
++    sig = r.take(compositeBytes);
++  r.done();
++  return {
++    h: hash(b),
++    kind,
++    lamport,
++    author: author.toString("hex"),
++    prev,
++    members,
++    gesture,
++    items,
++    body,
++    sig,
++  };
++}
++function verifyDecision(d: Decision, project: Buffer, bound: Buffer | undefined) {
++  assert(bound?.length === boundKeyBytes, "key");
++  signedUnder(
++    Buffer.concat([bound, hex(d.author)]),
++    Buffer.from("inkwell/policy-op/v2"),
++    Buffer.concat([project, d.body]),
++    d.sig,
++  );
++}
++/** What decoder `policy_op` says of an input. */
++export function decisionOutcome(v: Vector): Outcome {
++  const c = (v.context ?? {}) as { project_hex?: string; author_key_hex?: string };
++  return outcome(() => {
++    const d = decision(hex(v.input_hex));
++    verifyDecision(d, hex(c.project_hex), hex(c.author_key_hex));
++    assert(d.h === v.expect?.hash_hex, `expect hash_hex: got ${d.h}`);
++  });
++}
++function decisionReference(v: Vector) {
++  const got = decisionOutcome(v);
++  assert(got.verdict === v.verdict, `verdict ${got.verdict} (${got.reason}), want ${v.verdict}`);
++}
++
++/** The journal of `records` over a list (§4.4, PD-4 to PD-12), read line by line. */
++function journal(list: Op[], project: Buffer, records: Decision[]) {
++  const q = questions(list);
++  const held = new Map<string, Decision>();
++  const past = new Map<string, Set<string>>();
++  const admits = (d: Decision) => {
++    if (!d.members.every((h) => q.inPast(h, d.members))) return false; // PD-4: it waits.
++    if (!q.everAdmin(d.author, d.members)) return false;
++    if (
++      outcome(() => verifyDecision(d, project, q.boundAt(d.author, d.members))).verdict !== "accept"
++    )
++      return false;
++    if (!d.prev.every((h) => held.has(h))) return false; // PD-7: it waits.
++    let top = 0n;
++    for (const h of d.prev) {
++      const l = held.get(h)?.lamport ?? 0n;
++      if (l > top) top = l;
++    }
++    const own = [...(pastOf(past, d.prev) ?? [])].filter((h) => held.get(h)?.author === d.author);
++    return d.lamport === top + 1n && own.length < maxPerAuthor;
++  };
++  for (let grown = true; grown; ) {
++    grown = false;
++    for (const d of records) {
++      if (held.has(d.h) || !admits(d)) continue;
++      past.set(d.h, pastOf(past, d.prev) ?? new Set());
++      held.set(d.h, d);
++      grown = true;
++    }
++  }
++  const saw = (c: { seen: string[] }, d: Decision) =>
++    c.seen.some((s) => s === d.h || past.get(s)?.has(d.h));
++  // PD-9.
++  const standing = [...held.values()].filter(
++    (d) => q.adminAt(d.author, d.members) && q.cutsOn(d.author, d.members).every((c) => saw(c, d)),
++  );
++  /** PD-10: did t stand, as far as the author of r knew? */
++  const stoodFor = (t: Decision, r: Decision) =>
++    q.adminAt(t.author, t.members) &&
++    q.cutsOn(t.author, t.members).every((c) => saw(c, t) || !q.inPast(c.h, r.members));
++  const stands = new Set(standing.map((d) => d.h));
++  const names = (d: Decision, node: string) => d.items.some((i) => i.node === node);
++  /** PD-9, PD-10: does the standing decision d bear on the node? */
++  const bears = (d: Decision, node: string) =>
++    d.kind === RESTORE
++      ? [...held.values()].some(
++          (t) =>
++            t.kind === TRASH &&
++            t.gesture === d.gesture &&
++            names(t, node) &&
++            (stands.has(t.h) || (past.get(d.h)?.has(t.h) && stoodFor(t, d))),
++        )
++      : names(d, node);
++  const last = (ds: Decision[]) => [...ds].sort(before).at(-1)?.h ?? "";
++  return {
++    stored: [...held.keys()].sort(),
++    standing: [...stands].sort(),
++    /** PD-11. */
++    ruling: (node: string) => {
++      const on = standing.filter((d) => bears(d, node));
++      const top = on.filter((d) => !on.some((o) => past.get(o.h)?.has(d.h)));
++      const trashed = top.filter((d) => d.kind === TRASH);
++      if (top.length > trashed.length)
++        return { verdict: "kept", contested: trashed.length > 0, by_hex: "" };
++      return {
++        verdict: trashed.length ? "trashed" : "undecided",
++        contested: false,
++        by_hex: last(trashed),
++      };
++    },
++    /** PD-12. */
++    settled: (node: string, req: string) =>
++      last(standing.filter((d) => d.items.some((i) => i.node === node && i.req === req))),
++  };
++}
++/** decoder `policy_fold` (§4.4): the journal of `context.records_hex` over the list of `inputs_hex`, in two orders. */
++function policyFoldReference(v: Vector) {
++  const c = v.context as { project_hex: string; records_hex: string[] };
++  const e = v.expect as {
++    stored: string[];
++    standing: string[];
++    nodes: { node_hex: string; verdict: string; contested: boolean; by_hex: string }[];
++    settled: { node_hex: string; req_hex: string; by_hex: string }[];
++  };
++  const project = hex(c.project_hex);
++  const list = listOf(project, v.inputs_hex ?? []);
++  const records = c.records_hex.map((x) => decision(hex(x)));
++  const same = (what: string, got: unknown, want: unknown) =>
++    assert(
++      JSON.stringify(got) === JSON.stringify(want),
++      `${v.id}: ${what} ${JSON.stringify(got)}, want ${JSON.stringify(want)}`,
++    );
++  for (const order of [records, [...records].reverse()]) {
++    const j = journal(list, project, order);
++    same("stored", j.stored, e.stored);
++    same("standing", j.standing, e.standing);
++    for (const { node_hex, verdict, contested, by_hex } of e.nodes)
++      same(`node ${node_hex}`, j.ruling(node_hex), { verdict, contested, by_hex });
++    for (const s of e.settled)
++      same(`request ${s.req_hex}`, j.settled(s.node_hex, s.req_hex), s.by_hex);
++  }
++}
++
+ type Check = (v: Vector) => void;
+ const fromHexInput = (check: (v: Vector, b: Buffer) => void): Check => {
+   return (v) => check(v, hex(v.input_hex));
+@@ -874,6 +1178,9 @@
+   "attestation_v2+verify": hybridReference,
+   "trust_op_v3+verify": hybridReference,
+   trust_list: listReference,
++  trust_query: queryReference,
++  policy_op: decisionReference,
++  policy_fold: policyFoldReference,
+   // A case without `decoder` is a plain signature case.
+   "": classicReference,
+ };

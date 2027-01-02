@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package conformance
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/oioio-space/inkwell/protocol/policy"
+	"github.com/oioio-space/inkwell/protocol/sig"
+	"github.com/oioio-space/inkwell/protocol/trust"
+)
+
+// policyOp checks one signed decision (spec §4.4, PD-1 to PD-3 and PD-6) under the key that the context binds to its
+// author.
+func (c *referenceCase) policyOp() error {
+	ctx, project, err := c.hybridContext()
+	if err != nil {
+		return err
+	}
+	c.roundTrip = true
+	r, err := policy.Decode(c.input)
+	if errors.Is(err, policy.ErrUnknownVersion) != (c.vector.Verdict == "ignore") {
+		return fmt.Errorf("verdict %s: %w", c.vector.Verdict, err)
+	}
+	if c.err = err; err != nil {
+		return nil
+	}
+	c.encoded = policy.Encode(r)
+	body := c.input[:len(c.input)-len(r.Sig)]
+	if c.err = sig.VerifyComposite(slices.Concat(c.unhex(ctx.Author), r.Author), "policy-op",
+		slices.Concat(project[:], body), r.Sig); c.err != nil {
+		return nil
+	}
+	return c.matchExpect(map[string]any{"hash_hex": r.Hash().String()})
+}
+
+// foldWant is what a vector of decoder policy_fold expects.
+type foldWant struct {
+	Stored   []string `json:"stored"`
+	Standing []string `json:"standing"`
+	Nodes    []struct {
+		Node      string `json:"node_hex"`
+		Verdict   string `json:"verdict"`
+		By        string `json:"by_hex"`
+		Contested bool   `json:"contested"`
+	} `json:"nodes"`
+	Settled []struct {
+		Node string `json:"node_hex"`
+		Req  string `json:"req_hex"`
+		By   string `json:"by_hex"`
+	} `json:"settled"`
+}
+
+// policyFold gives a journal the member ops and the records of a case, in the order of the file then in reverse, and
+// checks what it stores, what stands and what each node and each request gets.
+func (c *referenceCase) policyFold() error {
+	_, project, err := c.hybridContext()
+	if err != nil {
+		return err
+	}
+	var ops []string
+	var ctx struct {
+		Records []string `json:"records_hex"`
+	}
+	var want foldWant
+	raw, err := json.Marshal(c.expect)
+	if err := errors.Join(err, c.vector.Decode("inputs_hex", &ops), c.vector.Decode("context", &ctx),
+		json.Unmarshal(raw, &want)); err != nil {
+		return err
+	}
+	for range 2 {
+		j, err := c.journalOf(project, ops, ctx.Records)
+		if err != nil {
+			return err
+		}
+		if err := c.matchFold(j, want); err != nil {
+			return err
+		}
+		slices.Reverse(ops)
+		slices.Reverse(ctx.Records)
+	}
+	return nil
+}
+
+// journalOf gives a list ops, then a journal records, as many times as there are of each: what waits for its parents is
+// kept only from an author already known.
+func (c *referenceCase) journalOf(project trust.ProjectID, ops, records []string) (*policy.Journal, error) {
+	l := trust.NewV3(project)
+	j := policy.New(l)
+	for range ops {
+		for _, x := range ops {
+			op, err := trust.Decode(c.unhex(x))
+			if err != nil {
+				return nil, err
+			}
+			_ = l.Apply(op)
+		}
+	}
+	if l.Len() != len(ops) {
+		return nil, fmt.Errorf("the list stored %d ops of %d", l.Len(), len(ops))
+	}
+	for range records {
+		for _, x := range records {
+			r, err := policy.Decode(c.unhex(x))
+			if err != nil {
+				return nil, err
+			}
+			_, _ = j.Apply(r)
+		}
+	}
+	return j, nil
+}
+
+func (c *referenceCase) matchFold(j *policy.Journal, want foldWant) error {
+	text := func(h policy.Hash) string {
+		if h == (policy.Hash{}) {
+			return ""
+		}
+		return hex.EncodeToString(h[:])
+	}
+	var stored, standing []string
+	for _, r := range j.Records() {
+		h := r.Hash()
+		stored = append(stored, text(h))
+		if j.Standing(h) {
+			standing = append(standing, text(h))
+		}
+	}
+	slices.Sort(stored)
+	slices.Sort(standing)
+	if !slices.Equal(stored, want.Stored) || !slices.Equal(standing, want.Standing) {
+		return fmt.Errorf("stored %v, standing %v; want %v and %v", stored, standing, want.Stored, want.Standing)
+	}
+	verdicts := []string{policy.Undecided: "undecided", policy.Trashed: "trashed", policy.Kept: "kept"}
+	for _, n := range want.Nodes {
+		got := j.Ruling(policy.NodeID(c.unhex(n.Node)))
+		if verdicts[got.Verdict] != n.Verdict || got.Contested != n.Contested || text(got.By) != n.By {
+			return fmt.Errorf("node %s: %+v, want %+v", n.Node, got, n)
+		}
+	}
+	for _, s := range want.Settled {
+		by, ok := j.Settled(policy.NodeID(c.unhex(s.Node)), policy.RequestID(c.unhex(s.Req)))
+		if ok != (s.By != "") || text(by) != s.By {
+			return fmt.Errorf("request %s on %s: by %x, %v; want %q", s.Req, s.Node, by, ok, s.By)
+		}
+	}
+	return nil
+}

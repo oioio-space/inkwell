@@ -2,7 +2,9 @@
 -- decisions that write a key, take the frontier (those no other such decision has seen), then the
 -- most prudent value, kept > trashed > purged ("le refus gagne", FM-08). A frontier holding more
 -- than one value is `contested`. Standing itself (D1) is checked in Decisions.als and taken as
--- given here. Run: mise run alloy.
+-- given here. Since FM1c-4b the two values that exist, kept and trashed, are checked with standing and
+-- gestures in Decisions.als; this model keeps the third one, `purged`, until FM1c-14 gives it a record.
+-- Run: mise run alloy.
 module Registry
 
 abstract sig Value {}

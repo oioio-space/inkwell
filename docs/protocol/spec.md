@@ -66,6 +66,7 @@ Correctif (`2.0.1`) : texte seulement.
 | type de trame `0x01`–`0x3F` (plage **critique**) non négocié | violation : une trame critique n'existe que par capacité | GOAWAY PROTOCOL_VIOLATION (`#frame-critical-unknown`) |
 | classe de flux, ensemble SET, `kind` d'un SET | critiques : n'existent que par capacité | PROTOCOL_VIOLATION (`#set-unknown`) |
 | version d'un objet de l'ère classique (op de membre v1 ou v2, attestation v1, ticket `inkwell1:`, lobby 1.0.0) | **malformé**, comme tout octet malformé : sur le fil, violation (§6.1 : la connexion est fermée si l'émetteur est un pair actif ; un étranger est laissé de côté) ; dans un fichier ou un texte, refus ; rien n'est lu au-delà, rien n'est changé, aucun repli ; aucun message particulier n'est dit à la personne que l'erreur générique d'un octet malformé. C'est la seule règle : les §4.1, §4.3, §4.11.5, §4.12, §8.3 et §16 y renvoient | (`hybrid.json#op-v1-refused`) |
+| `kind` d'une décision (`policy_op`, §4.4) au-delà de ceux du registre §20.5 | la décision est contrôlée, **gardée et relayée**, sans effet : celles qui la suivent ne se perdent pas (PD-3) | — (`policy.json#fold-later-kind`, avec le lot FM1c-4b3) |
 | version d'objet signé **supérieure** à celle que le récepteur lit (op de membre au-dessus de 3, attestation au-dessus de 2, tout autre objet signé de version inconnue) | l'objet est **ignoré sans sanction** (un pair plus récent est honnête), jamais lu comme une autre version (l'octet de version est dans les octets signés) ; le décodeur le refuse comme malformé (`ErrMalformed`, aussi `ErrUnknownVersion`) mais la couche de liaison ne sanctionne que l'erreur sans `ErrUnknownVersion` | — (`#object-version-unknown`) |
 | clé d'une map CBOR ouverte | ignorée et non conservée ; si son nom commence par `!`, « à comprendre » : message refusé | refus (`repo.json#compat-critical-key`) |
 | `type` d'un message de la couche dépôt | ignoré sans erreur, ni violation ni règle L (`remote-*` restent refusés) | — (`repo.json#compat-unknown-type`) |
@@ -326,10 +327,10 @@ Le `ProjectID` est le SHA-256 de l'encodage de l'op de genèse (§4.1). Il ne ch
   vérificateur d'inkwell n'accepte comme signature v1 (`#composite-ed25519-half-not-v1`) ; et une liste n'accepte que
   des ops composites (R-0, §4.11.3). Raison de l'écart : l'identité reste la clé Ed25519 (PeerID,
   rang, liste ; [ADR 0048], option D5 du plan PQ1).
-- **Objets proposés.** `policy-op`, `final-ack`, `listing-op`, le tuple d'auteur et la preuve d'équivoque (§4.4 à §4.8)
-  ne sont pas encore émis : ils naîtront avec `sigalg u8 || sig` à la place de `sig [64]`, sans version classique ;
-  leur forme exacte (dont une signature composite par lot de tuples d'auteur, plan PQ1) est fixée avec leur
-  implémentation.
+- **Objets proposés.** `policy-op` a sa forme hybride au §4.4. `final-ack`, `listing-op`, le tuple d'auteur et la
+  preuve d'équivoque (§4.5 à §4.8) ne sont pas encore émis : ils naîtront avec `sigalg u8 || sig` à la place de `sig
+  [64]`, sans version classique ; leur forme exacte (dont une signature composite par lot de tuples d'auteur, plan PQ1)
+  est fixée avec leur implémentation.
 
 ## 4. Objets signés
 
@@ -387,7 +388,7 @@ Une décision de y tient (D1) si `AdminAt(y, members)` et si chaque coupe de `Cu
 passé de son `seen`. Modèle : [alloy/Decisions.als](alloy/Decisions.als). Vecteurs : `trustquery.json` (*proposé*),
 décodeur `trust_query` : `inputs_hex` les ops, dont l'ordre ne compte pas ; `context.project_hex` ; `expect.queries`,
 chacune avec `ask` (`admin_at`, `ever_admin`, `in_past`, `cuts_on`), `key_hex` ou `op_hex`, `frontier_hex`, et la
-réponse : `answer`, ou `cuts` (`hash_hex`, `seen_hex`). L'exécuteur TypeScript les vérifie à partir de FM1c-4b.
+réponse : `answer`, ou `cuts` (`hash_hex`, `seen_hex`). L'exécuteur TypeScript les vérifie à partir de FM1c-4b3.
 
 ### 4.3 Attestation : un seul format
 
@@ -397,23 +398,142 @@ de rôle écriture ou admin non suspendu dans la liste courante, `doc` dans l'en
 couverture du §9.4) et la conservation de plusieurs attestations d'un même (document, signataire) (§6.2) sont celles
 du §4.12 ; `doc` fait au plus 64 octets (§9.2.3).
 
-### 4.4 Décision d'admin, version 1
+### 4.4 Décision d'admin, version 1 (*proposé*, blocs FM1c-4b1 à FM1c-4b3)
+
+Une décision met des fichiers à la corbeille, les garde ou les restaure ([ADR 0030] §2 ; un seul format, hybride dès
+sa naissance, §3.5). Le **journal** est l'ensemble des décisions d'un projet : un graphe (`prev`) d'objets adressés par
+le SHA-256 de leur encodage complet. Ce paragraphe dit ce qu'est une décision, qui l'accepte et ce qu'elle dit d'un
+fichier ; son transport, ses débits par pair, son stockage et le pont viennent avec FM1c-5 (§6.1, set 2), son effet sur
+le disque avec FM1c-6a. Chaque règle nomme son lot : **4b1**, la décision et son admission ; **4b2**, ce que dit le
+journal et l'émission ; les vecteurs partagés et la référence TypeScript sont le lot 4b3. Avant la fusion de son lot,
+une règle n'est appliquée par aucun code.
 
 ```
 policy_op_v1 {
   version   u8      = 1
+  sigalg    u8      = 2 (§3.5)
+  kind      u8      1 trash | 2 keep | 3 restore   (registre §20.5)
   lamport   u64     ≥ 1
-  author    [32]    clé valide d'un admin (ADR 0030 D1)
-  nprev     u8      ≤ 64 ;  prev    [32] × nprev, strictement croissants
-  nmembers  u8      1–64 ;  members [32] × nmembers, strictement croissants (frontière de la liste)
-  nentries  u8      1–96 ;  entries (key str16 ≤ 160, value str16 ≤ 4096) × nentries,
-                            clés strictement croissantes, espaces de noms du registre §20.5
-  sig       [64]    domaine « policy-op », message = ProjectID || tout ce qui précède sig
+  author    [32]    clé Ed25519 valide (§3.2)
+  nprev     u8      0–64 ;  prev    [32] × nprev, strictement croissants
+  nmembers  u8      1–64 ;  members [32] × nmembers, strictement croissants
+  corps, selon kind :
+    1, 2    gesture [16] ≠ 0 ; total u32 ;
+            nplain u16 ; nplain × ( node [16] ) ;
+            nasked u16 ; nasked × ( node [16] ; req [16] ≠ 0 )
+    3       author [32] valide ; gesture [16] ≠ 0
+  sig       [3373]  composite, domaine « policy-op », message = ProjectID || tout ce qui précède sig
 }                    taille totale ≤ 8192 octets
 ```
 
-Journal : 8192 décisions, 1024 par auteur. Sémantique : [ADR 0030] (debout selon les
-règles SV-3 à SV-7 du §4.2, `≺`-dernière en cas de conflit). Vecteur : `policy.json#policy-mode-approval`.
+- **PD-1 (4b1), une seule forme.** Chaque liste de nœuds est strictement croissante ; un nœud n'est que dans l'une des
+  deux ; un nœud qui règle une demande est dans la seconde, avec l'identifiant `req` de celle-ci (§4.10) ; `1 ≤ nplain
+  + nasked ≤ total`. Toute autre forme, un octet de trop ou de moins, une longueur annoncée au-delà des octets restants
+  (lue avant toute allocation) : malformé. `total` est le nombre de nœuds du geste entier : un nombre à montrer, dont
+  rien ne dépend.
+- **PD-2 (4b1), versions.** La taille totale, puis `version` et `sigalg` se lisent d'abord ; moins de deux octets :
+  malformé. Version supérieure à 1, ou `sigalg` supérieur à 2 : la décision est ignorée sans sanction (§1.4.2), ni
+  gardée ni relayée, et celles qui la suivent attendent ; une telle version ne s'émet donc qu'après la décision
+  `format` (§1.4.4). `version` 0, `sigalg` 0 ou 1, `kind` 0 : malformé.
+- **PD-3 (4b1), `kind` d'une version plus récente** (4 à 255). Le corps est opaque : il va jusqu'à `sig`. La décision
+  passe les mêmes contrôles, se garde, se relaie et compte dans les bornes ; elle n'a **aucun effet** ici. Un appareil
+  ancien ne perd donc pas les décisions qui la suivent. Un appareil qui connaît ce `kind` et trouve son corps hors
+  forme **DOIT** la garder de même, sans effet : la refuser séparerait son journal de ceux qui ne le connaissent pas.
+  Deux appareils qui ne lisent pas le même `kind` peuvent donc répondre différemment d'un même fichier : un `kind` qui
+  change ce que la présente version répond ne s'émet qu'après la décision `format` (§1.4.4).
+
+**Admission.** Ce qui suit ne lit que la décision et ce qu'elle nomme : tous les appareils répondent pareil, sauf pour
+l'attente et le scellement. Les contrôles se font **dans cet ordre**, et le premier qui échoue donne la réponse : la
+forme (PD-1 à PD-3), les membres, l'auteur, la signature, les parents, l'horloge, le compte de l'auteur ; le
+**scellement en dernier**. Seule une décision malformée est une violation (§6.1). Toute autre réponse, une signature
+fausse comprise, est ignorée sans sanction et comptée au débit du pair qui l'envoie, comme pour une op de membre
+(§4.11.5).
+
+- **PD-4 (4b1), membres.** `members` est la frontière de la liste vue par l'auteur. Si l'une de ses ops n'est pas
+  stockée, la décision **attend** ; ce n'est jamais un refus.
+- **PD-5 (4b1), auteur.** `EverAdmin(author, members)` (SV-4) ; sinon refusée.
+- **PD-6 (4b1), signature.** Elle vérifie (verdict exact du §3.5) sous la clé liée à l'auteur dans le passé de
+  `members`, la même définition que K-1 pour une op dont les parents seraient `members` (§4.11.3) ; sans clé unique,
+  refusée.
+- **PD-7 (4b1), parents.** Un `prev` inconnu : la décision attend. Le **passé** d'une décision est l'ensemble de ses
+  `prev`, des leurs et ainsi de suite, elle-même exclue ; elle **a vu** ce que contient son passé, et rien d'autre.
+  `lamport = 1 + max(lamport des prev)`, 1 sans `prev` ; sinon refusée. Le geste nommé par un `restore` n'est pas un
+  parent : il peut manquer, et rien n'est vérifié de son auteur.
+- **PD-8 (4b1), bornes.** Le passé d'une décision contient au plus 1023 décisions de son auteur, de tout `kind` ; sinon
+  refusée. Le compte se fait dans ce passé, jamais par ordre d'arrivée : deux appareils ne gardent pas deux parts
+  différentes de la chaîne d'un auteur. À 8192 décisions, le journal est **scellé** : il ne stocke plus rien et
+  continue de répondre. Ces 8192 sont, elles, les premières arrivées : deux appareils scellés par des décisions
+  différentes diffèrent **pour toujours**, quoi qu'ils s'échangent ensuite (voir Sécurité).
+- **Attente (4b1).** Au plus 256 décisions, chacune 2 périodes (§16.1) à compter de sa première arrivée, et seulement
+  d'un auteur admin non suspendu dans la liste courante, dont la signature vérifie : sous la clé de PD-6 si `members`
+  est stocké, sinon sous celle qui lui est liée aujourd'hui. Les autres ne sont pas gardées : elles reviennent au tour
+  suivant. Une décision qui attend est jugée de nouveau dès que ce qu'elle nomme arrive ; refusée, elle libère aussitôt
+  sa place. Si elle revient entre-temps, elle n'est stockée qu'une fois.
+
+**Ce que dit le journal** (fonction pure des décisions et des ops de membres stockées ; `≺` = `lamport`, auteur,
+empreinte).
+
+- **PD-9 (4b2), debout.** Une décision tient si `AdminAt(author, members)` et si chaque coupe de `CutsOn(author,
+  members)` l'a dans le passé de son `seen` (SV-5, SV-6) ; une empreinte de `seen` pas encore reçue ne couvre rien. Une
+  décision ne tombe pas parce que celle qu'elle suit tombe. Une décision `trash` ou `keep` porte sur les nœuds qu'elle
+  nomme.
+- **PD-10 (4b2), `restore`** nomme un geste : un auteur et l'identifiant qu'il a tiré (le même identifiant d'un autre
+  auteur est un autre geste). Elle garde chaque nœud nommé par une décision `trash` de ce geste qui **tient**, même
+  arrivée après elle, ou qu'elle avait vue **et qui tenait à ce que l'auteur de la restauration savait** :
+  `AdminAt(author, members)` de celle-là, et aucune coupe de `CutsOn(author, members)` qui soit dans le passé des
+  `members` de la restauration ne l'a laissée hors de son `seen`. Tombée **depuis**, par une coupe que l'auteur de la
+  restauration ne connaissait pas, elle reste donc restaurée ; déjà morte pour qui restaure, elle ne compte pas, même
+  vue. La restauration ne touche rien d'autre : ce qu'un autre geste seul a mis à la corbeille y reste, et un auteur
+  retiré n'ajoute rien à un geste déjà restauré, ni à celui que restaure quelqu'un qui le sait retiré.
+- **PD-11 (4b2), registre.** Pour un nœud, parmi les décisions debout qui portent sur lui, on garde celles qu'aucune
+  autre d'entre elles n'a vue. Si l'une garde ou restaure : **gardé** (un refus gagne, FM-08), et *contesté* si une
+  autre met à la corbeille. Sinon, s'il en reste : **à la corbeille**, par la ≺-dernière. Sinon : non décidé. Aucun
+  héritage : un nœud n'est à la corbeille que si une décision le nomme, lui, jamais pour son dossier ([ADR 0030] §3,
+  amendé).
+- **PD-12 (4b2), demandes.** La demande `req` d'un nœud est réglée si une décision debout nomme ce nœud avec ce `req`,
+  même remplacée depuis. Une autre demande sur le même nœud est une autre question.
+
+**Émettre.** Un appareil **DOIT** :
+
+- **PD-13 (4b2), geste et budget.** Tirer au hasard l'identifiant d'un geste, jamais réemployé ; nommer chaque nœud, un
+  dossier après ce qu'il contient, en autant de décisions qu'il faut, chacune suivant la précédente. Les compter
+  **avant** de signer et n'en signer aucune si elles dépassent ce qui reste : 992 décisions par auteur pour un `trash`,
+  1024 pour un `keep` ou un `restore`, ou les places du journal si elles sont moins nombreuses. Les 32 dernières
+  servent à refuser et à restaurer. Ces 992 sont une règle de l'émetteur : un récepteur ne les vérifie pas. Ne rien
+  signer non plus qui ne tiendrait pas.
+- **PD-14 (4b2), `prev`.** Nommer 64 têtes au plus, dans cet ordre : pour un `trash`, celles qui couvrent les décisions
+  qui gardent un nœud du geste et qu'aucune autre n'a remplacées ; celle qui couvre sa propre dernière décision ;
+  celles qui couvrent les décisions debout portant sur les nœuds du geste, ou, pour un `restore`, les `trash` debout de
+  ce geste ; puis les autres, celles qui sont debout d'abord. Un `trash` qui ne peut pas couvrir tous ces refus ne
+  l'emporterait pas : ne rien signer et le dire. Un `keep` ou un `restore` se signe **toujours** : il l'emporte aussi
+  sur ce qu'il n'a pas vu. `seen` d'une op de membre suit SV-2, d'après les décisions **debout** du sujet.
+
+**Sécurité.** Un admin hostile peut tout mettre à la corbeille, tout garder, ajouter des fichiers à son propre geste
+tant qu'il est admin, même déjà restauré, et sceller le journal : les 1024 par auteur bornent un usage, pas une
+attaque, car un admin, même retiré, se donne d'autres clés par des ops antidatées (A4 les admet, mortes). Une mise à la
+corbeille se défait par **une seule** décision `keep` ou `restore`, quel que soit le nombre de décisions concurrentes
+qui la portent. L'inverse n'est pas vrai : plus de 64 refus concurrents d'un admin en place empêchent une mise à la
+corbeille, jusqu'à ce que d'autres décisions les aient réunis, ou que cet admin soit retiré. Rien n'est détruit tant
+que rien ne purge (FM1c-14). Un non-admin ne fait rien garder. **Scellement** : les appareils cessent alors de
+converger sur les dernières décisions ; FM1c-14 devra réunir deux ensembles scellés différents, et rien ne doit être
+détruit sur la réponse d'un journal scellé. **Résiduels de PD-10** : la décision restaurée ne compte plus pour personne
+si, après la restauration, l'op qui a fait admin son auteur tombe, ou si une coupe que l'auteur de la restauration
+connaissait, annulée alors, tient de nouveau ; un fichier qu'une autre décision met aussi à la corbeille y retourne.
+**Confidentialité** : tout pair du projet lit qui a décidé quoi et les identifiants des nœuds, jamais un nom de
+fichier.
+
+**Coût.** Une décision reçue : une vérification composite et un pli de la liste à son passé, dont le coût croît comme
+le carré du nombre d'ops sur un même membre (borné par §16.1). Le premier verdict demandé après une arrivée replie le
+journal ; les suivants non. Une implémentation résout le `seen` de chaque coupe une fois par pli, pas une fois par
+décision, et garde le verdict de chaque coupe de soi (§4.9) avec son op : il ne dépend que de ses ancêtres.
+
+Modèle : [alloy/Decisions.als](alloy/Decisions.als). Octets exacts d'une décision de chaque forme, avec ses champs :
+`protocol/policy/testdata/records.json` (4b1). Jusqu'au lot 4b3, `protocol/vectors/policy.json` contient encore la
+forme abandonnée, sous le même nom de décodeur `policy_op` : il ne décrit pas ce paragraphe. Ses vecteurs (4b3,
+*proposé*) : décodeurs `policy_op` (`context` : `project_hex`, `author_key_hex` ; `expect.hash_hex`) et `policy_fold` :
+`inputs_hex` les ops de membres, `context.records_hex` les décisions, dans un ordre qui ne compte pas ; `expect.stored`
+les empreintes gardées, `expect.standing` celles qui tiennent, `expect.nodes` (`node_hex`, `verdict`, `contested`,
+`by_hex`) et `expect.settled` (`node_hex`, `req_hex`, `by_hex`).
 
 ### 4.5 Accusé final, version 1 (*proposé*, ADR 0031 M8)
 
@@ -2040,7 +2160,7 @@ contenu** (SHA-256 de l'encodage) et **idempotent** :
 | set | Ensemble | Objet | Structure | Bornes (§16) |
 |---|---|---|---|---|
 | 1 | membres | `op_v3` (§4.11 ; `op_v1`, `op_v2` refusés) | graphe (`prev`) | 1024 ops, scellé |
-| 2 | décisions | `policy_op_v1` (§4.4) | graphe (`prev`) | 8192, 1024 par auteur |
+| 2 | décisions | `policy_op_v1` (§4.4) | graphe (`prev`) | 8192, scellé ; 1024 par auteur (PD-8) |
 | 3 | accusés | `final_ack_v1` (§4.5) | plat | admins × entrées |
 | 4 | annonces | `listing_op_v1` (§4.6) | graphe (chaîne par auteur) | Q* + 2 par auteur |
 | 5 | preuves | `evidence_v1` (§4.8) | plat | 4 par clé |
@@ -5211,10 +5331,10 @@ de `protocol` ; un test par ligne vérifie la borne, la borne + 1 et la reprise.
 | connexion réinitialisée | attente 2 s, doublée jusqu'à 60 s (mémoire 10 min) | — | refusée | après l'attente |
 | liste des membres | 1024 ops (scellée) ; `have` ≤ 256 têtes | — | refus (scellée) | nouveau projet |
 | objets en attente de parents | 256, 2 périodes | par pair livreur | oubli | tour suivant |
-| journal de décisions | 8192, 1024 par auteur | par auteur | refus | compaction (S2-R2) |
+| journal de décisions | 8192 (scellé), 1024 par auteur, comptées dans le passé de chaque décision (§4.4, PD-8) | par auteur | refus | compaction (S2-R2) |
 | annonces | `Q* + 2` par auteur (ADR 0031) ; attente L2 : 4 par auteur | par auteur | refus ; plus ancienne de l'auteur évincée | — |
 | preuves | 1 par (key, epoch), 4 par key | par clé | ignorée | — |
-| décision / accusé / annonce | 8192 / 8192 / 4096 o ; 64 parents ; 64 têtes ; 96 entrées | — | refus | — |
+| décision / accusé / annonce | 8192 / 8192 / 4096 o ; 64 parents ; 64 têtes ; 96 entrées (accusé) | — | refus | — |
 | op v3 / attestation v2 (§4.11, §4.12) | 16 384 / 8192 o ; signature composite (`sigalg` 2) 3373 o ; clé liée ML-DSA-65 1952 o, une par appareil ; Welcome v2 ≤ 16 Mio, ops ≤ 16 Kio | — | refus ; objet classique : malformé (§1.4.2) | nouvelle invitation sous une nouvelle clé |
 | attestations gardées | par (doc, signataire) : acceptée si elle apporte une tête nouvelle, éviction par plus petit `seq` au-delà de 256 têtes distinctes ; 65 536 clés et 64 Mio au total (impl. ≥) | ⌊C / signataires debout⌋ | reprise (§10.6) | réconciliation |
 | attestations en attente de leur signataire | 2 périodes | par pair livreur | oubli | réconciliation |
@@ -5397,13 +5517,20 @@ ni `/` ni octet nul. Avec `sigalg` 2 (§3.5), le domaine `d` donne le contexte `
 signature composite ; avec Ed25519 seul, le préfixe `"inkwell/" || d || "/v1" || 0x00` du §3.3. (Les dérivations BLAKE3 `inkwell/doc/v1` et `inkwell/actor/v2` ne sont
 pas des domaines de signature.)
 
-### 20.5 Espaces de noms des décisions (§4.4)
+### 20.5 Genres de décision (§4.4)
 
-`mode` (`approval` | `free`) · `main` (hex de 32 caractères) · `doc/<hex32>` et `node/<hex32>`
-(`kept` | `trashed` | `purged`) · `quota/<hex64>` (`grant`) · `legacy/<hex32>` (têtes hex64
-triées, séparées par des virgules, ≤ 64) · `equiv/<hex32>/<seq décimal ≥ 1>` (hex64) ·
-`format` (mineure décimale, ≥ 0 : la plus petite mineure de la majeure 2 que le projet exige,
-§1.4.4 ; absente = 0).
+| `kind` | Nom | Corps | Bloc |
+|---|---|---|---|
+| 1 | `trash` | geste, total, nœuds avec la demande réglée | FM1c-4b1 |
+| 2 | `keep` | le même | FM1c-4b1 |
+| 3 | `restore` | auteur et identifiant d'un geste `trash` | FM1c-4b1 |
+| 4–255 | non attribués : gardés sans effet (PD-3) | opaque | — |
+
+Un nœud a une seule forme de valeur : l'un de ces genres, jamais une chaîne. Les autres décisions citées par cette
+spec et par [ADR 0031] gardent leur nom, sans octets tant que leur bloc n'existe pas : `mode` (`approval` | `free`),
+`main` (nœud) et `node = purged` avec FM1c-14 ; `doc` (`kept` | `trashed` | `purged`), `quota` (clé, `grant`), `legacy`
+(document, têtes), `equiv` (document, `seq`, empreinte) et `format` (mineure ≥ 0 que le projet exige, §1.4.4 ; absente
+= 0) avec l'étape 8. Chacune recevra un `kind` et un corps ici.
 
 ### 20.6 Identifiants de protocole
 
@@ -5504,7 +5631,7 @@ ignorer l'objet (§1.4.2).
   écrits d'après cette spec, dans ces mêmes fichiers. Les cas `speccheck-*` viennent de
   `novifinancial/ed25519-speccheck` (`cases.json`, SHA-256 `08e47a36…3540450`).
 - **Décodeurs nommés** : `public_key`, `signature`, `signature+key`, `peer_id`, `trust_op`,
-  `trust_op+apply`, `trust_sync`, `attestation`, `attestation+verify`, `policy_op`, `bulk`,
+  `trust_op+apply`, `trust_sync`, `attestation`, `attestation+verify`, `policy_op`, `policy_fold` (§4.4), `bulk`,
   `bulk+expect`, `ticket_text`, `lobby_request`, `lobby_reply`, `sync2_stream` (dont
   `compat.json`), `trust_fold` (`fold.json`), `author_batch+verify`, `evidence+verify`,
   `listing_op+verify`, `final_ack+verify`, `listing_admit` (`objects.json`), `guard_schema`,

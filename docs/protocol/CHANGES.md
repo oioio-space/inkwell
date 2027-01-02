@@ -1283,3 +1283,29 @@ Note : `docs/plans/2027-01-01-fm1c-4a-member-list-queries.md` ; porte : `gates/F
 Aucun message entre pairs, aucun octet de l'op v3 et aucun format stocké ne change ; sans source, une op a exactement
 les octets d'aujourd'hui. Modèle : `Decisions.als` (émetteur honnête, ancienneté, règle 4 entre deux coupes, mutants
 `SeenEmpty`, `SubjectLast`, `FrontierAlone`, `VoidedCuts`). Vecteurs : `trustquery.json`.
+
+# Blocs FM1c-4b1 à FM1c-4b3 : une décision signée, ce qu'elle dit d'un fichier (2027-01-02, proposé)
+
+Constat (plan `docs/plans/2026-12-31-fm1c-files-split.md`, D1 et D2) : le §4.4 décrivait une décision à signature
+classique, faite d'entrées de texte ; aucun code ne l'a jamais émise. Note :
+`docs/plans/2027-01-02-fm1c-4b-signed-decisions.md`. Trois lots, l'un après l'autre : **4b1**, la décision et son
+admission (PD-1 à PD-8, attente ; porte `gates/FM1c-4b1.toml`) ; **4b2**, ce que dit le journal et l'émission (PD-9 à
+PD-14) ; **4b3**, les vecteurs partagés et la référence TypeScript. Chaque règle du §4.4 nomme le sien.
+
+| Constat | Changement | Où |
+|---|---|---|
+| Signature Ed25519 seule, alors qu'un objet neuf naît hybride | `sigalg` au deuxième octet, signature composite, clé liée à l'auteur dans le passé de `members` | §4.4 (PD-2, PD-6) ; §3.5 |
+| 81 octets par fichier en texte : cinq dossiers de 10 000 fichiers épuisent un admin | identifiants de 16 octets, un geste et son total ; 292 fichiers par décision, 146 avec leurs demandes ; une seule forme | §4.4 (PD-1) ; §20.5 |
+| Restaurer un dossier demandait de tout renommer, et ramenait ce qu'un geste plus ancien avait supprimé | `restore` nomme un geste : ce qu'il a mis à la corbeille, arrivé ou non, et rien d'autre ; une décision que l'auteur de la restauration savait morte n'y ajoute rien | §4.4 (PD-10) |
+| Une valeur inconnue d'une version plus récente était malformée, et toutes les décisions suivantes perdues | un `kind` inconnu se garde et se relaie, sans effet, même quand son corps est hors forme pour qui le connaît | §4.4 (PD-3) ; §1.4.2 |
+| « 1024 par auteur » compté à l'arrivée sépare les journaux si un auteur signe deux chaînes | compté dans le passé de la décision | §4.4 (PD-8) ; §6.1 ; §16.1 |
+| « ≺-dernière en cas de conflit » contredisait l'ADR 0030 (le refus gagne) | les décisions qu'aucune autre n'a vue ; garder l'emporte | §4.4 (PD-11) |
+| Une décision sur un dossier valait pour ce qu'il contient | aucun héritage | §4.4 (PD-11) ; ADR 0030 §3 |
+| Rien ne disait quand refuser de signer | le geste est compté avant ; 992 suppressions par auteur, puis 32 refus ou restaurations ; seule une suppression que trop de refus concurrents empêcheraient n'est pas signée | §4.4 (PD-13, PD-14) |
+| Aucun ordre des contrôles, et rien sur ce que coûte une réponse : deux appareils pouvaient répondre différemment à la même décision | les contrôles ont un ordre, le scellement en dernier ; seule une décision malformée est une violation | §4.4 (Admission) |
+| Les autres clés de texte du registre (`mode`, `main`, `quota`…) | elles gardent leur nom ; leur bloc leur donnera un `kind` | §20.5 |
+
+Aucun projet n'a de journal : rien à migrer. Le transport, les débits par pair et le stockage sont à FM1c-5. Modèle :
+`Decisions.als` (registre et geste ; mutants `LastWriterWins`, `NeverReplaced`, `AntedatedAccepted`, `RestoreByFolder`,
+`RestoreSeenOnly`, `RestoreWidened`, `RestoreKnownDead`, `RestoreFallsWithIt`). Octets exacts d'une décision de chaque
+forme : `protocol/policy/testdata/records.json` (4b1). Vecteurs : `policy.json`, régénéré (4b3).

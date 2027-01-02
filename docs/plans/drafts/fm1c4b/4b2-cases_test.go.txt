@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package policy_test
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/oioio-space/inkwell/protocol/policy"
+	"github.com/oioio-space/inkwell/protocol/trust"
+)
+
+// TestCases is the table of cases of the plan, one subtest per line. Bob founds the project, and makes Carol then Alice
+// administrators: each of the first two can remove Alice.
+func TestCases(t *testing.T) {
+	for name, play := range map[string]func(t *testing.T, bob, alice, carol *device){
+		"ConcurrentTrashAndKeep": func(t *testing.T, bob, alice, carol *device) {
+			alice.trash(1, 7)
+			bob.keep(1, 7)
+			meet(bob, alice, carol)
+			want(t, 7, policy.Kept, bob, alice, carol)
+			if !carol.journal.Ruling(node(7)).Contested {
+				t.Error("the disagreement is not reported")
+			}
+		},
+		"LaterDecisionReplaces": func(t *testing.T, bob, alice, carol *device) {
+			alice.trash(1, 7)
+			bob.take(alice)
+			bob.keep(1, 7)
+			want(t, 7, policy.Kept, bob)
+			carol.take(bob)
+			carol.trash(2, 7)
+			meet(bob, alice, carol)
+			want(t, 7, policy.Trashed, bob, alice, carol)
+			if r := bob.journal.Ruling(node(7)); r.Contested {
+				t.Errorf("Ruling() = %+v, a decision that saw the others is not contested", r)
+			}
+		},
+		"EquivocatingAuthor": func(t *testing.T, bob, alice, carol *device) {
+			f := alice.list.Frontier()
+			bob.put(alice.craft(alice.signer, f, nil, naming(policy.Trash, 1, 7)),
+				alice.craft(alice.signer, f, nil, naming(policy.Keep, 1, 7)))
+			meet(bob, alice, carol)
+			want(t, 7, policy.Kept, bob, alice, carol)
+		},
+		"SignedTwice": func(t *testing.T, bob, alice, _ *device) {
+			r := policy.Record{Kind: policy.Trash, Gesture: policy.Gesture{ID: gest(1)}, Items: items(7), Total: 2}
+			f := alice.list.Frontier()
+			bob.put(alice.craft(alice.signer, f, nil, r), alice.craft(alice.signer, f, nil, r))
+			want(t, 7, policy.Trashed, bob)
+			if n, total := bob.journal.Progress(gestureOf(alice, 1)); n != 1 || total != 2 {
+				t.Errorf("Progress() = %d of %d, want 1 of 2", n, total)
+			}
+		},
+		"DemotedAfterItsDecision": func(t *testing.T, bob, alice, _ *device) {
+			alice.trash(1, 7)
+			bob.take(alice)
+			bob.member(trust.OpSetRole, alice.signer, trust.RoleWriter)
+			want(t, 7, policy.Trashed, bob)
+		},
+		"CutThatNamesTheLastOnly": func(t *testing.T, bob, alice, _ *device) { // and so has seen what came before it.
+			alice.trash(1, 7)
+			alice.trash(2, 8)
+			bob.take(alice)
+			if got := bob.journal.Heads(alice.Public()); len(got) != 1 {
+				t.Fatalf("%d heads, want 1", len(got))
+			}
+			bob.member(trust.OpRemove, alice.signer, 0)
+			want(t, 7, policy.Trashed, bob)
+			want(t, 8, policy.Trashed, bob)
+		},
+		"LeftAfterItsDecision": func(t *testing.T, bob, alice, _ *device) {
+			alice.trash(1, 7)
+			alice.member(trust.OpRemove, alice.signer, 0)
+			bob.take(alice)
+			want(t, 7, policy.Trashed, bob, alice)
+		},
+		"LeftTwice": func(t *testing.T, bob, alice, _ *device) { // limit 2 of FM1c-4a: a second departure that names nothing.
+			before := on(t, alice.signer, bob.list.Project())
+			before.take(bob)
+			alice.trash(1, 7)
+			alice.member(trust.OpRemove, alice.signer, 0)
+			before.member(trust.OpRemove, alice.signer, 0)
+			bob.take(alice)
+			want(t, 7, policy.Trashed, bob)
+			bob.take(before)
+			want(t, 7, policy.Undecided, bob)
+		},
+		"CutThatHadNotSeen": func(t *testing.T, bob, alice, carol *device) {
+			alice.trash(1, 7)
+			bob.member(trust.OpSuspend, alice.signer, 0)
+			meet(bob, alice, carol)
+			want(t, 7, policy.Undecided, bob, alice, carol)
+			bob.member(trust.OpResume, alice.signer, 0)
+			alice.take(bob)
+			want(t, 7, policy.Undecided, bob, alice) // a resumption does not bring it back,
+			alice.trash(2, 7)                        // and Alice decides again.
+			bob.take(alice)
+			want(t, 7, policy.Trashed, bob)
+		},
+		"SecondCutHadNotSeen": func(t *testing.T, bob, alice, carol *device) {
+			alice.trash(1, 7)
+			bob.take(alice)
+			bob.member(trust.OpRemove, alice.signer, 0)
+			if _, err := carol.list.ApplyAll(bob.list.Since(nil)); err != nil { // the list only.
+				t.Fatal(err)
+			}
+			want(t, 7, policy.Trashed, bob)
+			carol.member(trust.OpSuspend, alice.signer, 0)
+			bob.take(carol)
+			want(t, 7, policy.Undecided, bob)
+		},
+		"AntedatedAfterRemoval": func(t *testing.T, bob, alice, carol *device) {
+			f := alice.list.Frontier()
+			bob.member(trust.OpRemove, alice.signer, 0)
+			bob.put(alice.craft(alice.signer, f, nil, naming(policy.Trash, 1, 7)))
+			carol.take(bob)
+			want(t, 7, policy.Undecided, bob, carol)
+		},
+		"DecidedKnowingItsRemoval": func(t *testing.T, bob, alice, _ *device) {
+			bob.member(trust.OpRemove, alice.signer, 0)
+			alice.take(bob)
+			alice.refused("removed", policy.Trash, items(7), policy.ErrNotAdmin)
+		},
+		"DecidedSuspended": func(t *testing.T, bob, alice, _ *device) {
+			bob.member(trust.OpSuspend, alice.signer, 0)
+			bob.put(alice.craft(alice.signer, bob.list.Frontier(), nil,
+				naming(policy.Trash, 1, 7)))
+			bob.member(trust.OpResume, alice.signer, 0)
+			want(t, 7, policy.Undecided, bob)
+		},
+
+		"RestoreBringsBackItsGestureOnly": func(t *testing.T, bob, alice, carol *device) {
+			alice.trash(1, 5)
+			alice.trash(2, 6, 7)
+			bob.take(alice)
+			if _, err := bob.journal.Restore(bob, gestureOf(alice, 2)); err != nil {
+				t.Fatal(err)
+			}
+			carol.take(bob)
+			want(t, 5, policy.Trashed, bob, carol)
+			want(t, 6, policy.Kept, bob, carol)
+			want(t, 7, policy.Kept, bob, carol)
+			carol.trash(1, 7) // the same number by another author is another gesture, and a later one.
+			bob.take(carol)
+			want(t, 7, policy.Trashed, bob)
+		},
+		"RestoreCoversWhatIsOnItsWay": func(t *testing.T, bob, alice, _ *device) {
+			f, r := alice.list.Frontier(), policy.Record{
+				Kind: policy.Trash, Gesture: policy.Gesture{ID: gest(1)},
+				Items: items(1), Total: 2,
+			}
+			first := alice.craft(alice.signer, f, nil, r)
+			r.Items = items(2)
+			second := alice.craft(alice.signer, f, []policy.Record{first}, r)
+			bob.put(first)
+			if _, err := bob.journal.Restore(bob, first.Gesture); err != nil {
+				t.Fatal(err)
+			}
+			bob.put(second)
+			want(t, 1, policy.Kept, bob)
+			want(t, 2, policy.Kept, bob)
+		},
+		"RestoreNotWidenedByARemovedAuthor": func(t *testing.T, bob, alice, _ *device) {
+			f := alice.list.Frontier()
+			alice.trash(1, 1)
+			bob.take(alice)
+			bob.trash(2, 9)
+			if _, err := bob.journal.Restore(bob, gestureOf(alice, 1)); err != nil {
+				t.Fatal(err)
+			}
+			bob.member(trust.OpRemove, alice.signer, 0)
+			bob.put(alice.craft(alice.signer, f, nil, naming(policy.Trash, 1, 9)))
+			want(t, 9, policy.Trashed, bob)
+		},
+		"RestoreNotWidenedByAKnownDeadRecord": func(t *testing.T, bob, alice, carol *device) {
+			f := alice.list.Frontier()
+			alice.trash(1, 1)
+			carol.trash(5, 9)
+			bob.take(alice)
+			bob.take(carol)
+			bob.member(trust.OpRemove, alice.signer, 0)
+			bob.put(alice.craft(alice.signer, f, nil, naming(policy.Trash, 1, 9))) // dead, and Bob knows it.
+			if _, err := bob.journal.Restore(bob, gestureOf(alice, 1)); err != nil {
+				t.Fatal(err)
+			}
+			carol.take(bob)
+			want(t, 1, policy.Kept, bob, carol)
+			want(t, 9, policy.Trashed, bob, carol)
+		},
+		"RestoreLosesARecordWhoseGrantFell": func(t *testing.T, bob, alice, carol *device) { // the residual of PD-10.
+			dan := seat(t, newSigner("dan"), bob.list.Project())
+			carol.member(trust.OpAdd, dan.signer, trust.RoleAdmin)
+			dan.take(carol)
+			dan.trash(1, 7)
+			alice.take(dan)
+			alice.trash(2, 7)
+			if _, err := alice.journal.Restore(alice, gestureOf(dan, 1)); err != nil {
+				t.Fatal(err)
+			}
+			want(t, 7, policy.Kept, alice)
+			bob.member(trust.OpRemove, carol.signer, 0) // without having received Dan's admission, which falls with her.
+			alice.take(bob)
+			want(t, 7, policy.Trashed, alice) // by Alice's own decision, which still stands.
+		},
+		"RestoreLosesARecordWhoseVoidCutStandsAgain": func(t *testing.T, bob, _, carol *device) { // the other one.
+			var seats [3]*device
+			for i, name := range []string{"yves", "xavier", "dan"} { // each senior to the next.
+				seats[i] = seat(t, newSigner(name), bob.list.Project())
+				bob.member(trust.OpAdd, seats[i].signer, trust.RoleAdmin)
+			}
+			yves, xavier, dan := seats[0], seats[1], seats[2]
+			meet(bob, carol, yves, xavier, dan)
+			carol.trash(2, 7)
+			dan.trash(1, 7)
+			xavier.member(trust.OpRemove, dan.signer, 0)  // without having received Dan's decision,
+			yves.member(trust.OpRemove, xavier.signer, 0) // at the same time as this, which makes it void.
+			meet(carol, yves, xavier, dan)
+			if _, err := carol.journal.Restore(carol, gestureOf(dan, 1)); err != nil {
+				t.Fatal(err)
+			}
+			want(t, 7, policy.Kept, carol)
+			bob.member(trust.OpRemove, yves.signer, 0) // Bob was away: now Yves's removal is void, and Xavier's stands.
+			meet(carol, bob, dan)
+			want(t, 7, policy.Trashed, carol, bob, dan) // by Carol's own decision, which still stands.
+		},
+		"RemovalBeforeTheDecisionItNames": func(t *testing.T, bob, alice, carol *device) {
+			alice.trash(1, 7)
+			bob.take(alice)
+			carol.take(alice)
+			last := bob.trash(1, 8)[0]
+			bob.member(trust.OpRemove, alice.signer, 0)
+			missing := func(hs ...policy.Hash) {
+				t.Helper()
+				if got := carol.journal.Missing(); !slices.Equal(got, hs) {
+					t.Errorf("Missing() = %x, want %x", short(got), short(hs))
+				}
+			}
+			missing()
+			carol.learn(bob) // the removal alone.
+			want(t, 7, policy.Undecided, carol)
+			missing(last.Hash())
+			carol.take(bob)
+			want(t, 7, policy.Trashed, carol)
+			missing()
+		},
+		"RestoreOutlivesWhatItRestored": func(t *testing.T, bob, alice, carol *device) {
+			alice.trash(1, 7)
+			carol.trash(1, 7)
+			bob.take(alice)
+			bob.take(carol)
+			if _, err := bob.journal.Restore(bob, gestureOf(alice, 1)); err != nil {
+				t.Fatal(err)
+			}
+			want(t, 7, policy.Kept, bob)
+			carol.member(trust.OpRemove, alice.signer, 0) // without having received Alice's decision.
+			bob.take(carol)
+			want(t, 7, policy.Kept, bob)
+		},
+		"RestoreOfARemovedAuthor": func(t *testing.T, bob, alice, _ *device) {
+			rs := bob.trash(1, 7)
+			bob.member(trust.OpRemove, alice.signer, 0)
+			bob.put(alice.craft(alice.signer, alice.list.Frontier(), rs,
+				policy.Record{Kind: policy.Restore, Gesture: rs[0].Gesture}))
+			want(t, 7, policy.Trashed, bob)
+		},
+		"Requests": func(t *testing.T, bob, alice, carol *device) {
+			ask := func(b byte) []policy.Item { return []policy.Item{{Node: node(7), Request: req(b)}} }
+			if _, err := alice.journal.Decide(alice, policy.Keep, gest(1), ask(1)); err != nil {
+				t.Fatal(err)
+			}
+			bob.take(alice)
+			settled := func(n, q byte, want bool) {
+				t.Helper()
+				by, ok := bob.journal.Settled(node(n), req(q))
+				if ok != want || want && by != alice.journal.Records()[0].Hash() {
+					t.Errorf("Settled(%d, %d) = %x, %v, want %v, by Alice", n, q, by[:4], ok, want)
+				}
+			}
+			settled(7, 1, true)
+			settled(7, 2, false) // another request is another question.
+			settled(8, 1, false)
+			bob.trash(1, 7) // a later decision does not reopen it.
+			settled(7, 1, true)
+			carol.member(trust.OpSuspend, alice.signer, 0) // without having received her answer,
+			bob.take(carol)
+			settled(7, 1, false) // which answers nothing any more.
+		},
+		"LaterKind": func(t *testing.T, bob, alice, _ *device) {
+			later := alice.craft(alice.signer, alice.list.Frontier(), nil,
+				policy.Record{Kind: 200, Opaque: []byte("what a later version says")})
+			got, err := policy.Decode(policy.Encode(later))
+			if err != nil || !sameRecord(got, later) {
+				t.Fatalf("Decode(later kind) = %+v, %v", got, err)
+			}
+			bob.put(got)
+			next := alice.craft(alice.signer, alice.list.Frontier(), []policy.Record{later}, naming(policy.Trash, 1, 7))
+			bob.put(next) // what follows it is not lost.
+			want(t, 7, policy.Trashed, bob)
+			if n := len(bob.journal.Rulings()); n != 1 {
+				t.Errorf("%d rulings, want 1: a later kind has no effect", n)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ds := council(t, "bob", "carol", "alice")
+			play(t, ds[0], ds[2], ds[1])
+		})
+	}
+}

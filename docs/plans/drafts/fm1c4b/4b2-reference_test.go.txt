@@ -1,0 +1,287 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package policy_test
+
+import (
+	"bytes"
+	gocmp "cmp"
+	"crypto/ed25519"
+	"slices"
+	"testing"
+
+	"pgregory.net/rapid"
+
+	"github.com/oioio-space/inkwell/protocol/policy"
+	"github.com/oioio-space/inkwell/protocol/trust"
+)
+
+// refFold is §4.4 read line by line over sets, without the journal's code: who is admitted, what stands, what a node
+// gets. It takes from the member list only the answers of §4.2.
+type refFold struct {
+	list *trust.List
+	recs map[policy.Hash]policy.Record
+}
+
+// newRef admits what PD-4 to PD-8 admit among all: a record enters after everything it names.
+func newRef(list *trust.List, all []policy.Record) refFold {
+	f := refFold{list: list, recs: map[policy.Hash]policy.Record{}}
+	for grown := true; grown; {
+		grown = false
+		for _, r := range all {
+			h := r.Hash()
+			if _, in := f.recs[h]; in || !list.EverAdmin(r.Author, r.Members) || list.BoundKeyAt(r.Author, r.Members) == nil {
+				continue
+			}
+			if !slices.ContainsFunc(r.Prev, func(p policy.Hash) bool { _, ok := f.recs[p]; return !ok }) {
+				f.recs[h], grown = r, true
+			}
+		}
+	}
+	return f
+}
+
+// sees reports whether the record b is an ancestor of a.
+func (f refFold) sees(a, b policy.Hash) bool {
+	return slices.ContainsFunc(f.recs[a].Prev, func(p policy.Hash) bool { return p == b || f.sees(p, b) })
+}
+
+func (f refFold) stands(h policy.Hash) bool {
+	r := f.recs[h]
+	if !f.list.AdminAt(r.Author, r.Members) {
+		return false
+	}
+	for _, c := range f.list.CutsOn(r.Author, r.Members) {
+		if !f.covers(c, h) {
+			return false
+		}
+	}
+	return true
+}
+
+// covers reports whether the cut c had seen the record h.
+func (f refFold) covers(c trust.Cut, h policy.Hash) bool {
+	return slices.ContainsFunc(c.Seen, func(s policy.Hash) bool {
+		_, ok := f.recs[s]
+		return ok && (s == h || f.sees(s, h))
+	})
+}
+
+// stoodFor reports whether t stood as far as the author of r knew (PD-10): no cut among the member ops that r names, or
+// before them, had missed it.
+func (f refFold) stoodFor(t, r policy.Hash) bool {
+	a := f.recs[t]
+	return f.list.AdminAt(a.Author, a.Members) &&
+		!slices.ContainsFunc(f.list.CutsOn(a.Author, a.Members), func(c trust.Cut) bool {
+			return f.list.InPast(c.Hash, f.recs[r].Members) && !f.covers(c, t)
+		})
+}
+
+func names(r policy.Record, n policy.NodeID) bool {
+	return slices.ContainsFunc(r.Items, func(i policy.Item) bool { return i.Node == n })
+}
+
+// decides reports whether the standing record h decides on n, and whether it keeps.
+func (f refFold) decides(h policy.Hash, n policy.NodeID) (on, keeps bool) {
+	r := f.recs[h]
+	switch r.Kind {
+	case policy.Trash, policy.Keep:
+		return names(r, n), r.Kind == policy.Keep
+	case policy.Restore:
+		for t, tr := range f.recs {
+			if tr.Kind == policy.Trash && tr.Gesture == r.Gesture && names(tr, n) &&
+				(f.stands(t) || f.sees(h, t) && f.stoodFor(t, h)) {
+				return true, true
+			}
+		}
+	}
+	return false, false
+}
+
+// last is the record of hs that comes last by Lamport, then author, then hash.
+func (f refFold) last(hs []policy.Hash) policy.Hash {
+	return slices.MaxFunc(append(hs, policy.Hash{}), func(a, b policy.Hash) int {
+		x, y := f.recs[a], f.recs[b]
+		return gocmp.Or(gocmp.Compare(x.Lamport, y.Lamport), bytes.Compare(x.Author, y.Author), bytes.Compare(a[:], b[:]))
+	})
+}
+
+func (f refFold) ruling(n policy.NodeID) policy.Ruling {
+	on := map[policy.Hash]bool{}
+	for h := range f.recs {
+		if d, keeps := f.decides(h, n); d && f.stands(h) {
+			on[h] = keeps
+		}
+	}
+	var kept, trashed []policy.Hash
+	for h, keeps := range on {
+		later := false
+		for o := range on {
+			later = later || f.sees(o, h)
+		}
+		if !later && keeps {
+			kept = append(kept, h)
+		} else if !later {
+			trashed = append(trashed, h)
+		}
+	}
+	switch {
+	case len(kept) > 0:
+		return policy.Ruling{Verdict: policy.Kept, Contested: len(trashed) > 0}
+	case len(trashed) > 0:
+		return policy.Ruling{Verdict: policy.Trashed, By: f.last(trashed)}
+	}
+	return policy.Ruling{}
+}
+
+// TestFoldAgainstReference draws three replicas that issue member ops apart, and decisions by anyone, with any
+// frontier, then gives everything to a journal in any order, and compares each answer with the reference.
+func TestFoldAgainstReference(t *testing.T) {
+	signers := []*signer{newSigner("bob"), newSigner("alice"), newSigner("carol"), newSigner("dan"), newSigner("eve")}
+	rapid.Check(t, func(rt *rapid.T) {
+		var all []policy.Record
+		var seen []policy.Hash
+		genesis := found(t, "bob")
+		lists := make([]*trust.List, 3)
+		for i := range lists {
+			lists[i] = trust.NewV3(genesis.list.Project(),
+				trust.WithDecisions(func(ed25519.PublicKey) []policy.Hash { return seen }))
+		}
+		union := genesis.list
+		share := func(from *trust.List, to ...*trust.List) {
+			for _, l := range to {
+				if _, err := l.ApplyAll(from.Since(nil)); err != nil {
+					rt.Fatalf("ApplyAll() = %v", err)
+				}
+			}
+		}
+		issue := func(l *trust.List, by, on *signer, k trust.OpKind, r trust.Role) {
+			op := trust.Op{Kind: k, Subject: on.Public(), Role: r}
+			if k == trust.OpAdd {
+				op.Key = on.MLDSAPublicKey()
+			}
+			if _, err := l.IssueWith(by, op); err == nil { // the refusals of the list are its own business.
+				share(l, union)
+			}
+		}
+		for _, s := range signers[1:4] {
+			issue(union, signers[0], s, trust.OpAdd, trust.RoleAdmin)
+		}
+		share(union, lists...)
+		someOf := func(hs []policy.Hash, most int, label string) []policy.Hash {
+			if len(hs) == 0 {
+				return nil
+			}
+			out := rapid.SliceOfNDistinct(rapid.SampledFrom(hs), 0, min(most, len(hs)), rapid.ID[policy.Hash]).Draw(rt, label)
+			return sortedHashes(out)
+		}
+		for range rapid.IntRange(4, 22).Draw(rt, "steps") {
+			l := rapid.SampledFrom(lists).Draw(rt, "replica")
+			s := rapid.SampledFrom(signers).Draw(rt, "signer")
+			switch rapid.IntRange(0, 9).Draw(rt, "what") {
+			case 0:
+				share(union, l)
+			case 1, 2, 3:
+				var hs []policy.Hash
+				for _, r := range all {
+					hs = append(hs, r.Hash())
+				}
+				seen = someOf(hs, 2, "seen")
+				k := rapid.SampledFrom([]trust.OpKind{
+					trust.OpAdd, trust.OpSetRole, trust.OpRemove, trust.OpSuspend,
+					trust.OpResume,
+				}).Draw(rt, "op")
+				role := trust.Role(0)
+				if k == trust.OpAdd || k == trust.OpSetRole {
+					role = rapid.SampledFrom([]trust.Role{trust.RoleWriter, trust.RoleAdmin}).Draw(rt, "role")
+				}
+				issue(l, s, rapid.SampledFrom(signers).Draw(rt, "subject"), k, role)
+			default:
+				var parents []policy.Record
+				if len(all) > 0 {
+					n := rapid.IntRange(0, min(3, len(all))).Draw(rt, "parents")
+					parents = rapid.SliceOfNDistinct(rapid.SampledFrom(all), n, n,
+						func(r policy.Record) policy.Hash { return r.Hash() }).Draw(rt, "prev")
+				}
+				members := l.Frontier()
+				if rapid.Bool().Draw(rt, "antedated") {
+					var ops []policy.Hash
+					for _, o := range union.Since(nil) {
+						ops = append(ops, o.Hash())
+					}
+					members = append(someOf(ops, 2, "members"), ops[0])
+					members = slices.Compact(sortedHashes(members))
+				}
+				r := policy.Record{Kind: policy.Kind(rapid.IntRange(1, 4).Draw(rt, "kind"))}
+				r.Gesture.ID = gest(rapid.ByteRange(1, 2).Draw(rt, "gesture"))
+				switch r.Kind {
+				case policy.Trash, policy.Keep:
+					for _, n := range rapid.SliceOfNDistinct(rapid.ByteRange(1, 3), 1, 2, rapid.ID[byte]).Draw(rt, "nodes") {
+						r.Items = append(r.Items, policy.Item{
+							Node:    node(n),
+							Request: policy.RequestID{rapid.ByteRange(0, 2).Draw(rt, "request")},
+						})
+					}
+					slices.SortFunc(r.Items, func(a, b policy.Item) int { return bytes.Compare(a.Node[:], b.Node[:]) })
+				case policy.Restore:
+					r.Gesture.Author = policy.Author(s.Public())
+					if of := slices.DeleteFunc(slices.Clone(all),
+						func(r policy.Record) bool { return r.Kind != policy.Trash }); len(of) > 0 {
+						r.Gesture = rapid.SampledFrom(of).Draw(rt, "of").Gesture
+					}
+				default: // a later kind: what it says is its own.
+					r.Opaque, r.Gesture = bytes.Clone(r.Gesture.ID[:]), policy.Gesture{}
+				}
+				all = append(all, genesis.craft(s, members, parents, r))
+			}
+		}
+
+		ref := newRef(union, all)
+		late := trust.NewV3(union.Project())
+		j := policy.New(late)
+		ops := rapid.Permutation(union.Since(nil)).Draw(rt, "ops order")
+		recs := rapid.Permutation(all).Draw(rt, "records order")
+		for pass := range 2 + len(ops) + len(recs) { // what was not kept comes again.
+			for i := range max(len(ops), len(recs)) {
+				if i < len(ops) {
+					_ = late.Apply(ops[i]) // may wait.
+					j.Retry()
+				}
+				if i < len(recs) {
+					_, _ = j.Apply(recs[i])
+				}
+				if i%5 == pass%5 {
+					j.Rulings() // a fold kept between arrivals must not go stale.
+				}
+			}
+			if late.Len() == union.Len() && len(j.Records()) == len(ref.recs) {
+				break
+			}
+		}
+		if got := len(j.Records()); got != len(ref.recs) {
+			rt.Fatalf("%d records stored, want %d", got, len(ref.recs))
+		}
+		for h := range ref.recs {
+			if got, want := j.Standing(h), ref.stands(h); got != want {
+				rt.Errorf("Standing(%x) = %v, want %v", h[:4], got, want)
+			}
+		}
+		rulings := j.Rulings()
+		for n := byte(1); n <= 3; n++ {
+			want := ref.ruling(node(n))
+			if got := j.Ruling(node(n)); got != want || rulings[node(n)] != want {
+				rt.Errorf("Ruling(%d) = %+v, Rulings() %+v, want %+v", n, got, rulings[node(n)], want)
+			}
+			for q := byte(1); q <= 2; q++ {
+				var by []policy.Hash
+				for h, r := range ref.recs {
+					if slices.Contains(r.Items, policy.Item{Node: node(n), Request: policy.RequestID{q}}) && ref.stands(h) {
+						by = append(by, h)
+					}
+				}
+				if got, ok := j.Settled(node(n), policy.RequestID{q}); ok != (len(by) > 0) || got != ref.last(by) {
+					rt.Errorf("Settled(%d, %d) = %x, %v, want %x", n, q, got, ok, ref.last(by))
+				}
+			}
+		}
+	})
+}

@@ -58,6 +58,39 @@ document de **chaque** pair ne se recharge plus au prochain démarrage.
 - La liste de membres garde son budget : 1024 op, Welcome ≤ 256 Kio.
 - Une seule source de vérité par chose.
 
+> **Amendement du 2027-01-02** (blocs FM1c-4a et FM1c-4b1 à 4b3 ; plan `docs/plans/2026-12-31-fm1c-files-split.md`, D1
+> et D2 ; notes `docs/plans/2027-01-01-fm1c-4a-member-list-queries.md` et
+> `docs/plans/2027-01-02-fm1c-4b-signed-decisions.md`). Le texte normatif est au §4.2 (SV-1 à SV-7) et au §4.4 (PD-1 à
+> PD-14) de `docs/protocol/spec.md` ; là où la suite en diffère, c'est lui qui vaut. Ce qui change :
+>
+> 1. **Forme** (§2). Signature hybride dès la naissance. Une décision nomme des nœuds, pas des entrées de texte : un
+>    genre (`trash`, `keep`, `restore`), un geste, son total. `restore` nomme un geste. `mode`, `main` et `purged`
+>    auront leur genre avec FM1c-14 ; un genre inconnu se garde sans effet. Le code est `protocol/policy`, pas
+>    `internal/policy`.
+> 2. **D1(a).** `AdminAt` juge sur la liste entière, pas sur `past(Members)` plié seul : sinon un admin retiré décide
+>    par une clé promue dans une op antidatée.
+> 3. **D1(b).** `CutsOn` reçoit la frontière de la décision ; « sortie » veut dire toute coupe de soi debout. Chaque
+>    coupe répond de ce que **son** émetteur avait vu : une seconde coupe, par quelqu'un qui n'a pas reçu la décision,
+>    la fait tomber.
+> 4. **Limites acceptées.** Un admin rétrogradé puis retiré par un complice qui nomme sa nouvelle décision la fait
+>    tenir ; le complice pouvait décider lui-même. Quelqu'un qui est **parti** peut faire tomber ses décisions passées
+>    par un second départ antidaté ; quelqu'un qu'on a retiré ne le peut pas.
+> 5. **D2, aucun héritage** (§3, tableau). « Ou d'un ancêtre » disparaît partout : un nœud n'est à la corbeille que si
+>    une décision le nomme. Supprimer un dossier nomme chaque nœud, les enfants d'abord.
+> 6. **Plafond et scellement** (§2, Conséquences). Le plafond de 1024 par auteur se compte dans le passé de chaque
+>    décision : compté à l'arrivée, il séparerait pour toujours les journaux de deux appareils dès qu'un auteur signe
+>    deux chaînes. « Un ancien admin peut sceller le journal » reste donc vrai, par ses fourches ou par des clés qu'il
+>    promeut dans des ops antidatées ; sans mauvaise foi, il y faut au moins huit clés qui dépensent chacune leurs 1024.
+>    Deux appareils scellés par des décisions différentes diffèrent pour toujours : FM1c-14 devra réunir leurs deux
+>    ensembles.
+> 7. **Une décision morte ne pèse rien** (§2, `restore`). L'avoir vue ne suffit pas : une restauration ne couvre que ce
+>    qui tient, ou ce qui tenait à ce que son auteur savait. Sinon un admin retiré ajoute les fichiers d'autrui à son
+>    ancien geste, et qui le restaure les ramène. Restent deux cas où la décision restaurée ne compte plus pour
+>    personne, et qui sont acceptés : l'op qui a fait admin son auteur tombe plus tard ; une coupe que l'auteur de la
+>    restauration connaissait, annulée alors, tient de nouveau, parce que qui l'avait annulée est exclu à son tour.
+>    Juger sur la liste telle que l'auteur de la restauration la pliait fermerait les deux, pour environ 2 ms par
+>    restauration : écarté.
+
 ## Options envisagées
 
 **Où vivent les décisions d'admin**
@@ -118,7 +151,7 @@ L'hypothèse est confirmée sur le fond. Elle est corrigée sur quatre points :
 geste d'écrivain : c'est une dépendance du code, comme une ligne de texte. Point à confirmer par
 l'utilisatrice (`docs/open-questions.md`).
 
-### 2. Journal de décisions (`internal/policy`, Go)
+### 2. Journal de décisions (`protocol/policy`, Go ; forme amendée : spec §4.4)
 
 **Op de décision** (encodage canonique binaire, domaine `policy-op`, signée sur le `ProjectID`,
 au plus 8 Kio, `Decode` strict et fuzzé) :
@@ -170,8 +203,10 @@ pli des décisions lit ce qui est stocké, et converge quand tout est arrivé.
 **API exposée par `trust`** (pure, utilisée par `policy`) :
 - `AdminAt(key, frontier)` ;
 - `EverAdmin(key, frontier)` ;
-- `CutsOn(key)` : les coupes, suspensions et sorties debout, avec leur `Seen` ;
-- `InPast(hash, frontier)`.
+- `CutsOn(key, frontier)` : les coupes, suspensions et sorties debout hors du passé de `frontier`, avec leur `Seen` ;
+- `InPast(hash, frontier)` ;
+- `BoundKeyAt(key, frontier)` (amendement, FM1c-4b1) : la clé qui vérifie une décision, liée dans ce passé ;
+- `FrontierFor(key)` (amendement, FM1c-4b2) : les ops de membres que nomme une décision, 64 au plus.
 
 `policy` dépend de `trust`, jamais l'inverse.
 
@@ -214,9 +249,9 @@ version d'Automerge qui changerait l'encodage casse le test, pas les projets.
 
 | Situation | Effet |
 |---|---|
-| `node/<id> = purged`, sur le nœud ou sur un ancêtre | absent ; un déplacement concurrent hors du dossier y échappe |
-| mode `approval` | en corbeille si et seulement si la décision (du nœud ou d'un ancêtre) est `trashed` ; une `deletion` dont le `req` n'est pas tranché est une demande ; tranché à `kept`, c'est un refus |
-| mode `free` | en corbeille si et seulement si `deletion` est posé (sur le nœud ou un ancêtre) |
+| `node/<id> = purged`, sur le nœud lui-même (amendé : aucun héritage) | absent |
+| mode `approval` | en corbeille si et seulement si la décision du nœud lui-même est `trashed` (amendé : aucun héritage) ; une `deletion` dont le `req` n'est pas tranché est une demande ; tranché à `kept`, c'est un refus |
+| mode `free` | en corbeille si et seulement si `deletion` est posé (sur le nœud lui-même ; amendé : aucun héritage) |
 | fichier principal courant | jamais en corbeille ni purgé (FM-18) ; un `main` qui ne désigne pas un nœud texte visible retombe sur celui de la genèse |
 | plusieurs maps pour `nodes[id]` | la première bien formée, dans l'ordre des opId |
 | nœud mal formé (nom invalide, champ manquant) | **listé, marqué « endommagé »**, jamais projeté sur disque, réparable par un renommage. Seule une décision ou une corbeille cache un nœud |
@@ -345,7 +380,8 @@ règle est consigné au journal de sécurité.
 - **Deux écritures pour un geste.** Changer de mode ou restaurer en renommant écrit une décision
   et l'index. Chacune est idempotente, et l'écart reste transitoire et visible.
 - **Scellement.** Un ancien admin peut sceller le journal en l'inondant d'op mortes : les décisions
-  se figent, l'édition continue. C'est la même posture que l'ADR 0017.
+  se figent, l'édition continue. C'est la même posture que l'ADR 0017. Le plafond par auteur n'y change rien
+  (amendement, point 6).
 - **Paquets.** Retirer un paquet devient un geste d'écrivain (à confirmer).
 - **Données.** Les nœuds purgés restent dans le CRDT, cachés par la décision.
 - **Coût.** Un nouveau paquet Go, deux kinds de pont et un champ `Seen`.

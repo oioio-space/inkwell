@@ -1,0 +1,270 @@
+# FM1c-4b1 (complete): a signed decision and its admission (docs/plans/2027-01-02-fm1c-4b-signed-decisions.md; rules
+# PD-1 to PD-8 and « Attente » of docs/protocol/spec.md §4.4). The first of three lots: FM1c-4b2 is what the journal
+# says of a file and the signing (PD-9 to PD-14), FM1c-4b3 the shared vectors and the TypeScript reference. The note,
+# the rules, ADR 0030 and the model are reviewed once, here, for the three.
+# A new pure package, protocol/policy, and one addition to protocol/trust (BoundKeyAt), whose walk of a past
+# integrateV3 shares.
+# Red on the base for the right reason: the package has no code and BoundKeyAt does not exist, so the tagged tests do
+# not compile. plan, spec, formal, regression and protocol pass on the base (the model and the text are in the freeze
+# set); inventory, github and simplify-report run after the candidate.
+# The Go tests are frozen behind the build tag fm1c4b1spec, which the implementation removes; the criteria keep the
+# tag, which then selects nothing. They are outside the package: they name only what the note's API exports.
+# docs/plans/drafts/fm1c4b/ holds the mutant catalogue, which the code step copies byte for byte (criterion structure),
+# and the drafts of the two next lots, which nothing runs here.
+# No e2e nor netsim: nothing calls the package before FM1c-5. Existing tests the block can break: those of
+# protocol/trust (integrateV3) and of the packages of the root module that import it.
+# No gremlins here: step 5 of « fini » runs it on both packages. The prototype's scores: gates/FM1c-4b1/MEASURED.md.
+# Caps (G-1): 20 + 20 + 145 + 20 + (45 + 30 + 45) + 40 + 60 + 150 + 185 + 180 + 60 + 180 + 20 = 1200 s
+# <= 1200 s (max_minutes 20).
+raw_results = ["gates/FM1c-4b1/*", "docs/plans/2027-01-02-fm1c-4b-signed-decisions.md", "docs/objectif-en-cours.md"]
+max_minutes = 20
+
+[[criteria]]
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2027-01-02-fm1c-4b-signed-decisions.md")
+t = p.read_text() if p.is_file() else ""
+need = ["## Three lots", "## API", "## Table of cases", "## Caps and cost", "## Choices, and what was set aside",
+        "## Prior art", "## What the next blocks rely on"]
+miss = [h for h in need if h not in t]
+if "| FM1c-4b1 |" not in pathlib.Path("docs/objectif-en-cours.md").read_text():
+    miss.append("the FM1c-4b1 row of docs/objectif-en-cours.md")
+sys.exit(f"FM1C4B1 plan: {p} lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# Each rule is there, opens its own line and names its lot, so that the text never claims more than the code does. A
+# first form of this check ignored line breaks: it passed on a § 4.4 that a script had melted into one paragraph.
+id = "spec"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+flat = lambda p: re.sub(r"\s+", " ", pathlib.Path(p).read_text())
+s = pathlib.Path("docs/protocol/spec.md").read_text()
+s = s[s.find("\n### 4.4 "):s.find("\n### 4.5 ")]
+bad = [f"§4.4 lacks PD-{n} of lot {lot}" for lot, ns in (("4b1", range(1, 9)), ("4b2", range(9, 15))) for n in ns
+       if f"\n- **PD-{n} ({lot})" not in s]
+if "\n- **Attente (4b1)" not in s:
+    bad.append("§4.4 lacks Attente (4b1)")
+if "Blocs FM1c-4b1 à FM1c-4b3" not in flat("docs/protocol/CHANGES.md"):
+    bad.append("CHANGES.md has no FM1c-4b entry")
+if "BoundKeyAt(key, frontier)" not in flat("docs/adr/0030-decisions-signees-garde-structurelle.md"):
+    bad.append("ADR 0030 does not name BoundKeyAt")
+readme = flat("docs/protocol/alloy/README.md")
+bad += [f"alloy/README.md lacks {n}" for n in ("LastWriterWins", "NeverReplaced", "AntedatedAccepted",
+                                                    "RestoreByFolder", "RestoreSeenOnly", "RestoreWidened",
+                                                    "RestoreKnownDead", "RestoreFallsWithIt")
+        if n not in readme]
+sys.exit(f"FM1C4B1 spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The one model touched, without cache: its checks and explorations, and each of its mutants caught by the assertion
+# named; four Alloy runs side by side (84 s one after the other). A later block may add to the model: what is named here
+# must stay. CI and « done » run every model. The mutants of this block:
+#   LastWriterWins      the last decision of all wins, not the refusal              RefusalWins
+#   NeverReplaced       a decision that saw the others does not replace them        LaterDecides
+#   AntedatedAccepted   a cut no longer stops what its issuer had not seen          AntedatedTrashesNothing
+#   RestoreByFolder     a restoration brings back what any gesture trashed          RestoreLeavesOtherGestures
+#   RestoreSeenOnly     it forgets the records still on their way                   RestoreCoversWhatIsOnItsWay
+#   RestoreWidened      a removed author adds files to a restored gesture           RestoreIsNotWidened
+#   RestoreKnownDead    so does one whom the restorer knew to be cut                KnownDeadWidensNothing
+#   RestoreFallsWithIt  it falls with what it restored                              RestoreOutlivesWhatItRestored
+id = "formal"
+expect = "pass"
+command = '''./scripts/heavy.sh --timeout -k 10 145 python3 - <<'PY'
+import collections, pathlib, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
+sys.path.insert(0, "scripts")
+import alloy_check as a
+NAME = "Decisions.als"
+OURS = ("RefusalWins", "LaterDecides", "AntedatedTrashesNothing", "RestoreLeavesOtherGestures",
+        "RestoreCoversWhatIsOnItsWay", "RestoreIsNotWidened", "KnownDeadWidensNothing",
+        "RestoreOutlivesWhatItRestored")
+OLDER = ("AntedatedStaysDead", "HeldOutlivesTheCut", "HeldOutlivesTheCut", "NoEscalation", "NoPuppet",
+         "RevocationEffective", "SeenByRevokerStands")
+RUNS = ("AliceDecidesThenIsCut", "OneOfTwoCutsHadNotSeen", "LaterCutHadNotReceived", "GrantedAgain",
+        "DemotedStandsByAnAccomplice", "TrashOutlivesItsAuthor", "RestoredGestureAmongTwo", "WidenedByAStandingAuthor",
+        "RestoredByAGrantThatFell")
+text = (a.MODELS / NAME).read_text()
+mutants = [m for m in a.MUTANTS if m[0] == NAME]
+bad = [f"no mutant left for {n}" for n in
+       (collections.Counter(OURS + OLDER) - collections.Counter(m[1] for m in mutants))]
+bad += [f"anchor of the mutant of {m[1]} found {text.count(m[2])} times" for m in mutants if text.count(m[2]) != 1]
+def play(job):
+    folder, model = job
+    (folder / "out").mkdir(parents=True)
+    (folder / NAME).write_text(model)
+    return a.run(folder / NAME, folder / "out")
+with tempfile.TemporaryDirectory() as d, ThreadPoolExecutor(4) as pool:
+    models = [text] + [text.replace(m[2], m[3]) for m in mutants]
+    got = list(pool.map(play, [(pathlib.Path(d) / str(i), t) for i, t in enumerate(models)]))
+for name, (kind, solved) in got[0].items():
+    print(f"{kind} {name}: {'ok' if solved == (kind == 'run') else 'FAIL'}")
+    if solved == (kind == "check"):
+        bad.append(f"{kind} {name}")
+bad += [f"no verdict of {n}" for n in (*OURS, *set(OLDER), "AdmissionIsWider", *RUNS) if n not in got[0]]
+for m, g in zip(mutants, got[1:]):
+    print(f"mutant of {m[1]}: {'caught' if g[m[1]] == ('check', True) else 'NOT CAUGHT'}")
+    if g[m[1]] != ("check", True):
+        bad.append(f"mutant of {m[1]} not caught")
+sys.exit(f"FM1C4B1 formal: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The freeze tag gone, the catalogue copied byte for byte, and a package that stays pure: what it imports is listed.
+id = "structure"
+expect = "red"
+red_because = "FM1C4B1 structure: .*fm1c4b1spec"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+bad = []
+for p in ("policy/fm1c4b1_helpers_test.go", "policy/fm1c4b1_record_test.go", "policy/fm1c4b1_journal_test.go",
+          "trust/fm1c4b1_boundat_test.go"):
+    if "fm1c4b1spec" in (pathlib.Path("protocol") / p).read_text():
+        bad.append(f"protocol/{p} still has the freeze tag fm1c4b1spec")
+draft = pathlib.Path("docs/plans/drafts/fm1c4b/mutants.toml")
+real = pathlib.Path("protocol/policy/fm1c4b1.mutants.toml")
+if not real.is_file() or real.read_bytes() != draft.read_bytes():
+    bad.append(f"{real} is not the draft {draft}")
+OURS = "github.com/oioio-space/inkwell/protocol"
+PURE = {"bytes", "cmp", "crypto/ed25519", "crypto/sha256", "encoding/binary", "errors", "fmt", "iter", "maps",
+        "math/bits", "slices", "sync", OURS, f"{OURS}/sig", f"{OURS}/trust"}
+files = [p for p in pathlib.Path("protocol/policy").glob("*.go") if not p.name.endswith("_test.go")]
+if not files:
+    bad.append("protocol/policy has no code")
+for p in files:
+    for block in re.findall(r"^import (\(.*?^\)|[^\n]*)", p.read_text(), re.M | re.S):
+        bad += [f"{p} imports {i}" for i in re.findall(r'"([^"]+)"', block) if i not in PURE]
+sys.exit(f"FM1C4B1 structure: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# PD-1 to PD-8 and « Attente »: one signed record of each form in its exact bytes, written by another encoder; the
+# refusals of the decoder; the size edge; the admission against a naive reference in any order of arrival; the table of
+# cases; who may hold a waiting place; 1,024 in a past, 8,192 in all. Then the same journal under the race detector, and
+# the decoder fuzzed; an input is minimized in ten runs at most, or every worker spends the 15 s on the first ones.
+id = "policy"
+expect = "red"
+red_because = "no non-test Go files|undefined: policy"
+command = '''set -eu
+cd protocol
+../scripts/heavy.sh --timeout -k 10 45 go test -count=1 -tags=fm1c4b1spec -run '^TestFM1c4b1' ./policy
+../scripts/heavy.sh --timeout -k 10 30 go test -race -count=5 -tags=fm1c4b1spec \
+  -run '^TestFM1c4b1(Concurrent|Waiting)$' ./policy
+../scripts/heavy.sh --timeout -k 10 45 go test -tags=fm1c4b1spec -run '^$' -fuzz '^FuzzFM1c4b1Decode$' -fuzztime 15s \
+  -fuzzminimizetime 10x ./policy'''
+
+[[criteria]]
+# K-1 at any frontier, against the naive fold, with forged signatures and admissions under a forger's key; the verdict
+# on a departure when an earlier op comes late; and the order in which waiting ops take the last places of a list.
+id = "bound-key"
+expect = "red"
+red_because = "BoundKeyAt undefined"
+command = '''cd protocol && ../scripts/heavy.sh --timeout -k 10 40 go test -count=3 -tags=fm1c4b1spec \
+  -run '^TestFM1c4b1' ./trust'''
+
+[[criteria]]
+# What one decision costs when it arrives, best of three. The whole admission after 1,023 others; the bound key alone on
+# the dearest list known, 1,000 changes of role of one member; and the same after a member op that came out of order, on
+# the dearest list for it, an administrator gone and back 500 times (320 ms when each departure is judged again).
+# Measured: 0.22, 1.37 and 0.98 ms; the bounds are about four times that. A duration: the machine to itself.
+id = "cost"
+expect = "red"
+exclusive = true
+red_because = "FM1C4B1 cost: .*(no non-test Go files|undefined)"
+command = '''./scripts/heavy.sh --exclusive --timeout -k 10 60 python3 -I - <<'PY'
+import re, subprocess, sys
+p = subprocess.run(["go", "test", "-count=3", "-tags=fm1c4b1spec", "-run=^$", "-bench=^BenchmarkFM1c4b1",
+                    "-benchtime=0.3s", "./trust", "./policy"], cwd="protocol", capture_output=True, text=True)
+out = p.stdout + p.stderr
+print(out)
+if p.returncode:
+    sys.exit(f"FM1C4B1 cost: go test exited {p.returncode}: {' '.join(out.split())[:600]}")
+took = {}
+for name, ns in re.findall(r"^BenchmarkFM1c4b1(\w+?)(?:-\d+)?\s+\d+\s+([\d.]+) ns/op", out, re.M):
+    took[name] = min(float(ns), took.get(name, float("inf")))
+bounds = {"Apply": 1_000_000, "BoundKeyAt": 6_000_000, "BoundKeyAtOutOfOrder": 5_000_000}
+bad = [f"{n} {took.get(n, 'not measured')} ns, bound {b}" for n, b in bounds.items() if not took.get(n, b + 1) <= b]
+sys.exit(f"FM1C4B1 cost: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# protocol/policy/fm1c4b1.mutants.toml through scripts/go_mutants.py, each mutant killed by its named test.
+#   The form: D1 a request of zero; D2 nodes in any order; D3 a node twice; D4 a total under the nodes; D5 a byte more;
+#   D6 a later algorithm malformed; D7 a later kind refused; D8 the two lists swapped; D9 no size bound; D10 another
+#   domain; D11 another author's gesture; D12 65,535 nodes announced, and allocated; D13 member ops in any order; D14 a
+#   total above a bound refused; D15 an author that is no valid key, D16 nor the author of the gesture restored.
+#   The admission: J1 today's key; J2 who is an administrator, not who was; J3 anyone; J4 an unknown op refused; J5 a
+#   clock too high; J6 the cap by arrival; J7 1,025; J8 parents for a past; J9 8,193; J15 one pass over what waits; J18
+#   a record stored twice; J19 the same when its copy still waited; J20 the first member op alone looked up; J21 a later
+#   kind not counted, J22 nor one that keeps or restores; J23 a restoration that waits for its gesture; J24 refused for
+#   the gesture's author; J25 the seal before every other answer; J27 a forgery that waits for its parent.
+#   Waiting: J10 a writer; J11 a suspended administrator; J12 a forger; J13 257; J14 twice; J16 three periods; J17
+#   judged under today's key; J26 a refused one that keeps its place; J28 two more periods each time it comes again.
+#   The bound key: B1 standing in the whole list; B2 admissions that do not stand; B3 an unknown op skipped; B4 one of
+#   two keys; B5 the list's own bytes given; B6 a past without its frontier; B7 the verdict on a departure kept by
+#   place and not by op: after an earlier op, one who left signs again, and the lists of two devices differ for ever.
+id = "go-mutants"
+expect = "red"
+red_because = "FM1C4B1 go-mutants: .*fm1c4b1\\.mutants\\.toml is absent"
+command = '''timeout -k 10 150 python3 -I - <<'PY'
+import pathlib, sys
+sys.path.insert(0, "scripts")
+import go_mutants
+KILLS = {
+    "DecodeRefuses": ("D1", "D2", "D3", "D4", "D5", "D6", "D13"), "PinnedBytes": ("D8", "D10"), "SizeEdge": ("D9",),
+    "CountsBeforeAllocating": ("D12",), "InvalidKeys": ("D15", "D16"),
+    "Admission": ("D7", "D11", "D14", "J1", "J2", "J3", "J5", "J20", "J23", "J24"),
+    "AuthorCap": ("J6", "J7", "J8", "J21", "J22"), "Sealed": ("J9", "J25", "J27"),
+    "Waiting": ("J4", "J15", "J16", "J17", "J18", "J19", "J28"),
+    "WaitingBound": ("J10", "J11", "J12", "J13", "J14", "J26"),
+    "BoundKeyAtCases": ("B1", "B2", "B3", "B4", "B5", "B6"), "DepartureAfterAnEarlierOp": ("B7",),
+}
+path = pathlib.Path("protocol/policy/fm1c4b1.mutants.toml")
+if not path.is_file():
+    sys.exit(f"FM1C4B1 go-mutants: {path} is absent")
+bad = go_mutants.run(path, {i: [{"pkg": f"./protocol/{'trust' if i[0] == 'B' else 'policy'}", "cap": 60,
+                                 "tests": [f"TestFM1c4b1{t}"]}] for t, ids in KILLS.items() for i in ids})
+sys.exit(f"FM1C4B1 go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The tests of the root module's packages that import protocol/trust and that issue, fold or carry member ops. Nothing
+# in these packages changes; the candidate run on GitHub plays every test of the module.
+id = "regression"
+expect = "pass"
+command = '''./scripts/heavy.sh --timeout -k 10 185 go test -count=1 \
+  -run 'Trust|List|Member|Suspen|Resum|Remov|Role|Join|Genesis|Invit|Persist|Batch|Hybrid' \
+  ./internal/trust ./internal/app ./internal/invite'''
+
+[[criteria]]
+# Rule G-2, and the whole module: trust, conformance, the generator against the committed corpus, invite.
+id = "protocol"
+expect = "pass"
+command = '''cd protocol && ../scripts/heavy.sh --timeout -k 10 180 go test -count=1 ./...'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py FM1c-4b1'''
+
+[[criteria]]
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1c-4b1/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Applied", "## Set aside", "## Verified") if h not in t]
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in t.splitlines()):
+    miss.append("Reviewer: line")
+sys.exit(f"FM1C4B1 simplify-report: {p} lacks {miss}" if miss else 0)
+PY'''

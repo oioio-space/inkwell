@@ -3850,6 +3850,9 @@ marques, panneau de discussion → MCP stdio → MCP HTTP et client ACP en optio
 
 ### 15.19 Ce que l'extensibilité demande au protocole (PD-*)
 
+Remplacé quant à la forme (2027-01-02) : une décision n'a plus d'`entries` ; sa forme et les règles PD-1 à PD-14 sont
+celles du §4.4 du protocole, sans rapport avec les PD-1 à PD-9 ci-dessous, à récrire en `kind` ≥ 4 (§20.5, PD-3).
+
 Le protocole accepté (2.0.0-brouillon.10) ne contient **aucun** de ces ajouts ; PD-4 à PD-9
 viennent des fonctions N45 à N48, pas de l'extensibilité, et suivent la même règle. Ils sont proposés
 ici pour une **mineure 2.1**, à écrire et à faire accepter par la boucle du protocole

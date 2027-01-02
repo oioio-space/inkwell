@@ -373,7 +373,7 @@
     }
   },
   {
-    "row": "| journal de décisions | 8192, 1024 par auteur | par auteur | refus | compaction (S2-R2) |",
+    "row": "| journal de décisions | 8192 (scellé), 1024 par auteur, comptées dans le passé de chaque décision (§4.4, PD-8) | par auteur | refus | compaction (S2-R2) |",
     "constants": {
       "MaxDecisions": "8192",
       "MaxDecisionsPerAuthor": "1024"
@@ -394,7 +394,7 @@
     }
   },
   {
-    "row": "| décision / accusé / annonce | 8192 / 8192 / 4096 o ; 64 parents ; 64 têtes ; 96 entrées | — | refus | — |",
+    "row": "| décision / accusé / annonce | 8192 / 8192 / 4096 o ; 64 parents ; 64 têtes ; 96 entrées (accusé) | — | refus | — |",
     "constants": {
       "MaxDecisionBytes": "8192",
       "MaxAcknowledgmentBytes": "8192",

@@ -1,0 +1,216 @@
+// SPDX-License-Identifier: MPL-2.0
+
+package policy_test
+
+import (
+	"crypto/ed25519"
+	"encoding/binary"
+	"fmt"
+	"testing"
+
+	"github.com/oioio-space/inkwell/protocol"
+	"github.com/oioio-space/inkwell/protocol/policy"
+	"github.com/oioio-space/inkwell/protocol/trust"
+)
+
+// unsigned is a record by s on parents, with a signature that no other one has.
+func unsigned(s *signer, members []policy.Hash, parents []policy.Record, r policy.Record, serial int) policy.Record {
+	r.Author, r.Members, r.Lamport, r.Sig = s.Public(), members, 1, make([]byte, protocol.CompositeSignatureBytes)
+	binary.BigEndian.PutUint64(r.Sig, uint64(serial))
+	for _, p := range parents {
+		r.Prev = append(r.Prev, p.Hash())
+		r.Lamport = max(r.Lamport, p.Lamport+1)
+	}
+	r.Prev = sortedHashes(r.Prev)
+	if r.Gesture.Author == (policy.Author{}) {
+		r.Gesture.Author = policy.Author(s.Public())
+	}
+	r.Total = max(r.Total, uint32(len(r.Items)))
+	return r
+}
+
+// unsignedChain is n records of s, each after the one before, that keep node 200.
+func unsignedChain(s *signer, members []policy.Hash, n int) []policy.Record {
+	out := make([]policy.Record, 0, n)
+	for i := range n {
+		out = append(out, unsigned(s, members, out[max(0, i-1):i], naming(policy.Keep, 99, 200), i))
+	}
+	return out
+}
+
+func (d *device) spend(s *signer, n int) {
+	d.t.Helper()
+	if err := d.stuff(unsignedChain(s, d.list.Frontier(), n)...); err != nil {
+		d.t.Fatal(err)
+	}
+}
+
+// sealed gives a project of nine administrators whose journal has room for left more records.
+func sealed(t testing.TB, left int) []*device {
+	t.Helper()
+	ds := council(t, "bob", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8")
+	n := protocol.MaxDecisions - left
+	for i, d := range ds {
+		ds[0].spend(d.signer, n/9+min(1, max(0, n%9-i)))
+	}
+	if got := len(ds[0].journal.Records()); got != n {
+		t.Fatalf("%d records, want %d", got, n)
+	}
+	return ds
+}
+
+// TestSealedApart: two devices that took another last decision each differ for ever, whatever they exchange.
+func TestSealedApart(t *testing.T) {
+	ds := sealed(t, 1)
+	bob, zed := ds[0], on(t, newSigner("zed"), ds[0].list.Project())
+	zed.learn(bob)
+	if err := zed.stuff(bob.journal.Records()...); err != nil {
+		t.Fatal(err)
+	}
+	f := bob.list.Frontier()
+	his, other := bob.craft(bob.signer, f, nil, naming(policy.Trash, 201, 77)), bob.craft(ds[1].signer, f, nil,
+		naming(policy.Trash, 202, 78))
+	bob.put(his)
+	zed.put(other)
+	bob.refuse("after his", other, policy.ErrSealed)
+	zed.refuse("after the other", his, policy.ErrSealed)
+	want(t, 77, policy.Trashed, bob)
+	want(t, 77, policy.Undecided, zed)
+}
+
+// worn is a journal of 8192 decisions, one chain, over a list of about 1,000 ops: after every eight decisions Bob
+// suspends or resumes one of eight administrators, having seen them all. So 1,000 member frontiers are named, a pair of
+// author and frontier is never asked twice, every decision stands, and the older ones have up to 120 cuts to check.
+func worn(t testing.TB) *device {
+	t.Helper()
+	var last []policy.Record
+	s := newSigner("bob")
+	g, id, err := trust.GenesisV3(s, "book", "automerge:abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob := &device{signer: s, t: t}
+	bob.list = trust.NewV3(id, trust.WithDecisions(func(ed25519.PublicKey) []policy.Hash {
+		if len(last) == 0 {
+			return nil
+		}
+		return []policy.Hash{last[0].Hash()}
+	}))
+	bob.journal = policy.New(bob.list)
+	if err := bob.list.Apply(g); err != nil {
+		t.Fatal(err)
+	}
+	admins := []*signer{s}
+	for i := range 8 {
+		admins = append(admins, newSigner(fmt.Sprint("a", i)))
+		bob.member(trust.OpAdd, admins[i+1], trust.RoleAdmin)
+	}
+	n := 0
+	for round := 0; n < protocol.MaxDecisions; round++ {
+		out := 1 + round/2%8 // the one suspended during odd rounds.
+		f := bob.list.Frontier()
+		for i, a := range admins {
+			if round%2 == 1 && i == out || n == protocol.MaxDecisions {
+				continue
+			}
+			r := unsigned(a, f, last, policy.Record{
+				Kind:    policy.Trash + policy.Kind(n%2),
+				Gesture: policy.Gesture{ID: gest(1)}, Items: items(byte(n)),
+			}, n)
+			if err := bob.stuff(r); err != nil {
+				t.Fatal(err)
+			}
+			last, n = []policy.Record{r}, n+1
+		}
+		if bob.list.Len() < 1000 {
+			bob.member([]trust.OpKind{trust.OpSuspend, trust.OpResume}[round%2], admins[out], 0)
+		}
+	}
+	return bob
+}
+
+// BenchmarkFold is the whole answer of a full journal, as after the arrival of a member op.
+func BenchmarkFold(b *testing.B) {
+	bob := worn(b)
+	for _, r := range bob.journal.Records()[:8] {
+		if !bob.journal.Standing(r.Hash()) {
+			b.Fatal("a decision that every cut has seen does not stand")
+		}
+	}
+	for b.Loop() {
+		bob.journal.Forget()
+		if n := len(bob.journal.Rulings()); n != 256 {
+			b.Fatalf("%d rulings", n)
+		}
+	}
+}
+
+// BenchmarkDeadRestored is the whole answer of a full journal made dear: half of it is the decisions, all dead, of
+// someone suspended and resumed 400 times, and half the concurrent restorations that had seen them all.
+func BenchmarkDeadRestored(b *testing.B) {
+	ds := council(b, "bob", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8")
+	bob, f := ds[0], ds[0].list.Frontier()
+	var last []policy.Record
+	for i := range protocol.MaxDecisions {
+		r := naming(policy.Trash, 1, byte(i))
+		if i >= protocol.MaxDecisions/2 {
+			r = policy.Record{Kind: policy.Restore, Gesture: gestureOf(ds[1+i%4], 1)}
+		}
+		r = unsigned(ds[1+i%4+i/(protocol.MaxDecisions/2)*4].signer, f, last, r, i)
+		if err := bob.stuff(r); err != nil {
+			b.Fatal(err)
+		}
+		if i < protocol.MaxDecisions/2 {
+			last = []policy.Record{r}
+		}
+	}
+	bob.list = trust.NewV3(bob.list.Project()) // cuts that name nothing.
+	if _, err := bob.list.ApplyAll(ds[1].list.Since(nil)); err != nil {
+		b.Fatal(err)
+	}
+	for i := range 800 {
+		bob.member([]trust.OpKind{trust.OpSuspend, trust.OpResume}[i%2], ds[1+i/2%4].signer, 0)
+	}
+	ds[0].journal.Forget()
+	j := policy.New(bob.list)
+	for _, r := range ds[0].journal.Records() {
+		if err := j.Stuff(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+	for b.Loop() {
+		j.Forget()
+		j.Rulings()
+	}
+}
+
+// BenchmarkManyFiles is the same with 1,146,880 files, each named once, and 4,096 concurrent restorations of them all.
+func BenchmarkManyFiles(b *testing.B) {
+	for _, twice := range []int{1, 2} {
+		b.Run(fmt.Sprintf("named %d times", twice), func(b *testing.B) {
+			ds := council(b, "bob", "a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8")
+			bob, f := ds[0], ds[0].list.Frontier()
+			var last []policy.Record
+			for i := range protocol.MaxDecisions {
+				r := policy.Record{Kind: policy.Restore, Gesture: gestureOf(ds[1+i%4], 1)}
+				if i < protocol.MaxDecisions/2 {
+					r = policy.Record{Kind: policy.Trash, Gesture: policy.Gesture{ID: gest(1)}, Items: make([]policy.Item, 280)}
+					for k := range r.Items {
+						binary.BigEndian.PutUint32(r.Items[k].Node[:], uint32((i*280+k)%(4096*280/twice)))
+					}
+				}
+				r = unsigned(ds[1+i%4+i/(protocol.MaxDecisions/2)*4].signer, f, last, r, i)
+				if err := bob.stuff(r); err != nil {
+					b.Fatal(err)
+				}
+				if i < protocol.MaxDecisions/2 {
+					last = []policy.Record{r}
+				}
+			}
+			for b.Loop() {
+				bob.journal.Forget()
+				bob.journal.Rulings()
+			}
+		})
+	}
+}
