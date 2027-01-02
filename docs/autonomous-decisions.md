@@ -2337,3 +2337,13 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   apart, so the case is ordinary.
 - Two blind security reviews refused the rules (three must-fix, then one missing test) before any product code was written.
 - One guard override: `scripts/alloy_check.py` gains mutants only.
+
+## 2027-01-02: FM1c-4b1, retrospective
+
+- Result: every criterion green, GitHub run 53260378387 green the first time. Mutation: `protocol/trust` 95.39 %, two mutants above the
+  floor, `protocol/policy` 97.22 %, in 73 min inside the end-of-block checks.
+- The reviewers worked on a whole prototype before the freeze: the last code review found one duplicated function and nothing else.
+- One rehearsal was lost (17 min): two other agents held both heavy slots, and a mutant's own cap counts the wait for a slot. Kept: no
+  heavy job beside a rehearsal or a gate; the runner is corrected in TB2c.
+- Three mutants of older catalogues had lost their line, though the author had said none would. Kept: every code brief asks for both
+  checks of the catalogues with the code applied.
