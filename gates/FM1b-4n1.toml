@@ -1,0 +1,343 @@
+# FM1b-4n1 (complete: what she types never lands in another file): the open file renamed or removed outside Inkwell
+# stays on the screen (docs/plans/2027-01-02-fm1b-4n-outside-rename.md;
+# docs/protocol/spec.md §4.10.1, FD-4 « Fichier parti », and FO-9; docs/design/spec.md §5.7, GF-4).
+# Red on the base for the right reason: a file gone from the disk gives its place, and the keyboard, to main.typ, and
+# her text makes the file again or goes into another one of its name. plan, spec and protocol pass on the base (the note
+# and the rules are in the freeze set). Webview, and one answer of the asset handler in Go: no message between peers, no
+# protocol/* package (so no gremlins), no nested gate.
+# Caps (G-1): 20 + 20 + 90 + 20 + 120 + 20 + 400 + 90 + 300 + 400 + 300 + 1200 + 60 + 180 + 20 = 3240 s, 300 s under
+# the 3540 s of max_minutes 59.
+raw_results = ["gates/FM1b-4n1/*", "docs/plans/2027-01-02-fm1b-4n-outside-rename.md", "docs/objectif-en-cours.md"]
+max_minutes = 59
+
+[[criteria]]
+id = "plan"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("docs/plans/2027-01-02-fm1b-4n-outside-rename.md")
+t = p.read_text() if p.is_file() else ""
+need = ["## Root causes", "## Invariants", "## Options", "## What the person sees", "## Surface of the code",
+        "## Not covered"]
+miss = [h for h in need if h not in t]
+if "| FM1b-4n1 |" not in pathlib.Path("docs/objectif-en-cours.md").read_text():
+    miss.append("the FM1b-4n1 row of docs/objectif-en-cours.md")
+sys.exit(f"FM1B4N1 plan: {p} lacks {miss}" if miss else 0)
+PY'''
+
+[[criteria]]
+# The rules, no promise left to this block, the change log.
+id = "spec"
+expect = "pass"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, re, sys
+flat = lambda p: re.sub(r"\s+", " ", pathlib.Path(p).read_text())
+s, d = flat("docs/protocol/spec.md"), flat("docs/design/spec.md")
+bad = [f"protocol spec lacks « {n} »" for n in (
+    "**Fichier parti** (FM1b-4n1)",
+    "**le texte sur lequel elle a tapé**",
+    "ses mots **NE DOIVENT PAS** y entrer",
+    "même si cet appareil l'a partagé",
+    "« Oublier ce texte »",
+    "la vue reste sur lui (FM1b-4n1 ; design §5.7, GF-4)") if n not in s]
+bad += [f"design spec lacks « {n} »" for n in (
+    "**GF-4**",
+    "aucun autre fichier ne prend sa place sans un geste de la personne",
+    "**jugé à chaque regard**",
+    "Un autre fichier porte maintenant ce nom",
+    "ne compte pas pour un regard",
+    "**[Recréer] [Copier le texte] [Oublier ce texte]**") if n not in d]
+if "le document principal revient" in s:
+    bad.append("protocol spec still gives the place of a file gone to main.typ (FO-9)")
+if "FM1b-4n1" not in flat("docs/protocol/CHANGES.md"):
+    bad.append("CHANGES.md has no FM1b-4n1 entry")
+sys.exit(f"FM1B4N1 spec: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Her words that wait for a file gone (G1-G23), the view that stays (V1-V25), the banner (B1-B7). Green on the base on
+# purpose: V7 and V9, which say what must not be taken for a file gone. The existing suites the block can break are
+# fe-check's.
+id = "vitest"
+expect = "red"
+red_because = "FM1B4N1 vitest: exit 1, missing \\[.*FM1b4n1-V1'"
+command = '''set -eu
+mkdir -p .task/fm1b4n1
+rm -f .task/fm1b4n1/vitest.json
+rc=0
+(cd frontend && ../scripts/heavy.sh --timeout -k 10 90 pnpm --config.verifyDepsBeforeRun=false exec vitest run \
+  --configLoader runner src/workspace/files.fm1b4n1.test.ts \
+  src/workspace/workspace.fm1b4n1.test.ts \
+  src/ui/FileBanners.fm1b4n1.test.ts \
+  --reporter=json --outputFile=../.task/fm1b4n1/vitest.json > /dev/null) || rc=$?
+timeout -k 10 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(".task/fm1b4n1/vitest.json")
+r = json.loads(p.read_text()) if p.is_file() else {"testResults": []}
+seen = {}
+for f in r["testResults"]:
+    for a in f["assertionResults"]:
+        seen.setdefault(a["title"].split(" ")[0], []).append(a["status"])
+want = [f"FM1b4n1-{k}{n}" for k, m in (("G", 23), ("V", 25), ("B", 7)) for n in range(1, m + 1)]
+missing = [k for k in want if seen.get(k, []) != ["passed"]]
+if missing or sys.argv[1] != "0":
+    sys.exit(f"FM1B4N1 vitest: exit {sys.argv[1]}, missing {missing}")
+PY'''
+
+[[criteria]]
+# What Go answers of the open file: « gone » of a file that is not there (a link or a folder under its name is not
+# it), and of no error beside.
+# Green on the base on purpose: the five classes of a file that is gone. With the existing tests of the same handler.
+id = "go"
+expect = "red"
+red_because = "FM1B4N1 go: exit 1, not passed \\[.*/PermissionRefused"
+command = '''set -eu
+mkdir -p .task/fm1b4n1
+rc=0
+./scripts/heavy.sh --timeout -k 10 120 go test -json -count=1 -run '^Test(FM1B4N1|Project(Files|Images|Text))' \
+  ./internal/app > .task/fm1b4n1/go.json || rc=$?
+timeout -k 5 20 python3 -I - "$rc" <<'PY'
+import json, pathlib, sys
+want = {"TestFM1B4N1HeadSaysGoneOnlyOfAMissingFile/" + n for n in (
+    "Removed", "Renamed", "FolderRemoved", "PermissionRefused", "SecondName", "NotAFile", "Link")}
+want |= {"TestProjectFilesHeadReportsVersion", "TestProjectImagesRefuse"}
+passed = set()
+for line in pathlib.Path(".task/fm1b4n1/go.json").read_text().splitlines():
+    e = json.loads(line) if line.startswith("{") else {}
+    if e.get("Action") == "pass" and "Test" in e:
+        passed.add(e["Test"])
+left = sorted(want - passed)
+if left or sys.argv[1] != "0":
+    sys.exit(f"FM1B4N1 go: exit {sys.argv[1]}, not passed {left}")
+PY'''
+
+[[criteria]]
+# Webview mutants, frontend/src/workspace/fm1b4n1.mutants.toml, one Vitest run each (the
+# file of its killer) on a copy of frontend/; ids and killers fixed here, proposed anchors in
+# docs/plans/drafts/fm1b4n1/ts.mutants.toml:
+#   MainTakesItsPlace             main.typ and the keyboard with it (the code before this block)    V1
+#   SaidAgain                     the toast comes back at every look                                V1
+#   ImageLeaves                   an image, which has no text, is not held                          V2
+#   GoneStaysOpen                 a file not shared, gone, can still be written in: its keys have no file  V3
+#   TextLost                      the view shows what the file held when it was opened, not what she typed  V3
+#   KeysNotKept                   her keys not written yet are not put in the outbox                V3
+#   SharedIsHeld                  a shared file becomes read-only too, though its document is there to write in  V4
+#   BackUnseen                    the file is back, shared meanwhile, and its view stays closed to her  V5
+#   JudgedOnce                    shared or not is judged once: removed from the project since, it still takes her words
+#                                 V6
+#   OneLook                       a file away for the instant of a save is gone                     V7
+#   FirstEditPublished            the first edit of a file that is gone stays bound to its document  G1
+#   GoneFileComesBack             her keys make the file she removed again, under its old name      G1
+#   NeverGivenBack                the file is back, and the text that waits for it waits on until the next start  G1
+#   AnotherTakesHerWords          another file under the name takes the text that waits             G2
+#   GoneForgotten                 that the file was gone is lost at a restart: another one under its name takes her text
+#                                 G2
+#   NotSaid                       her text waits, and nothing says so                               G3
+#   RecreatedEmpty                « Recréer » makes the file again without her words                G3
+#   CopyIsMissing                 « Copier le texte » copies the name                               B1
+#   RecreateOverAnother           « Recréer » is offered while another file has the name            B2
+#   NotSaidForAShared             the toast also appears over the banner of a shared file           V4
+#   BackAsItWasIsNotSeen          the file is back unchanged, and its view stays closed             V8
+#   NetworkErrorIsALook           no answer counts as « gone »                                      V9
+#   SharedBackNotJudged           the looks that missed a file are not forgotten when it returns    V10
+#   AskedWhileHidden              the disk is asked each second for a window nobody sees            V11
+#   FoundedFromAnother            a file this device founded from another one is taken for hers     G4
+#   RecreatedUnderADocument       « Recréer » is offered under the name of a shared document        G4
+#   ForgottenUntilRestart         « Oublier ce texte » hides the text, which is back at the next start  G5
+#   ForgetsUnseen                 « Oublier ce texte » erases words she was not shown               G5
+#   OutboxLooksOnce               the outbox takes one look for « gone »                            G6
+#   NoAnswerIsALook               the outbox takes no answer for a look                             G12
+#   NoSecondLook                  nothing looks again at a file missed once: she is never told      G7
+#   RecreateWritesOverAnother     « Recréer » overwrites a file that took the name meanwhile        G8
+#   RefusedIsMade                 « Recréer » is refused, and her text is dropped as if it were written  G8
+#   RecreateKeepsTheFirstTextOnly « Recréer » loses what she typed in her second view               G9
+#   OnlyOneTextIsCopied           the banner, and « Copier le texte », leave one of her two texts out  G9
+#   ToldTooLate                   a file that takes the name before her keys reach the outbox gets them  G10
+#   ComesBackBetweenTries         the file leaves between two tries of a return, which makes it again  G11
+#   CopyFailsSilently             the copy is refused, and she relies on it                         B3
+#   RefusalIsSilent               « Recréer » wrote nothing, and nothing says why                   B4
+#   ForgottenUnasked              « Oublier ce texte » destroys her words at the first click        B5
+#   NoIsYes                       « Annuler » forgets the text                                      B5
+#   LeftViewNotGivenUp            her words stay in the document of the view she left later         G20
+#   PublicationLeftNotGivenUp     a view left while its publication fails keeps them                G14
+#   CrashedCopyDropped            the page went before the two looks: the copy is dropped           G13
+#   GoneTextCountsHere            her text for a file gone counts against the file under its name   G15
+#   FailedRecreateIsMade          « Recréer » fails, and her record is erased                       G16
+#   ForgetKeepsOneText            « Oublier » erases one of the two texts shown                     G17
+#   ForgetFailureSwallowed        the record could not be removed, and the banner leaves            G18
+#   GoneAtFileGoneForAll          every record kept while one file is told gone says its own is     G19
+#   ForgetFailsUnsaid             the text could not be erased, and nothing says so                 B6
+#   LooksNeverForgotten           the outbox's look that missed a file still counts once it is found  G21
+#   LooksAfterClose               the page of a closed project judges the file all the same         G22
+#   LookResetAtOpenDropped        a look that missed the file counts at its next opening            V12
+#   RecreateNotRefreshed          the file made again is not in the sidebar                         V13
+#   ReopenedWhileGone             the view of a file gone opens it again, and shows nothing of it   V3
+#   AnyContentIsBack              whatever is under the name is the file back                       V14
+#   TextNotKept                   the view forgets the text it read                                 V22
+#   PublishedReadAgain            her own saves are read again, each second                         V18
+#   RecreatedNotOpened            the file she made again is « another one »                         V19
+#   ShownNotKnown                 a file holding the very text shown is another one                 V20
+#   OpeningTextStillKnown         a shared file is still known by what its view read at opening     V21
+#   FirstKeysNotKnown             her first keys, forgotten, make another file of the one back unchanged  V22
+#   FollowsTheOther               the view goes where the other file is renamed                     V23
+#   PlaceLost                     the caret goes to the top when the view is made anew              V24
+#   PlaceToAnother                the file opened meanwhile takes the caret of the one gone         V25
+#   NoTextIsAnother               a text that cannot be read says « another file »                  V16
+#   SameNameDoesNothing           she chooses the name in the list and nothing opens                V15
+#   FirstLineNeverBack            the other file leaves and the view still speaks of it             V16
+#   ImageNeverBack                a file with no text is never known again                          V2
+#   FocusDropped                  the keyboard falls to the page when the view is made anew         V17
+#   FocusTaken                    the file back takes a keyboard that was elsewhere                 V17
+#   OtherFileNotSaid              her banner does not say that another file has the name            B7
+#   UnknownSaidAsTaken            no answer from Go is said as another file                         G23
+id = "code-mutants"
+expect = "red"
+red_because = "FM1B4N1 code-mutants: .*fm1b4n1\\.mutants\\.toml absent"
+command = '''set -eu
+mkdir -p .task/fm1b4n1
+timeout -k 10 400 python3 -I - <<'PY'
+import json, pathlib, shutil, subprocess, sys, tempfile, tomllib
+TS = {"MainTakesItsPlace": "V1", "SaidAgain": "V1", "ImageLeaves": "V2", "GoneStaysOpen": "V3", "TextLost": "V3",
+      "KeysNotKept": "V3", "SharedIsHeld": "V4", "BackUnseen": "V5", "JudgedOnce": "V6", "OneLook": "V7",
+      "FirstEditPublished": "G1", "GoneFileComesBack": "G1", "NeverGivenBack": "G1", "AnotherTakesHerWords": "G2",
+      "GoneForgotten": "G2", "NotSaid": "G3", "RecreatedEmpty": "G3", "CopyIsMissing": "B1",
+      "RecreateOverAnother": "B2", "NotSaidForAShared": "V4", "BackAsItWasIsNotSeen": "V8",
+      "NetworkErrorIsALook": "V9", "SharedBackNotJudged": "V10", "AskedWhileHidden": "V11", "FoundedFromAnother": "G4",
+      "RecreatedUnderADocument": "G4", "ForgottenUntilRestart": "G5", "ForgetsUnseen": "G5", "OutboxLooksOnce": "G6",
+      "NoAnswerIsALook": "G12", "NoSecondLook": "G7", "RecreateWritesOverAnother": "G8", "RefusedIsMade": "G8",
+      "RecreateKeepsTheFirstTextOnly": "G9", "OnlyOneTextIsCopied": "G9", "ToldTooLate": "G10",
+      "ComesBackBetweenTries": "G11", "CopyFailsSilently": "B3", "RefusalIsSilent": "B4", "ForgottenUnasked": "B5",
+      "NoIsYes": "B5", "LeftViewNotGivenUp": "G20", "PublicationLeftNotGivenUp": "G14", "CrashedCopyDropped": "G13",
+      "GoneTextCountsHere": "G15", "FailedRecreateIsMade": "G16", "ForgetKeepsOneText": "G17",
+      "ForgetFailureSwallowed": "G18", "GoneAtFileGoneForAll": "G19", "ForgetFailsUnsaid": "B6",
+      "LooksNeverForgotten": "G21", "LooksAfterClose": "G22", "LookResetAtOpenDropped": "V12",
+      "RecreateNotRefreshed": "V13", "ReopenedWhileGone": "V3", "AnyContentIsBack": "V14", "TextNotKept": "V22",
+      "PublishedReadAgain": "V18", "RecreatedNotOpened": "V19", "ShownNotKnown": "V20", "OpeningTextStillKnown": "V21",
+      "FirstKeysNotKnown": "V22", "FollowsTheOther": "V23", "PlaceLost": "V24", "PlaceToAnother": "V25",
+      "NoTextIsAnother": "V16", "SameNameDoesNothing": "V15",
+      "FirstLineNeverBack": "V16",
+      "ImageNeverBack": "V2", "FocusDropped": "V17", "FocusTaken": "V17", "OtherFileNotSaid": "B7",
+      "UnknownSaidAsTaken": "G23"}
+tsp = pathlib.Path("frontend/src/workspace/fm1b4n1.mutants.toml")
+if not tsp.is_file():
+    sys.exit(f"FM1B4N1 code-mutants: {tsp} absent")
+bad = []
+cat = tomllib.loads(tsp.read_text()).get("mutant", [])
+if sorted(m.get("id", "") for m in cat) != sorted(TS):
+    sys.exit(f"FM1B4N1 code-mutants: catalogue ids {sorted(m.get('id', '') for m in cat)}, want {sorted(TS)}")
+heavy = pathlib.Path("scripts/heavy.sh").resolve()
+TESTS = {"G": "src/workspace/files.fm1b4n1.test.ts",
+         "V": "src/workspace/workspace.fm1b4n1.test.ts",
+         "B": "src/ui/FileBanners.fm1b4n1.test.ts"}
+with tempfile.TemporaryDirectory(dir=".task/fm1b4n1") as d:
+    base = pathlib.Path(d).resolve()
+    root = base / "frontend"
+    shutil.copytree("frontend", root, symlinks=True, ignore=shutil.ignore_patterns(
+        "node_modules", "dist", "test-results", "coverage", "playwright-report", "blob-report", "reports"))
+    for x in ("node_modules", "packages/protocol/node_modules"):
+        (root / x).symlink_to(pathlib.Path("frontend", x).resolve())
+    for x in ("protocol", "internal", "docs"):
+        (base / x).symlink_to(pathlib.Path(x).resolve())
+    def vitest(names, kinds):
+        out = base / "v.json"
+        out.unlink(missing_ok=True)
+        rc = subprocess.run([str(heavy), "--timeout", "-k", "5", "90", "pnpm", "--config.verifyDepsBeforeRun=false",
+                             "exec", "vitest", "run", "--configLoader", "runner", *(TESTS[k] for k in kinds), "-t",
+                             f"FM1b4n1-({names}) ",
+                             "--reporter=json", f"--outputFile={out}"], cwd=root, capture_output=True).returncode
+        r = json.loads(out.read_text()) if out.is_file() else {"testResults": []}
+        ran = sorted((a["status"], a["title"].split(" ")[0]) for t in r["testResults"] for a in t["assertionResults"])
+        return rc, {n: s for s, n in reversed(ran) if s in ("passed", "failed")}  # of one name, a failure wins
+    rc, got = vitest("|".join(sorted(set(TS.values()))), "GVB")
+    if rc != 0 or any(got.get(f"FM1b4n1-{k}") != "passed" for k in TS.values()):
+        sys.exit(f"FM1B4N1 code-mutants: the control run is not green (exit {rc}, {got})")
+    for m in cat:
+        f = pathlib.Path(str(m.get("file", "")))
+        text = f.read_text() if f.is_file() and f.parts[:2] == ("frontend", "src") else ""
+        if text.count(m.get("anchor") or "\0") != 1 or m.get("replacement") in (None, m.get("anchor")):
+            bad.append(f"{m['id']}: anchor not found once in {f}, or no real replacement")
+            continue
+        copy = base / f
+        copy.write_text(text.replace(m["anchor"], m["replacement"]))
+        rc, got = vitest(TS[m["id"]], TS[m["id"]][0])
+        copy.write_text(text)
+        if got.get(f"FM1b4n1-{TS[m['id']]}") != "failed":
+            bad.append(f"{m['id']} survived {TS[m['id']]} (exit {rc})")
+        else:
+            print(f"{m['id']} killed by {TS[m['id']]}", flush=True)
+sys.exit(f"FM1B4N1 code-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# Go mutants, internal/app/fm1b4n1.mutants.toml, through scripts/go_mutants.py (overlay, the tree is never written); ids
+# and killer fixed here, proposed anchors in docs/plans/drafts/fm1b4n1/go.mutants.toml:
+#   AnyErrorIsGone any error says « gone », as before  HeadSaysGoneOnlyOfAMissingFile
+#   GoneIsNoAnswer a file that does not exist is no answer either: she is never told  HeadSaysGoneOnlyOfAMissingFile
+#   LinkIsNoAnswer a link under the name is no answer                                 HeadSaysGoneOnlyOfAMissingFile
+#   FolderIsNoAnswer a folder under the name is no answer                             HeadSaysGoneOnlyOfAMissingFile
+id = "go-mutants"
+expect = "red"
+red_because = "FM1B4N1 go-mutants: .*fm1b4n1\\.mutants\\.toml absent"
+command = '''timeout -k 10 90 python3 -I - <<'PY'
+import pathlib, sys
+sys.path.insert(0, "scripts")
+import go_mutants
+cat = pathlib.Path("internal/app/fm1b4n1.mutants.toml")
+if not cat.is_file():
+    sys.exit(f"FM1B4N1 go-mutants: {cat} absent")
+kill = [{"pkg": "./internal/app", "tests": ["TestFM1B4N1HeadSaysGoneOnlyOfAMissingFile"], "cap": 60}]
+bad = go_mutants.run(cat, {k: kill for k in ("AnyErrorIsGone", "GoneIsNoAnswer", "LinkIsNoAnswer", "FolderIsNoAnswer")})
+sys.exit(f"FM1B4N1 go-mutants: {bad}" if bad else 0)
+PY'''
+
+[[criteria]]
+# The block's own file, then the existing ones it can break: a file removed while it is open (files), a shared file
+# renamed or removed outside (fm1c2a1), a gesture on an open file (fm1b4m1), « Recréer » and homonyms (ed1), the
+# question of « Resynchroniser », whose dialog is shared now (fm1a5). Chromium.
+id = "e2e"
+expect = "red"
+red_because = "FM1b4n1-E2E-1"
+exclusive = true
+command = '''set -eu
+mkdir -p .task/fm1b4n1
+./scripts/heavy.sh --timeout -k 10 300 mise run e2e:build > .task/fm1b4n1/build.log 2>&1
+(cd frontend && INKWELL_E2E_BROWSER=chromium ../scripts/heavy.sh --exclusive --timeout -k 10 400 \
+  ./node_modules/.bin/playwright test e2e/fm1b4n1.spec.ts e2e/files.spec.ts e2e/fm1c2a1.spec.ts \
+  e2e/fm1b4m1.spec.ts e2e/ed1.spec.ts e2e/fm1a5.spec.ts --workers=1 --retries=0 --reporter=line) \
+  > .task/fm1b4n1/chromium.log 2>&1 || { tail -40 .task/fm1b4n1/chromium.log; exit 1; }'''
+
+[[criteria]]
+# Rule G-2: the block changes spec.md.
+id = "protocol"
+expect = "pass"
+command = '''cd protocol && ../scripts/heavy.sh --timeout -k 10 300 go test -count=1 ./...'''
+
+[[criteria]]
+id = "fe-check"
+# The type check refuses the new tests before Vitest runs: what they call does not exist yet.
+expect = "red"
+red_because = "recreateGone"
+command = '''timeout -k 10 1200 mise run fe:check'''
+
+[[criteria]]
+id = "inventory"
+expect = "after-candidate"
+command = '''timeout -k 10 60 mise run inventory'''
+
+[[criteria]]
+id = "github"
+expect = "after-candidate"
+command = '''timeout -k 10 180 python3 -I scripts/candidate_run.py FM1b-4n1'''
+
+[[criteria]]
+id = "simplify-report"
+expect = "after-candidate"
+command = '''timeout -k 5 20 python3 -I - <<'PY'
+import pathlib, sys
+p = pathlib.Path("gates/FM1b-4n1/SIMPLIFY.md")
+t = p.read_text() if p.is_file() else ""
+miss = [h for h in ("## Applied", "## Set aside", "## Verified") if h not in t]
+if not any(line.startswith("Reviewer: ") and line[10:].strip() for line in t.splitlines()):
+    miss.append("Reviewer: line")
+sys.exit(f"FM1B4N1 simplify-report: {p} lacks {miss}" if miss else 0)
+PY'''

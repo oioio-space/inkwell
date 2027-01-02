@@ -2347,3 +2347,13 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
   heavy job beside a rehearsal or a gate; the runner is corrected in TB2c.
 - Three mutants of older catalogues had lost their line, though the author had said none would. Kept: every code brief asks for both
   checks of the catalogues with the code applied.
+
+## 2027-01-02: FM1b-4n in two lots, and what « the file is back » means
+
+- FM1b-4n1 (the view and the waiting text) lands before FM1b-4n2 (the rule « Ne pas synchroniser » follows its file): the two share no code,
+  and the second needed more rounds. Until it lands, a private file renamed outside is still shared, as before.
+- A file that left is back when what has its name holds the text last read, or the text shown. Anything else is another file, which she opens herself.
+  Rejected: opening whatever has the name (a walkthrough saw her keys go into it, here and at the other person's).
+- « Recréer » opens the file by itself: it is her gesture. A walkthrough is played again after a correction it caused.
+- Not widened: a shared file whose name is taken by another one is still merged with it, as on `main` (FM1c-8a).
+- One guard override: a test case that needs a folder which refuses the user skips for root and on Windows.

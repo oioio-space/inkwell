@@ -870,6 +870,17 @@ d'un fichier à venir).
       fusionner, écrire) si le fichier a encore changé ; puis le document est retiré du dépôt. Écrire le texte du
       document sans fusion effacerait ce que la personne a enregistré entre-temps dans son éditeur (modèle
       `FileDocs`, configuration `DiscoverFlush`, mutant `FlushOverwrites`).
+      **Fichier parti** (FM1b-4n1) : un retour **NE DOIT PAS** recréer un fichier qui n'est plus sur le disque ; la
+      personne l'a renommé ou supprimé. Son texte attend dans la boîte d'envoi, qui retient que le fichier est parti ;
+      « parti » a un seul sens, pour la vue et pour la boîte d'envoi : les deux regards de GF-4 (design §5.7). Il ne
+      rejoint qu'un fichier de ce nom qui porte encore **le texte sur lequel elle a tapé**, ou le document fondé sur ce
+      texte : un autre fichier arrivé sous ce nom n'est pas le sien, même si cet appareil l'a partagé, et ses mots
+      **NE DOIVENT PAS** y entrer. Tant que ce texte attend, et à chaque démarrage, un bandeau le dit : « Copier le
+      texte », « Oublier ce texte », et « Recréer » si rien ne porte ce nom, ni sur le disque ni dans le projet. Il
+      finit quand ce texte a rejoint son fichier, par « Recréer », ou quand elle l'oublie, et pas autrement. « Oublier
+      ce texte » détruit ses mots : c'est demandé d'abord, et seul le texte montré est effacé ; s'il ne peut pas être
+      effacé, il reste dit et elle en est avertie. **Limite** : un autre fichier mis sous ce nom avant que deux regards
+      l'aient trouvé absent, le temps où Inkwell est fermé compris, est pris pour une sauvegarde de sa part.
     - **Quitter le document** (FM1b-4k). Le retour prend du temps, et elle tape encore. Une vue **NE DOIT** quitter le
       document d'une première modification que pour un propriétaire qui écrira ce qu'elle tape ensuite, **dans l'appel
       même** où ce document est lu pour la dernière fois. Aucune attente ne sépare donc cette lecture du départ de la
@@ -919,8 +930,9 @@ d'un fichier à venir).
       - **À son fichier seul** (FM1b-4m1). Ce qu'elle a tapé dans un fichier jamais partagé ne retourne que dans ce
         fichier, **jamais** dans un document que quelqu'un d'autre partage à son chemin. Un document placé au chemin de
         l'enregistrement est son fichier s'il y a été fondé (ED-1) sur les octets mêmes où elle tapait (ED-15), ou par
-        cet appareil. Sinon ce document est celui d'un autre fichier, le sien ayant d'ordinaire quitté ce chemin (mis de
-        côté, renommé ou supprimé hors d'Inkwell) : le retour **DOIT** viser le fichier que Go a mis de côté avec ces
+        cet appareil, sauf si son fichier est parti (« Fichier parti ») : ce que cet appareil y partage depuis est un
+        autre fichier. Sinon ce document est celui d'un autre fichier, le sien ayant d'ordinaire quitté ce chemin (mis
+        de côté, renommé ou supprimé hors d'Inkwell) : le retour **DOIT** viser le fichier que Go a mis de côté avec ces
         octets, s'il y en a un, et sinon attendre dans l'enregistrement. Un document que G place à ce chemin, pas encore
         chargé ici, fait attendre de même. Ce jugement a un seul lieu, pour tout enregistrement (retour, copie de
         sûreté, copie marquée), au démarrage comme page ouverte ; il se lit dans ce qui est déjà stocké, et vaut donc
@@ -1134,7 +1146,9 @@ d'un fichier à venir).
     [tla/README.md](tla/README.md) (`Discover`, `ClaimFree`, `Mark`, `Resume`, `Recover`, `OptOut`, `Remove` ; invariants
     `OptOutNotShared`, `PrivateStays`, `AsideOptedOut`, `DiscoveredWasHers`, `NoAutoHomonym`, `RemovalStays`,
     `OptOutWaits`, et `Converges`) : 11 configurations, 28 mutants, 13 témoins ; tests nommés FM1a-T1 à T12 et
-    FM1a-P1, porte `gates/FM1a.toml` (plan FM1a §5 à §7).
+    FM1a-P1, porte `gates/FM1a.toml` (plan FM1a §5 à §7) ;
+  - FM1b-4n1 (FD-4 « Fichier parti ») : tests Vitest FM1b4n1-*, FM1b4n1-E2E-1 et E2E-2, test Go
+    `TestFM1B4N1HeadSaysGoneOnlyOfAMissingFile` ; porte `gates/FM1b-4n1.toml`.
 - **À l'étape 8**, l'exception G12 de la genèse de fichier (ADR 0047 §4) s'ajoute à celles de G et de `past(L_d)`.
 
 #### 4.10.2 Nœud blob de G et arrivée des fichiers binaires (bloc FM1b, [ADR 0023])
@@ -1630,8 +1644,8 @@ Un nœud est **ici** pour un fichier si son chemin nominal est, octet pour octet
     rechargé, aucune frappe n'est perdue, seul le nom affiché change. Un renommage reçu pendant le chargement ne
     l'annule pas (FM-OPEN-5).
   - Un fichier absent du disque dont le nœud a changé de chemin dans G est en route vers ce chemin : la vue l'attend.
-    Si le nœud n'a pas bougé, le fichier a été effacé ou renommé hors d'Inkwell : c'est dit et le document principal
-    revient, comme avant.
+    Si le nœud n'a pas bougé, le fichier a été effacé ou renommé hors d'Inkwell : c'est dit, et la vue reste sur lui
+    (FM1b-4n1 ; design §5.7, GF-4). Aucun autre fichier ne prend sa place : la suite de la frappe y partirait.
   - De deux ouvertures, la dernière demandée gagne, même si la première finit après elle (FM-OPEN-4 : A, B, A).
   - Si le nouveau chemin est refusé ou exclu sur cet appareil, le fichier n'y a pas de copie : la vue garde son document
     et montre le nom que G lui donne ; le bandeau existant (nom refusé, ou FD-8, « dossier exclu ») dit pourquoi le

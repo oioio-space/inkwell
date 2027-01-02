@@ -126,7 +126,7 @@ describe("what a file is, once read (EX0 code review, findings 1, 9 and 11)", ()
 });
 
 describe("an open file changed outside Inkwell", () => {
-  it("reloads on a new version, and goes back to main.typ with a toast once gone", async () => {
+  it("reloads on a new version, and stays in view with one toast once gone (GF-4, FM1b-4n1)", async () => {
     vi.useFakeTimers();
     const disk = { version: '"1"', text: "one", gone: false };
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
@@ -149,8 +149,13 @@ describe("an open file changed outside Inkwell", () => {
       expect(workspace.opened?.text).toBe("two");
       disk.gone = true;
       await vi.advanceTimersByTimeAsync(2500);
-      expect(workspace.current).toBe("main.typ");
+      // main.typ never takes its place: what she types next would land there.
+      expect([workspace.current, workspace.opened?.text]).toEqual(["notes.md", "two"]);
       expect(notice.text).toContain("notes.md");
+      notice.hide();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(notice.text).toBe(""); // said once
+      await workspace.openFile("main.typ");
       const calls = fetch.mock.calls.length;
       await vi.advanceTimersByTimeAsync(5000);
       expect(fetch.mock.calls.length).toBe(calls); // main.typ is not polled

@@ -1309,3 +1309,16 @@ Aucun projet n'a de journal : rien à migrer. Le transport, les débits par pair
 `Decisions.als` (registre et geste ; mutants `LastWriterWins`, `NeverReplaced`, `AntedatedAccepted`, `RestoreByFolder`,
 `RestoreSeenOnly`, `RestoreWidened`, `RestoreKnownDead`, `RestoreFallsWithIt`). Octets exacts d'une décision de chaque
 forme : `protocol/policy/testdata/records.json` (4b1). Vecteurs : `policy.json`, régénéré (4b3).
+
+# Bloc FM1b-4n1 : un fichier changé hors d'Inkwell n'égare aucun mot (2027-01-02, proposé)
+
+Constat : parcours de FM1b-4m1 (`docs/ux/walkthrough-2027-01-01-fm1b4m1.md`, UX-FM1b4m1-1). Note :
+`docs/plans/2027-01-02-fm1b-4n-outside-rename.md` ; porte : `gates/FM1b-4n1.toml`.
+
+| Bloc | Constat | Changement | Où |
+|---|---|---|---|
+| n1 | Le fichier ouvert renommé ou supprimé hors de l'application laisse la place à `main.typ`, clavier compris : la suite de sa phrase part dans le document partagé | la vue reste sur son fichier : sur son document s'il est partagé, sinon en lecture seule, jugé à chaque regard | §4.10.3 (FO-9) ; design §5.7, GF-4 |
+| n1 | Un retour au fichier recréait sous l'ancien nom un fichier qu'elle venait de renommer ou de supprimer | son texte attend ce fichier, jamais un autre du même nom, même partagé par cet appareil ; un bandeau le dit jusqu'à ce qu'il y retourne, qu'elle recrée le fichier ou qu'elle oublie ce texte | §4.10.1 (FD-4, « Fichier parti ») |
+
+Aucun message entre pairs ne change, ni aucun format stocké de Go. Le serveur de fichiers local répond 404 d'un fichier
+qui n'existe pas, 503 de toute autre erreur : une erreur n'est pas un départ.

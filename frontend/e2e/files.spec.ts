@@ -55,17 +55,23 @@ test("FM-OPEN-1 FM-OPEN-2 FM-OPEN-3: sidebar opens each projection and names the
       ).toHaveCount(0);
     }
     // Edited, then deleted outside Inkwell while open (design §4.16): the view follows the
-    // disk, then a toast says the file is gone and the main document comes back.
+    // disk, then the banner of a shared file says it is gone. It stays in view, on its document
+    // (§5.7, GF-4, FM1b-4n1: main.typ took its place here, and what she typed next).
     await page.locator('[data-path="l2.txt"]').click();
     await expect(editor(page)).toContainText("Plain L2");
     writeFileSync(join(dir, "l2.txt"), "Plain L2, edited outside");
     await expect(editor(page)).toContainText("edited outside");
     unlinkSync(join(dir, "l2.txt"));
-    await expect(
-      page.getByText("l2.txt n'est plus dans le projet", { exact: false }),
-    ).toBeVisible();
-    await expect(page.locator('[data-path="main.typ"]')).toHaveAttribute("aria-current", "page");
+    // The view looks at the file, finds nothing, and looks on: it has not left for another one.
+    for (let look = 0; look < 2; look++)
+      await page.waitForResponse((r) => r.url().endsWith("l2.txt") && r.status() === 404);
+    await expect(page.getByText("l2.txt a été supprimé du disque", { exact: false })).toBeVisible();
     await expect(page.locator('[data-path="l2.txt"]')).toHaveCount(0);
+    await expect(editor(page)).toContainText("edited outside");
+    await expect(page.locator('[data-path="main.typ"]')).not.toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     await page.locator('[data-path="main.typ"]').click();
     await expect(editor(page)).toContainText("Main L2");
     await expect(editor(page)).not.toHaveAttribute("aria-readonly", "true");

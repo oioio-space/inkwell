@@ -3444,6 +3444,42 @@ Le Go fournit déjà tout cela (`internal/app/invites.go`).
   - **GF-3** Un clic sur « Garder la version du projet » suffit, même juste après une frappe : il est suivi d'effet,
     ou le bandeau dit pourquoi, en nommant le fichier en cause (protocole §4.10.1, bandeau d'ED-14). « Garder le
     mien » de même. Jamais un clic sans suite ni explication.
+  - **GF-4** Un fichier ouvert renommé ou supprimé hors d'Inkwell (bloc FM1b-4n1) **reste à l'écran**, et le clavier
+    avec lui : aucun autre fichier ne prend sa place sans un geste de la personne.
+    - Parti veut dire absent à deux regards de suite, à une seconde l'un de l'autre : un éditeur qui enregistre
+      l'écarte un instant, et rien n'est dit alors. Une absence de réponse (permission refusée, dossier réseau muet)
+      ne compte pas pour un regard. La vue et la boîte d'envoi (protocole, FD-4) ont ce même sens. C'est dit une fois,
+      mais **jugé à chaque regard** : un fichier partagé, parti, que quelqu'un retire ensuite du projet passe en
+      lecture seule au regard suivant. Fenêtre cachée, rien n'est regardé.
+    - Partagé, il garde son document : ce qu'elle tape y va, et le bandeau « … a été supprimé du disque » propose
+      « Recréer ». Après un renommage, « Recréer » fait donc un second fichier, à côté du fichier renommé, et ce qu'elle
+      a tapé entre-temps est dans le premier (limite, jusqu'à FM1c-8a).
+    - Tout autre (pas encore partagé, non synchronisé, image, retiré du projet par une autre personne) passe en
+      lecture seule dans le même instant : « Ce fichier n'est plus à sa place sur le disque. Il reste affiché ici, en
+      lecture seule : ouvrez un autre fichier pour continuer. »
+    - Le clavier suit : si elle écrivait dans le texte quand la vue passe en lecture seule, il y reste (curseur
+      visible, les touches sans effet) ; quand le fichier revient, il n'y va que s'il était dans cette vue. Le curseur,
+      la sélection et le défilement restent où ils étaient, en lecture seule comme au retour ou après « Recréer » ; si
+      le texte a changé, ils suivent le changement.
+    - Ses dernières frappes pas encore écrites restent visibles et attendent ce fichier, jamais un autre du même nom
+      (protocole, FD-4, « Fichier parti »). Tant qu'elles attendent, un bandeau : « Ce que vous avez tapé dans lettre.md
+      est gardé sur cet appareil : ce fichier n'est plus à sa place sur le disque. » Le nom pris entre-temps : « … est
+      gardé sur cet appareil : un autre fichier porte maintenant ce nom. »
+      **[Recréer] [Copier le texte] [Oublier ce texte]**
+      - « Recréer » seulement si rien ne porte ce nom. Si un fichier l'a pris entre-temps, rien n'est écrit, et c'est
+        dit.
+      - « Copier le texte » dit « Copié », ou « Impossible de copier » ; le bandeau reste.
+      - « Oublier ce texte » efface des mots qui ne sont peut-être nulle part ailleurs : confirmation du §4.9, par
+        exception à P3 (« Ce texte sera effacé de cet appareil. Vous ne pourrez pas le retrouver. »). Le bandeau finit
+        alors, et seulement alors si le fichier n'est pas revenu tel qu'il était.
+    - Le fichier est **revenu** quand ce qui porte son nom contient le texte que la vue a lu en dernier sur le disque,
+      ou le texte même qu'elle montre (la vue d'un fichier partagé ne connaît que ce qu'elle montre) : il se rouvre
+      alors de lui-même. « Recréer », son geste, ouvre le fichier refait, quel que soit son contenu. Tout autre contenu,
+      partagé dans le projet ou non, est **un autre fichier** : la vue reste telle quelle, en lecture seule, ne le suit
+      pas s'il est renommé, et dit « Un autre fichier porte maintenant ce nom. Pour l'ouvrir, choisissez-le dans la
+      liste des fichiers. » Le choisir dans la liste l'ouvre, par son geste. Sans réponse, ou avec un texte illisible,
+      rien n'est décidé : il est regardé au regard suivant. L'autre fichier parti à son tour, la première phrase
+      revient. Une image, ou un autre fichier sans texte où écrire, se rouvre tel qu'il est.
 - **Zoom du texte** (50–300 %) : Ctrl+= / - / 0, et l'indicateur dans la barre d'état.
 - **Rechercher :** Ctrl+F et Ctrl+H dans le fichier (barre au-dessus de l'éditeur) ;
   Ctrl+Maj+F dans le projet (destination Rechercher du tiroir). Le module existe mais n'est pas

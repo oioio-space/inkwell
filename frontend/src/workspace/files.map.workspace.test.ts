@@ -185,6 +185,7 @@ it("ED1-K8a each read-only file has one reason in that order, and the editor, th
     tooBig: true,
   };
   expect(readOnlyReason(facts)).toBe("rightsUnknown");
+  const gone = { gone: true, optedOut: true }; // GF-4 (FM1b-4n1)
   const order = [
     readOnlyReason({ ...facts, rightsKnown: true }),
     readOnlyReason({ ...facts, rightsKnown: true, access: "notNamed" }),
@@ -192,6 +193,15 @@ it("ED1-K8a each read-only file has one reason in that order, and the editor, th
     readOnlyReason({ ...facts, rightsKnown: true, access: "reader" }),
     readOnlyReason({ ...facts, rightsKnown: true, access: undefined }),
     readOnlyReason({ ...facts, rightsKnown: true, access: undefined, sealed: false }),
+    readOnlyReason({
+      ...facts,
+      rightsKnown: true,
+      access: undefined,
+      sealed: false,
+      malformed: false,
+      ...gone,
+    }),
+    readOnlyReason({ rightsKnown: true, replaced: true, optedOut: true }),
     readOnlyReason({ rightsKnown: true, optedOut: true, bound: "nodes", tooBig: true }),
     readOnlyReason({ rightsKnown: true, bound: "nodes", tooBig: true }),
     readOnlyReason({ rightsKnown: true, bound: "chars", tooBig: true }),

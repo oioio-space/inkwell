@@ -140,6 +140,11 @@ export class FakeDisk implements FileDisk {
   async readText(path: string): Promise<string | undefined> {
     return this.files.get(path);
   }
+  /** Paths Go cannot tell about (a refused permission, a network folder that does not answer). */
+  unanswered = new Set<string>();
+  async there(path: string): Promise<boolean | undefined> {
+    return this.unanswered.has(path) ? undefined : this.files.has(path) || this.blobs.has(path);
+  }
   async listPaths(): Promise<string[]> {
     return [...this.files.keys(), ...this.blobs.keys()];
   }

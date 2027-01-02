@@ -5739,6 +5739,11 @@
       "id": "51f0a82515561a8103c7a1b3b1e15b1b0ea897889460ba5b25810648f088ce6a",
       "reason": "scripts/alloy_check.py: eight mutants of Decisions.als added for the signed decisions; none removed, no check relaxed (FM1c-4b1)",
       "decision": "docs/autonomous-decisions.md"
+    },
+    {
+      "id": "a53af6ecbd40639847da81fc97b3ee8d41e97f81831e690e9b70f7c6e33cf370",
+      "reason": "internal/app/image_fm1b4n1_test.go: one case of seven needs a folder that refuses this user, which neither root nor Windows has; the gate asks for its pass by name, so it cannot skip there (FM1b-4n1)",
+      "decision": "docs/autonomous-decisions.md"
     }
   ]
 }
