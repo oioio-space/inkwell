@@ -2315,3 +2315,14 @@ dropping TB2c: its registry residue stays, the lint keeps refusing new undeclare
 - Two overrides: `rapid`'s discard of a generated case in the block's own test, and `scripts/alloy_check.py`, which only gains checks.
 - The mutation run of `protocol/trust` is not a criterion of the gate: `mise run done` makes the same run on the same code. The
   gate keeps the 26 reviewed mutants and goes from 95 to 20 minutes.
+
+## 2027-01-02: FM1c-4a, retrospective
+
+- Result: 12 criteria green in 3 min, GitHub run 53213636398 green the first time, no finding in the rehearsal. Mutation of
+  `protocol/trust`: 95.11 % for 95 %, a margin of one mutant, in 37 min inside the end-of-block checks. Not repeating that run in
+  the gate removed no proof.
+- The two blind reviews of the rules, before any code, found the one must-fix; the code review found only two weak tests.
+- `done` blamed this block for the previous one, green but not yet pushed, and was started again with `--base`. Kept: while a
+  block is stacked on an unpushed one, `done` is given the tip of that block.
+- New public test keys stopped a push of `main` at the secret scan, through Orca's local checkpoints. Kept: a vector file with
+  test keys is declared in `.gitleaks.toml` by its exact path as soon as it is written; the scan of those refs is for GI2.
