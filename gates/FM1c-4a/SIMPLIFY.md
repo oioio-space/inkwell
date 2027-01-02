@@ -26,8 +26,8 @@ any product code. Then the code: ACCEPT with two should-fix, both in tests.
 
 ## mutation protocol/trust
 
-Measured at 94.84 % (349 killed, 19 lived) before `TestCappedPrevNamesOldHeadOnSubject`, which kills one more, 30 times of 30:
-95.1 % expected, a margin of one mutant. No survivor is in `authority.go`, nor on a line this block adds.
+Measured at 95.11 % on the final code (350 killed, 18 lived, 2 timed out; end-of-block checks of 2027-01-02), a margin of one
+mutant. No survivor is in `authority.go`, nor on a line this block adds.
 
 - No input tells them apart: `fold.go:101` (equal ranks mean the same key), `fold.go:432` and `:525` (position 0 is the genesis,
   never a suspension), `list.go:414` (ranks differ), `listv3.go:150` twice (an op is never equal to another; a skeleton is never
