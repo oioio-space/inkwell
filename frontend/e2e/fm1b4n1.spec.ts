@@ -33,6 +33,12 @@ async function notInMain(words: string) {
   expect(await docText(bob), "nothing of it in the shared document").not.toContain(words);
 }
 
+/**
+ * The view has been told that `name` is gone. Name and words in one piece: apart, they are also found in what holds both
+ * the list of files and the toast of another file, before anything is said of this one.
+ */
+const toldGone = (name: string) => alice.getByText(`${name} n'est plus dans le projet`).waitFor();
+
 /** How many characters of her text come before the caret. */
 const caret = (p: Page) =>
   editor(p).evaluate((el) => {
@@ -82,10 +88,7 @@ test("FM1b4n1-E2E-2 GF-4 a file not shared, renamed outside: it stays shown, and
   await editor(alice).click();
 
   renameSync(file, await rig.aliceFile("idees.md"));
-  await alice
-    .getByText(/carnet\.md.* n'est plus dans le projet/)
-    .first()
-    .waitFor();
+  await toldGone("carnet.md");
   await alice.keyboard.type("perdu ou égaré");
   await witness("apres-3.md");
   await expect(title(alice, "carnet.md"), "the same file is shown").toBeVisible();
@@ -111,10 +114,7 @@ test("FM1b4n1-E2E-3 GF-4 she types without stopping while another file takes the
 
   // Renamed before her first key: a key would share the file, which then keeps its document (E2E-1).
   renameSync(file, await rig.aliceFile("journal-ancien.md"));
-  await alice
-    .getByText(/journal\.md.* n'est plus dans le projet/)
-    .first()
-    .waitFor();
+  await toldGone("journal.md");
   expect(await caret(alice), "read-only, the caret where it was").toBe(4);
   const typing = alice.keyboard.type("abcdefghij klmnopqrst uvwxyz 0123456789 ".repeat(2), {
     delay: 90,

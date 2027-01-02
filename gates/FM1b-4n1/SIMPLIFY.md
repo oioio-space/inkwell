@@ -58,3 +58,8 @@ file is there unchanged. A shared file whose name is taken is another case, know
 - The integrating session read the whole product diff after this review, the fixes S1, F1 to F3 and the caret included:
   accepted. It changed two tests before the freeze: a poll replaced by the signal it waited for, two skips removed (one
   is left, with its override). The rehearsal ran on that tree: every criterion red, then green, 0 finding.
+- After the first full gate (11:28): E2E-3 was red once, caret 22 for 4. Cause, from its trace: the wait for « journal.md
+  n'est plus dans le projet » ended 5 ms after the rename, two seconds before the second look, on the element that
+  holds both the list of files and the toast of the test before (`carnet.md`). Her first 18 letters came in the second
+  of doubt, where the text still takes them (GF-4); they were kept, and none went into the other file. The product is
+  as the rule says; E2E-2 and E2E-3 now wait for the name and the words in one piece. Six runs of the file: 18 passed.
